@@ -1,11 +1,29 @@
 import React, { useState, useEffect } from 'react';
-import { api, BlueprintSummary, BlueprintDetail, BlueprintValidation, GenerateBlueprintDto } from '../services/api';
+import { api, BlueprintSummary, BlueprintDetail, BlueprintValidation, GenerateBlueprintDto, BlueprintExport, ProgressTracker, ProgressTask } from '../services/api';
 
 interface BlueprintDashboardProps {
   projectId: string;
   token: string;
   onBack: () => void;
 }
+
+type ViewMode = 'documents' | 'exports' | 'progress';
+
+const STATUS_COLORS: Record<string, string> = {
+  not_started: '#94a3b8',
+  in_progress: '#3b82f6',
+  in_review: '#f59e0b',
+  done: '#10b981',
+  blocked: '#ef4444'
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  not_started: 'Not Started',
+  in_progress: 'In Progress',
+  in_review: 'In Review',
+  done: 'Done',
+  blocked: 'Blocked'
+};
 
 export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectId, token, onBack }) => {
   const [blueprints, setBlueprints] = useState<BlueprintSummary[]>([]);
@@ -23,12 +41,32 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectI
   const [findings, setFindings] = useState<Array<{ findingId: string; title: string; reviewStatus: string }>>([]);
   const [showGenerateModal, setShowGenerateModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  
+  // Export state
+  const [exports, setExports] = useState<BlueprintExport[]>([]);
+  const [exportLoading, setExportLoading] = useState(false);
+  const [generatingExport, setGeneratingExport] = useState(false);
+  
+  // Progress tracker state
+  const [tracker, setTracker] = useState<ProgressTracker | null>(null);
+  const [trackerLoading, setTrackerLoading] = useState(false);
+  const [updatingTask, setUpdatingTask] = useState<string | null>(null);
+  
+  // View mode
+  const [viewMode, setViewMode] = useState<ViewMode>('documents');
 
   useEffect(() => {
     loadBlueprints();
     loadSourceArtifacts();
     loadFindings();
   }, [projectId, token]);
+
+  useEffect(() => {
+    if (selectedBlueprint) {
+      loadExports();
+      loadTracker();
+    }
+  }, [selectedBlueprint, token]);
 
   const loadBlueprints = async () => {
     try {
@@ -113,6 +151,124 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectI
       setError('Failed to delete blueprint');
     }
   };
+
+  // Export handlers
+  const loadExports = async () => {
+    if (!selectedBlueprint) return;
+    setExportLoading(true);
+    try {
+      const res = await api.listBlueprintExports(token, projectId, selectedBlueprint.blueprintId);
+      setExports(res.exports);
+    } catch (err) {
+      setError('Failed to load exports');
+    } finally {
+      setExportLoading(false);
+    }
+  };
+
+  const handleGenerateExport = async () => {
+    if (!selectedBlueprint) return;
+    setGeneratingExport(true);
+    setError(null);
+    try {
+      const res = await api.generateBlueprintExport(token, projectId, selectedBlueprint.blueprintId);
+      setGeneratingExport(false);
+      await loadExports();
+      // Poll for completion
+      pollExport(res.exportId);
+    } catch (err) {
+      setGeneratingExport(false);
+      setError(err instanceof Error ? err.message : 'Export generation failed');
+    }
+  };
+
+  const pollExport = async (exportId: string) => {
+    const maxAttempts = 60;
+    for (let i = 0; i < maxAttempts; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      try {
+        const res = await api.getBlueprintExport(token, projectId, selectedBlueprint!.blueprintId, exportId);
+        if (res.export.status === 'completed' || res.export.status === 'failed') {
+          await loadExports();
+          break;
+        }
+      } catch (err) {
+        break;
+      }
+    }
+  };
+
+  const handleDownloadExport = async (exportId: string) => {
+    try {
+      const blob = await api.downloadBlueprintExport(token, projectId, selectedBlueprint!.blueprintId, exportId);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${selectedBlueprint!.blueprintId}-export-${exportId}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Download failed');
+    }
+  };
+
+  const handleDeleteExport = async (exportId: string) => {
+    if (!window.confirm('Are you sure you want to delete this export?')) return;
+    try {
+      await api.deleteBlueprintExport(token, projectId, selectedBlueprint!.blueprintId, exportId);
+      await loadExports();
+    } catch (err) {
+      setError('Failed to delete export');
+    }
+  };
+
+  // Progress tracker handlers
+  const loadTracker = async () => {
+    if (!selectedBlueprint) return;
+    setTrackerLoading(true);
+    try {
+      const res = await api.getProgressTracker(token, projectId, selectedBlueprint.blueprintId);
+      setTracker(res.tracker);
+    } catch (err) {
+      // Tracker might not exist yet
+      setTracker(null);
+    } finally {
+      setTrackerLoading(false);
+    }
+  };
+
+  const handleGenerateTracker = async () => {
+    if (!selectedBlueprint) return;
+    setTrackerLoading(true);
+    setError(null);
+    try {
+      const res = await api.generateProgressTracker(token, projectId, selectedBlueprint.blueprintId);
+      setTracker(res.tracker);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Tracker generation failed');
+    } finally {
+      setTrackerLoading(false);
+    }
+  };
+
+  const handleUpdateTaskStatus = async (taskId: string, status: ProgressTask['status']) => {
+    if (!tracker) return;
+    setUpdatingTask(taskId);
+    setError(null);
+    try {
+      const res = await api.updateTaskStatus(token, projectId, selectedBlueprint!.blueprintId, taskId, { status });
+      setTracker(res.tracker);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update task status');
+    } finally {
+      setUpdatingTask(null);
+    }
+  };
+
+  const getStatusColor = (status: string) => STATUS_COLORS[status] || '#94a3b8';
+  const getStatusLabel = (status: string) => STATUS_LABELS[status] || status;
 
   const renderMarkdown = (content: string) => {
     // Simple markdown rendering for preview
@@ -256,88 +412,351 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectI
       </div>
 
       <div className="dashboard-toolbar">
-        <button onClick={() => handleSelectBlueprint({ blueprintId: selectedBlueprint.blueprintId, revision: selectedBlueprint.revision, status: selectedBlueprint.status, schemaVersion: selectedBlueprint.schemaVersion, quality: selectedBlueprint.quality, generatedAt: selectedBlueprint.generation?.generatedAt, createdAt: '' })} className="btn-secondary">
-          Refresh
-        </button>
+        <div className="toolbar-tabs">
+          <button 
+            className={`tab-btn ${viewMode === 'documents' ? 'active' : ''}`}
+            onClick={() => setViewMode('documents')}
+          >
+            📄 Documents
+          </button>
+          <button 
+            className={`tab-btn ${viewMode === 'exports' ? 'active' : ''}`}
+            onClick={() => setViewMode('exports')}
+          >
+            📦 Exports
+          </button>
+          <button 
+            className={`tab-btn ${viewMode === 'progress' ? 'active' : ''}`}
+            onClick={() => setViewMode('progress')}
+          >
+            📊 Progress
+          </button>
+        </div>
         <button onClick={() => setSelectedBlueprint(null)} className="btn-secondary">Close</button>
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
 
-      <div className="blueprint-content">
-        <aside className="document-sidebar">
-          <h3>Documents</h3>
-          <ul className="document-tree">
-            {[
-              { section: '00-START-HERE', docs: ['README.md', 'HOW-TO-USE.md', 'FIRST-PROMPT.md'] },
-              { section: '01-ANALYSIS', docs: ['APP-ANALYSIS.md', 'FEATURE-INVENTORY.md', 'SCREEN-INVENTORY.md', 'USER-FLOWS.md', 'EVIDENCE-REGISTER.md', 'UNKNOWNS-AND-ASSUMPTIONS.md'] },
-              { section: '02-REQUIREMENTS', docs: ['PRD.md', 'FUNCTIONAL-REQUIREMENTS.md', 'NON-FUNCTIONAL-REQUIREMENTS.md', 'ROLES-AND-PERMISSIONS.md'] },
-              { section: '03-UI-UX', docs: ['SCREEN-SPECIFICATIONS.md', 'NAVIGATION.md', 'DESIGN-SYSTEM.md'] },
-              { section: '04-ARCHITECTURE', docs: ['SYSTEM-ARCHITECTURE.md', 'DATABASE-SCHEMA.md', 'API-CONTRACTS.md', 'INTEGRATIONS.md', 'SECURITY-ARCHITECTURE.md'] },
-              { section: '06-ROADMAP', docs: ['ROADMAP.md', 'PHASES.md', 'TASK-BREAKDOWN.md', 'DEPENDENCIES.md'] },
-              { section: '07-PROGRESS', docs: ['PROGRESS_TRACKER.md', 'DECISIONS.md', 'BLOCKERS.md'] },
-              { section: '08-TESTING', docs: ['ACCEPTANCE-CRITERIA.md', 'TEST-PLAN.md'] },
-              { section: '09-AGENT-HANDOFF', docs: ['AGENTS.md', 'CLAUDE.md', 'PHASE-PROMPTS.md', 'IMPLEMENTATION-RULES.md'] }
-            ].map(group => (
-              <li key={group.section} className="doc-section">
-                <strong>{group.section}</strong>
-                <ul>
-                  {group.docs.map(doc => (
-                    <li key={doc}>
-                      <button
-                        className={`doc-link ${selectedDocument?.path === `${group.section}/${doc}` ? 'active' : ''}`}
-                        onClick={() => handleSelectDocument(`${group.section}/${doc}`)}
-                      >
-                        {doc}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        </aside>
+      {viewMode === 'documents' && (
+        <div className="blueprint-content">
+          <aside className="document-sidebar">
+            <h3>Documents</h3>
+            <ul className="document-tree">
+              {[
+                { section: '00-START-HERE', docs: ['README.md', 'HOW-TO-USE.md', 'FIRST-PROMPT.md'] },
+                { section: '01-ANALYSIS', docs: ['APP-ANALYSIS.md', 'FEATURE-INVENTORY.md', 'SCREEN-INVENTORY.md', 'USER-FLOWS.md', 'EVIDENCE-REGISTER.md', 'UNKNOWNS-AND-ASSUMPTIONS.md'] },
+                { section: '02-REQUIREMENTS', docs: ['PRD.md', 'FUNCTIONAL-REQUIREMENTS.md', 'NON-FUNCTIONAL-REQUIREMENTS.md', 'ROLES-AND-PERMISSIONS.md'] },
+                { section: '03-UI-UX', docs: ['SCREEN-SPECIFICATIONS.md', 'NAVIGATION.md', 'DESIGN-SYSTEM.md'] },
+                { section: '04-ARCHITECTURE', docs: ['SYSTEM-ARCHITECTURE.md', 'DATABASE-SCHEMA.md', 'API-CONTRACTS.md', 'INTEGRATIONS.md', 'SECURITY-ARCHITECTURE.md'] },
+                { section: '06-ROADMAP', docs: ['ROADMAP.md', 'PHASES.md', 'TASK-BREAKDOWN.md', 'DEPENDENCIES.md'] },
+                { section: '07-PROGRESS', docs: ['PROGRESS_TRACKER.md', 'DECISIONS.md', 'BLOCKERS.md'] },
+                { section: '08-TESTING', docs: ['ACCEPTANCE-CRITERIA.md', 'TEST-PLAN.md'] },
+                { section: '09-AGENT-HANDOFF', docs: ['AGENTS.md', 'CLAUDE.md', 'PHASE-PROMPTS.md', 'IMPLEMENTATION-RULES.md'] }
+              ].map(group => (
+                <li key={group.section} className="doc-section">
+                  <strong>{group.section}</strong>
+                  <ul>
+                    {group.docs.map(doc => (
+                      <li key={doc}>
+                        <button
+                          className={`doc-link ${selectedDocument?.path === `${group.section}/${doc}` ? 'active' : ''}`}
+                          onClick={() => handleSelectDocument(`${group.section}/${doc}`)}
+                        >
+                          {doc}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </aside>
 
-        <main className="document-content">
-          {loading ? (
-            <div className="loading">Loading document...</div>
-          ) : selectedDocument ? (
-            <article className="markdown-content">
-              {renderMarkdown(selectedDocument.content)}
-            </article>
-          ) : (
-            <div className="content-placeholder">
-              <h2>{selectedBlueprint.project.name}</h2>
-              <p>{selectedBlueprint.project.description}</p>
-              <div className="quick-stats">
-                <div className="stat"><strong>{selectedBlueprint.counts.findings}</strong> Findings</div>
-                <div className="stat"><strong>{selectedBlueprint.counts.evidence}</strong> Evidence Records</div>
-                <div className="stat"><strong>{selectedBlueprint.counts.requirements}</strong> Requirements</div>
-                <div className="stat"><strong>{selectedBlueprint.counts.tasks}</strong> Tasks</div>
-                <div className="stat"><strong>{selectedBlueprint.counts.phases}</strong> Phases</div>
-              </div>
-              {validation && (
-                <div className="validation-summary">
-                  <h3>Validation</h3>
-                  <div className={`validation-status ${validation.passed ? 'passed' : 'failed'}`}>
-                    {validation.passed ? '✅ Passed' : '❌ Failed'}
-                  </div>
-                  {validation.errors.length > 0 && (
-                    <ul className="error-list">
-                      {validation.errors.map((e, i) => <li key={i}>{e}</li>)}
-                    </ul>
-                  )}
-                  {validation.warnings.length > 0 && (
-                    <ul className="warning-list">
-                      {validation.warnings.map((w, i) => <li key={i}>{w}</li>)}
-                    </ul>
-                  )}
+          <main className="document-content">
+            {loading ? (
+              <div className="loading">Loading document...</div>
+            ) : selectedDocument ? (
+              <article className="markdown-content">
+                {renderMarkdown(selectedDocument.content)}
+              </article>
+            ) : (
+              <div className="content-placeholder">
+                <h2>{selectedBlueprint.project.name}</h2>
+                <p>{selectedBlueprint.project.description}</p>
+                <div className="quick-stats">
+                  <div className="stat"><strong>{selectedBlueprint.counts.findings}</strong> Findings</div>
+                  <div className="stat"><strong>{selectedBlueprint.counts.evidence}</strong> Evidence Records</div>
+                  <div className="stat"><strong>{selectedBlueprint.counts.requirements}</strong> Requirements</div>
+                  <div className="stat"><strong>{selectedBlueprint.counts.tasks}</strong> Tasks</div>
+                  <div className="stat"><strong>{selectedBlueprint.counts.phases}</strong> Phases</div>
                 </div>
-              )}
+                {validation && (
+                  <div className="validation-summary">
+                    <h3>Validation</h3>
+                    <div className={`validation-status ${validation.passed ? 'passed' : 'failed'}`}>
+                      {validation.passed ? '✅ Passed' : '❌ Failed'}
+                    </div>
+                    {validation.errors.length > 0 && (
+                      <ul className="error-list">
+                        {validation.errors.map((e, i) => <li key={i}>{e}</li>)}
+                      </ul>
+                    )}
+                    {validation.warnings.length > 0 && (
+                      <ul className="warning-list">
+                        {validation.warnings.map((w, i) => <li key={i}>{w}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </main>
+        </div>
+      )}
+
+      {viewMode === 'exports' && (
+        <div className="exports-view">
+          <div className="exports-header">
+            <h2>Blueprint Exports</h2>
+            <button 
+              className="btn-primary" 
+              onClick={handleGenerateExport}
+              disabled={generatingExport || !selectedBlueprint}
+            >
+              {generatingExport ? 'Generating...' : 'Generate Export'}
+            </button>
+          </div>
+
+          {exportLoading ? (
+            <div className="loading">Loading exports...</div>
+          ) : exports.length === 0 ? (
+            <div className="empty-state">
+              <p>No exports generated yet.</p>
+              <p>Click "Generate Export" to create a ZIP archive of the blueprint documentation.</p>
+            </div>
+          ) : (
+            <table className="exports-table">
+              <thead>
+                <tr>
+                  <th>Export ID</th>
+                  <th>Blueprint Revision</th>
+                  <th>Status</th>
+                  <th>Documents</th>
+                  <th>Size</th>
+                  <th>Created</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {exports.map(exp => (
+                  <tr key={exp.exportId}>
+                    <td><code>{exp.exportId}</code></td>
+                    <td>{exp.blueprintRevision}</td>
+                    <td>
+                      <span className={`status-badge status-${exp.status}`}>{exp.status}</span>
+                    </td>
+                    <td>{exp.manifest?.totalDocuments || 0}</td>
+                    <td>{exp.fileSizeBytes ? `${Math.round(exp.fileSizeBytes / 1024)} KB` : '-'}</td>
+                    <td>{new Date(exp.createdAt).toLocaleString()}</td>
+                    <td>
+                      <div className="action-buttons">
+                        {exp.status === 'completed' && (
+                          <button 
+                            className="btn-primary btn-sm"
+                            onClick={() => handleDownloadExport(exp.exportId)}
+                          >
+                            Download
+                          </button>
+                        )}
+                        <button 
+                          className="btn-danger btn-sm"
+                          onClick={() => handleDeleteExport(exp.exportId)}
+                          disabled={exp.status === 'generating'}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {viewMode === 'progress' && (
+        <div className="progress-view">
+          <div className="progress-header">
+            <h2>Progress Tracker</h2>
+            {tracker ? (
+              <>
+                <span className="progress-summary">
+                  {tracker.completedTasks} / {tracker.totalTasks} tasks completed ({tracker.progressPercent}%)
+                </span>
+                <div className="progress-bar">
+                  <div 
+                    className="progress-fill" 
+                    style={{ width: `${tracker.progressPercent}%` }}
+                  />
+                </div>
+              </>
+            ) : (
+              <button 
+                className="btn-primary"
+                onClick={handleGenerateTracker}
+                disabled={trackerLoading || !selectedBlueprint}
+              >
+                {trackerLoading ? 'Generating...' : 'Generate Progress Tracker'}
+              </button>
+            )}
+          </div>
+
+          {tracker && (
+            <div className="progress-content">
+              <div className="progress-stats">
+                <div className="stat-card completed">
+                  <span className="stat-value">{tracker.completedTasks}</span>
+                  <span className="stat-label">Completed</span>
+                </div>
+                <div className="stat-card in-progress">
+                  <span className="stat-value">{tracker.inProgressTasks}</span>
+                  <span className="stat-label">In Progress</span>
+                </div>
+                <div className="stat-card in-review">
+                  <span className="stat-value">{tracker.inReviewTasks}</span>
+                  <span className="stat-label">In Review</span>
+                </div>
+                <div className="stat-card blocked">
+                  <span className="stat-value">{tracker.blockedTasks}</span>
+                  <span className="stat-label">Blocked</span>
+                </div>
+                <div className="stat-card not-started">
+                  <span className="stat-value">{tracker.notStartedTasks}</span>
+                  <span className="stat-label">Not Started</span>
+                </div>
+              </div>
+
+              <div className="progress-tasks">
+                <h3>Tasks</h3>
+                {trackerLoading ? (
+                  <div className="loading">Loading tracker...</div>
+                ) : (
+                  <table className="progress-table">
+                    <thead>
+                      <tr>
+                        <th>Task ID</th>
+                        <th>Phase</th>
+                        <th>Title</th>
+                        <th>Dependencies</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tracker.tasks.map(task => (
+                        <tr key={task.taskId}>
+                          <td><code>{task.taskId}</code></td>
+                          <td>{task.phaseId}</td>
+                          <td>{task.title}</td>
+                          <td>
+                            {task.dependsOn.length > 0 ? (
+                              <span className="deps-badge">{task.dependsOn.join(', ')}</span>
+                            ) : (
+                              <span className="text-muted">—</span>
+                            )}
+                          </td>
+                          <td>
+                            <span 
+                              className="task-status-badge"
+                              style={{ backgroundColor: getStatusColor(task.status) }}
+                            >
+                              {getStatusLabel(task.status)}
+                            </span>
+                          </td>
+                          <td>
+                            <select
+                              value={task.status}
+                              onChange={(e) => handleUpdateTaskStatus(task.taskId, e.target.value as any)}
+                              disabled={updatingTask === task.taskId}
+                              className="status-select"
+                            >
+                              <option value="not_started">Not Started</option>
+                              <option value="in_progress">In Progress</option>
+                              <option value="in_review">In Review</option>
+                              <option value="done">Done</option>
+                              <option value="blocked">Blocked</option>
+                            </select>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
             </div>
           )}
-        </main>
-      </div>
+        </div>
+      )}
+
+      {showGenerateModal && (
+        <div className="modal-overlay" onClick={() => setShowGenerateModal(false)}>
+          <div className="modal" onClick={e => e.stopPropagation()}>
+            <h2>Generate Blueprint</h2>
+            <form onSubmit={handleGenerate}>
+              <div className="form-group">
+                <label>Source Artifact</label>
+                <select
+                  value={generateForm.sourceArtifactId}
+                  onChange={e => setGenerateForm({ ...generateForm, sourceArtifactId: e.target.value })}
+                  required
+                >
+                  <option value="">Select artifact...</option>
+                  {sourceArtifacts.map(a => (
+                    <option key={a._id} value={a._id}>{a.originalFilename}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label>Reviewed Findings to Include</label>
+                <div className="checkbox-group">
+                  {findings.map(f => (
+                    <label key={f.findingId}>
+                      <input
+                        type="checkbox"
+                        checked={generateForm.reviewedFindingIds.includes(f.findingId)}
+                        onChange={e => {
+                          const ids = [...generateForm.reviewedFindingIds];
+                          if (e.target.checked) ids.push(f.findingId);
+                          else ids.splice(ids.indexOf(f.findingId), 1);
+                          setGenerateForm({ ...generateForm, reviewedFindingIds: ids });
+                        }}
+                      />
+                      <span>[{f.reviewStatus}] {f.findingId}: {f.title}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="form-group">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={generateForm.generationOptions?.deterministic}
+                    onChange={e => setGenerateForm({ ...generateForm, generationOptions: { ...generateForm.generationOptions, deterministic: e.target.checked } })}
+                  />
+                  Deterministic generation (no AI)
+                </label>
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn-secondary" onClick={() => setShowGenerateModal(false)}>Cancel</button>
+                <button type="submit" className="btn-primary" disabled={generating || !generateForm.sourceArtifactId}>
+                  {generating ? 'Generating...' : 'Generate'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

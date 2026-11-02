@@ -214,6 +214,68 @@ export interface BlueprintValidation {
   warnings: string[];
 }
 
+export interface BlueprintExport {
+  exportId: string;
+  blueprintId: string;
+  blueprintRevision: number;
+  status: 'pending' | 'generating' | 'completed' | 'failed';
+  fileSizeBytes?: number;
+  manifest?: {
+    exportId: string;
+    projectId: string;
+    blueprintId: string;
+    blueprintRevision: number;
+    blueprintFingerprint: string;
+    createdAt: string;
+    formatVersion: string;
+    documentPaths: string[];
+    checksums: Record<string, string>;
+    totalDocuments: number;
+    totalSizeBytes: number;
+  };
+  createdAt: string;
+  completedAt?: string;
+  errorMessage?: string;
+}
+
+export interface ProgressTask {
+  taskId: string;
+  phaseId: string;
+  title: string;
+  description: string;
+  requirementIds: string[];
+  dependsOn: string[];
+  acceptanceCriteria: string[];
+  status: 'not_started' | 'in_progress' | 'blocked' | 'in_review' | 'done';
+  executionOrder: number;
+  statusHistory: Array<{
+    status: string;
+    changedAt: string;
+    changedBy: string;
+    notes?: string;
+  }>;
+  evidenceRefs?: string[];
+  startedAt?: string;
+  completedAt?: string;
+}
+
+export interface ProgressTracker {
+  projectId: string;
+  blueprintId: string;
+  blueprintRevision: number;
+  tasks: ProgressTask[];
+  totalTasks: number;
+  completedTasks: number;
+  inProgressTasks: number;
+  blockedTasks: number;
+  notStartedTasks: number;
+  inReviewTasks: number;
+  progressPercent: number;
+  lastUpdatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface GenerateBlueprintDto {
   sourceArtifactId: string;
   reviewedFindingIds: string[];
@@ -223,6 +285,11 @@ export interface GenerateBlueprintDto {
     aiModel?: string | null;
     generatorVersion?: string;
   };
+}
+
+export interface UpdateTaskStatusDto {
+  status: 'not_started' | 'in_progress' | 'blocked' | 'in_review' | 'done';
+  notes?: string;
 }
 
 const API_BASE = '/api/v1';
@@ -548,5 +615,102 @@ export const api = {
       headers: { Authorization: `Bearer ${token}` }
     });
     if (!res.ok) throw new Error('Failed to delete blueprint');
+  },
+
+  // Blueprint Export API methods
+  async generateBlueprintExport(token: string, projectId: string, blueprintId: string): Promise<{ exportId: string; status: string; message: string }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/exports`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      }
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message || 'Export generation failed');
+    }
+    return res.json();
+  },
+
+  async listBlueprintExports(token: string, projectId: string, blueprintId: string): Promise<{ exports: BlueprintExport[] }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/exports`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch exports');
+    return res.json();
+  },
+
+  async getBlueprintExport(token: string, projectId: string, blueprintId: string, exportId: string): Promise<{ export: BlueprintExport }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/exports/${exportId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch export');
+    return res.json();
+  },
+
+  async downloadBlueprintExport(token: string, projectId: string, blueprintId: string, exportId: string): Promise<Blob> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/exports/${exportId}/download`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to download export');
+    return res.blob();
+  },
+
+  async deleteBlueprintExport(token: string, projectId: string, blueprintId: string, exportId: string): Promise<void> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/exports/${exportId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to delete export');
+  },
+
+  // Progress Tracker API methods
+  async generateProgressTracker(token: string, projectId: string, blueprintId: string): Promise<{ tracker: ProgressTracker }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/progress/trackers`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ blueprintId })
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message || 'Tracker generation failed');
+    }
+    return res.json();
+  },
+
+  async listProgressTrackers(token: string, projectId: string): Promise<{ trackers: ProgressTracker[] }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/progress/trackers`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch trackers');
+    return res.json();
+  },
+
+  async getProgressTracker(token: string, projectId: string, blueprintId: string): Promise<{ tracker: ProgressTracker }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/progress/trackers/${blueprintId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch tracker');
+    return res.json();
+  },
+
+  async updateTaskStatus(token: string, projectId: string, blueprintId: string, taskId: string, data: UpdateTaskStatusDto): Promise<{ tracker: ProgressTracker }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/progress/trackers/${blueprintId}/tasks/${taskId}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify(data)
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message || 'Failed to update task status');
+    }
+    return res.json();
   }
 };

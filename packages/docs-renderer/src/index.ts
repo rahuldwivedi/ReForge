@@ -85,9 +85,9 @@ export function renderBlueprintReadme(blueprint: Blueprint): string {
   lines.push('');
   lines.push(`## Quick Start`);
   lines.push(`1. Review the [Product Requirements](./02-REQUIREMENTS/PRD.md)`);
-  lines.push(`2. Understand the [Architecture](./04-ARCHITECTURE/SYSTEM-DESIGN.md)`);
+  lines.push(`2. Understand the [Architecture](./04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md)`);
   lines.push(`3. Follow the [Implementation Roadmap](./06-ROADMAP/PHASES.md)`);
-  lines.push(`4. Use the [Agent Handoff](./09-AGENT-HANDOFF/FIRST-PROMPT.md) to begin development`);
+  lines.push(`4. Use the [Agent Handoff](./00-START-HERE/FIRST-PROMPT.md) to begin development`);
   return lines.join('\n');
 }
 
@@ -145,7 +145,7 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
   lines.push(`You are the lead engineer building **${blueprint.project.name}**, a ${blueprint.project.targetStack.frontend || 'React'} + ${blueprint.project.targetStack.backend || 'Node.js'} application with ${blueprint.project.targetStack.database || 'MongoDB'} persistence. **This is NOT an automated app cloning/coding product.**`);
   lines.push('');
   lines.push(`Before coding:`);
-  lines.push(`1. Read \`README.md\`, \`AGENTS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`04-ARCHITECTURE/SYSTEM-DESIGN.md\`, \`06-ROADMAP/PHASES.md\`, and \`07-PROGRESS/PROGRESS_TRACKER.md\`.`);
+  lines.push(`1. Read \`README.md\`, \`AGENTS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, and \`07-PROGRESS/PROGRESS_TRACKER.md\`.`);
   lines.push(`2. Review all other docs relevant to Phase 1; identify contradictions and missing assumptions.`);
   lines.push(`3. Check the installed runtime and available tools. Verify commands from the actual pinned versions. Never invent CLI flags or tool names.`);
   lines.push(`4. Present a short **Phase 1 execution plan** with exact tasks, proposed file structure, tests, dependencies and risks. Mark what can be tested locally.`);
@@ -992,7 +992,7 @@ export function renderAgentsMd(blueprint: Blueprint): string {
   lines.push(`**Blueprint:** ${blueprint.blueprintId} | **Stack:** ${Object.entries(blueprint.project.targetStack).map(([k, v]) => `${k}: ${v}`).join(', ')}`);
   lines.push('');
   lines.push(`### Workflow`);
-  lines.push(`1. **Read the blueprint** — Start with \`README.md\`, then \`02-REQUIREMENTS/PRD.md\`, \`04-ARCHITECTURE/SYSTEM-DESIGN.md\`.`);
+  lines.push(`1. **Read the blueprint** — Start with \`README.md\`, then \`02-REQUIREMENTS/PRD.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`.`);
   lines.push(`2. **Identify the first incomplete phase** — Check \`07-PROGRESS/PROGRESS_TRACKER.md\` for the next unchecked task.`);
   lines.push(`3. **Review dependencies and acceptance criteria** — Each task lists its dependencies and acceptance criteria.`);
   lines.push(`4. **Explain the proposed implementation** — Before coding, describe your approach and get user approval.`);
@@ -1085,7 +1085,7 @@ export function renderPhasePrompts(blueprint: Blueprint): string {
     lines.push('');
     lines.push(`**Dependencies:** ${phase.dependsOn.length > 0 ? phase.dependsOn.join(', ') : 'None'}`);
     lines.push('');
-    lines.push(`Review the task details in \`06-ROADMAP/TASKS.md\` and the architecture in \`04-ARCHITECTURE/SYSTEM-DESIGN.md\`.`);
+    lines.push(`Review the task details in \`06-ROADMAP/TASK-BREAKDOWN.md\` and the architecture in \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`.`);
     lines.push(`Present your implementation plan for the first task before starting.`);
     lines.push(`\`\`\``);
     lines.push('');

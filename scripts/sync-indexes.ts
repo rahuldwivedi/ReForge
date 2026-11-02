@@ -6,6 +6,8 @@ import { AnalysisJobModelSchema } from '../server/src/jobs/schemas/analysis-job.
 import { EvidenceRecordModelSchema } from '../server/src/analysis/schemas/evidence-record.schema.js';
 import { FindingModelSchema } from '../server/src/analysis/schemas/finding.schema.js';
 import { BlueprintModelSchema } from '../server/src/blueprint/schemas/blueprint.schema.js';
+import { BlueprintExportModelSchema } from '../server/src/blueprint/schemas/blueprint-export.schema.js';
+import { ProgressTrackerModelSchema } from '../server/src/blueprint/schemas/progress-tracker.schema.js';
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/reforge';
 
@@ -22,6 +24,8 @@ async function syncIndexes() {
     const EvidenceModel = conn.model('EvidenceRecord', EvidenceRecordModelSchema, 'evidence_records');
     const FindingModel = conn.model('Finding', FindingModelSchema, 'findings');
     const BlueprintModel = conn.model('Blueprint', BlueprintModelSchema, 'blueprints');
+    const BlueprintExportModel = conn.model('BlueprintExport', BlueprintExportModelSchema, 'blueprint_exports');
+    const ProgressTrackerModel = conn.model('ProgressTracker', ProgressTrackerModelSchema, 'progress_trackers');
 
     console.log('Synchronizing indexes for User model...');
     await UserModel.syncIndexes();
@@ -57,6 +61,16 @@ async function syncIndexes() {
     await BlueprintModel.syncIndexes();
     const blueprintIndexes = await BlueprintModel.collection.indexes();
     console.log('Blueprint indexes:', blueprintIndexes.map((i) => i.name));
+
+    console.log('Synchronizing indexes for BlueprintExport model...');
+    await BlueprintExportModel.syncIndexes();
+    const exportIndexes = await BlueprintExportModel.collection.indexes();
+    console.log('BlueprintExport indexes:', exportIndexes.map((i) => i.name));
+
+    console.log('Synchronizing indexes for ProgressTracker model...');
+    await ProgressTrackerModel.syncIndexes();
+    const trackerIndexes = await ProgressTrackerModel.collection.indexes();
+    console.log('ProgressTracker indexes:', trackerIndexes.map((i) => i.name));
 
     console.log('Index synchronization completed successfully.');
   } finally {
