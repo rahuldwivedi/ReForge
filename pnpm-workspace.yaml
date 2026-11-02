@@ -1,0 +1,9 @@
+packages:
+  - 'client'
+  - 'server'
+  - 'packages/*'
+allowBuilds:
+  bcrypt: set this to true or false
+  esbuild: true
+  mongodb-memory-server: true
+  msgpackr-extract: true

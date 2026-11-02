@@ -1,0 +1,153 @@
+{
+  "suite": "ReForge",
+  "version": "1.0.0",
+  "created": "2026-11-17",
+  "status": "planning",
+  "file_count": 37,
+  "files": [
+    {
+      "path": "00-START-HERE/PRODUCT-VISION.md",
+      "sha256": "ee7bec9a47054a5475b414e4457e1e994fa2c996cf9e4856b0333cc5779734b2"
+    },
+    {
+      "path": "00-START-HERE/USER-JOURNEY.md",
+      "sha256": "4d089b7f9fbcce5b307a8bd15145c928db2f39ee72ca8f944e02fa287ad997a7"
+    },
+    {
+      "path": "01-PRODUCT/DECISIONS.md",
+      "sha256": "901266d08e1319bcf2a9a22ab00d2b9a13b93e0bead96db70693162be5279d78"
+    },
+    {
+      "path": "01-PRODUCT/FEATURES-AND-PRIORITIES.md",
+      "sha256": "1bbf42c0e02fa4c0a0492979071737fa93dcf73aa644aa7c4ae7f7c912ecbc08"
+    },
+    {
+      "path": "01-PRODUCT/PRD.md",
+      "sha256": "708d40c0bdf314fd007640b035859f6207fce48bdca21c9f17f0d7e82a1f00f5"
+    },
+    {
+      "path": "02-ARCHITECTURE/JOB-ORCHESTRATION.md",
+      "sha256": "214ffbcced2b91ec6633315675db85121d886574918b12bd038fb89c8843b562"
+    },
+    {
+      "path": "02-ARCHITECTURE/REPOSITORY-STRUCTURE.md",
+      "sha256": "a4ca660518bfb65c36bdc5a5892b2b17dd880690c004f4b240368caebf10199c"
+    },
+    {
+      "path": "02-ARCHITECTURE/SYSTEM-DESIGN.md",
+      "sha256": "809ca0477948a9ebb8680e47c60fa62fe36526a04aab335d90b8597eeddb4e3c"
+    },
+    {
+      "path": "03-DATA/BLUEPRINT-SCHEMA.md",
+      "sha256": "b5406db399c4ede58ce2b522440197fba364af746c57b4793e0defa14732e7e3"
+    },
+    {
+      "path": "03-DATA/DATA-MODEL.md",
+      "sha256": "0f3a3054f706c149a5c112dde76a858780b5dc91196b37741514e2420d1a616b"
+    },
+    {
+      "path": "04-API/API-CONTRACT.md",
+      "sha256": "093c640a716fe309e2f8b45179eb1d4517115c7d52e35ee4f096f133018b9277"
+    },
+    {
+      "path": "04-API/EVENTS-AND-ERRORS.md",
+      "sha256": "57a971722013fd7654162c1e24cba41344986ac1b2a90f7ac2401c063af7c411"
+    },
+    {
+      "path": "05-ANALYSIS/BLUEPRINT-EXPORT-EXAMPLE.md",
+      "sha256": "f0bef721fd0b56d6a27038bde7f61ab069fcdd994a6428618da525ae21261fff"
+    },
+    {
+      "path": "05-ANALYSIS/DOCUMENT-GENERATION.md",
+      "sha256": "2ac04ac7f3433a9381f4884791cabd3a04b5c2d3bfc36585fed850bca3542de1"
+    },
+    {
+      "path": "05-ANALYSIS/EVIDENCE-AND-QUALITY.md",
+      "sha256": "f5a8b85895e7307e69d52f735c90b21fa506aeb96476963cbf4e05dc8c1a3c7f"
+    },
+    {
+      "path": "05-ANALYSIS/INVESTIGATION-PIPELINE.md",
+      "sha256": "ad374c3d8bc6e3cad2dc0e600fcecbaddc91279e26a7c0029c0c234f5540183a"
+    },
+    {
+      "path": "05-ANALYSIS/REA-INTEGRATION.md",
+      "sha256": "70566563ba742340784f65e00925326324a12af717894a09e63a2276648c427d"
+    },
+    {
+      "path": "06-SECURITY/THREAT-MODEL.md",
+      "sha256": "318d0d6eeec509363ed25c767e50905fe5d27884e13138dd495638600f2b0dce"
+    },
+    {
+      "path": "06-SECURITY/UPLOAD-VALIDATION.md",
+      "sha256": "4a35b4719ad316056a399d27d07fdf91b4b8e2be7a309a57d78f0319ff579b8e"
+    },
+    {
+      "path": "07-DELIVERY/DEFINITION-OF-DONE.md",
+      "sha256": "ef9929efb8b5c77f635f2a2ce7790117089d1be713d895a81728396668a88057"
+    },
+    {
+      "path": "07-DELIVERY/PROGRESS.md",
+      "sha256": "dadf233ac046db37f147cf33c0c082195f7a44672addf1e0b1a9b5707d8a3644"
+    },
+    {
+      "path": "07-DELIVERY/ROADMAP.md",
+      "sha256": "e60a3650e033d287431e97ccbebef7fd95e89036ce6e14e473ef60a5dc77961a"
+    },
+    {
+      "path": "07-DELIVERY/TASKS.md",
+      "sha256": "5ad9afd7e3ab9a0b661458632eac23c4052823d2c2679695396c3f122bd09484"
+    },
+    {
+      "path": "08-AGENT-HANDOFF/CODING-STANDARDS.md",
+      "sha256": "d5281e4134868a361330eba78a904a97a8c0a2db336bf2315dd407d5ba15ef78"
+    },
+    {
+      "path": "08-AGENT-HANDOFF/FIRST-PROMPT.md",
+      "sha256": "165abe37d8cef5e2d8f1f5bfd6c86b037b67760be712c83cfd7c71ff433bb0db"
+    },
+    {
+      "path": "08-AGENT-HANDOFF/PHASE-PROMPTS.md",
+      "sha256": "e22b3d67135be87ab1f4200f45e532333badeb26900f3bc9a630d2b224dd02d2"
+    },
+    {
+      "path": "09-TESTING/TEST-STRATEGY.md",
+      "sha256": "b03e610418c2346b103b4694c796af78bd1216e6939a6711a756af15c4e0839a"
+    },
+    {
+      "path": "09-TESTING/TRACEABILITY-MATRIX.md",
+      "sha256": "45ce91f7f9e06cf14926e4fdb56d94522bbae425dfbc9df8ed752a185d67af22"
+    },
+    {
+      "path": "10-OPERATIONS/LOCAL-DEVELOPMENT.md",
+      "sha256": "2da44bab96e8b1f76d1a4d0ef916b9eb50e9f4c9e25dbdcc3a1bc67e8d82c2d3"
+    },
+    {
+      "path": "10-OPERATIONS/OBSERVABILITY-AND-RUNBOOKS.md",
+      "sha256": "753ddea41377dca8ab2597bfdc1a8c599f9c227a146060b1e27633140122f4db"
+    },
+    {
+      "path": "11-EXAMPLES/BPC-WALKTHROUGH.md",
+      "sha256": "f86fcfe6fa0c7a15b5c93d2e183e8a3aa31af47c953fee9b94546b4de29b68c5"
+    },
+    {
+      "path": "11-EXAMPLES/MVP-DEMO-SCENARIO.md",
+      "sha256": "888da574347dfe085970313ea6d4e3ad1164c83b152f1dff4cf237cdf7bb9772"
+    },
+    {
+      "path": "12-REFERENCES/SOURCES-AND-ASSUMPTIONS.md",
+      "sha256": "f8f6a0734d41199ec46225b7cace685ff6f08b67522c327cd1a3fa50ea6c6ade"
+    },
+    {
+      "path": "AGENTS.md",
+      "sha256": "83e0b1c0e6ed619be82c3705ac5a89805863452f2493bd47d121e91c410bfda6"
+    },
+    {
+      "path": "CLAUDE.md",
+      "sha256": "d121369d20bdcddfba1a78e6bc7a6f19e5e984f0b8b8c707cf7681a68fe2d3ff"
+    },
+    {
+      "path": "README.md",
+      "sha256": "0576c43f2f01331b61cdc85398f851684232e3ac6d204c1ec2fa4e78c078ed5b"
+    }
+  ]
+}

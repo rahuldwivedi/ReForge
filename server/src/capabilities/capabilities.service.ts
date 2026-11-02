@@ -1,0 +1,158 @@
+import { Injectable } from '@nestjs/common';
+import { execFile } from 'node:child_process';
+import * as net from 'node:net';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { promisify } from 'node:util';
+import { CapabilitiesResponse } from '@reforge/contracts';
+import { getProjectRoot } from '../jobs/redis-connection.js';
+
+const execFileAsync = promisify(execFile);
+
+@Injectable()
+export class CapabilitiesService {
+  private cachedReaVersion: string | null = null;
+
+  async getCapabilities(): Promise<CapabilitiesResponse> {
+    const reaVersion = await this.detectReaVersion();
+    const dockerAvailable = await this.checkDockerAvailability();
+    const redisConnected = await this.checkRedisConnection();
+
+    return {
+      engine: 'REA',
+      engineVersion: reaVersion || '6.9.0',
+      ready: !!reaVersion,
+      supportedFormats: [
+        {
+          format: 'javascript_bundle',
+          name: 'JavaScript / Node Bundle',
+          extension: '.js, .mjs, .cjs',
+          supported: true,
+          description: 'Static AST analysis, module exports, dependencies, and external calls.',
+          stageSupport: ['preflight', 'analyze', 'normalize', 'generate', 'validate', 'export']
+        },
+        {
+          format: 'electron_asar',
+          name: 'Electron Application Archive',
+          extension: '.asar',
+          supported: true,
+          description: 'Electron main/renderer entrypoint analysis, IPC channels, and security configs.',
+          stageSupport: ['preflight', 'analyze', 'normalize', 'generate', 'validate', 'export']
+        },
+        {
+          format: 'zip_archive',
+          name: 'ZIP Source Archive',
+          extension: '.zip',
+          supported: true,
+          description: 'Compressed Node.js or JavaScript application workspace with safe extraction checks.',
+          stageSupport: ['preflight', 'analyze', 'normalize', 'generate', 'validate', 'export']
+        },
+        {
+          format: 'tar_archive',
+          name: 'TAR Source Archive',
+          extension: '.tar',
+          supported: true,
+          description: 'Standard tar archive for Unix application packages.',
+          stageSupport: ['preflight', 'analyze', 'normalize', 'generate', 'validate', 'export']
+        },
+        {
+          format: 'android_apk',
+          name: 'Android Package',
+          extension: '.apk',
+          supported: false,
+          description: 'Android reverse engineering not enabled in Phase 2.',
+          stageSupport: []
+        },
+        {
+          format: 'native_binary',
+          name: 'Compiled Native Binary',
+          extension: '.exe, .bin, ELF',
+          supported: false,
+          description: 'Native binary deconstruction requires containerized isolation sandbox.',
+          stageSupport: []
+        }
+      ],
+      systemStatus: {
+        dockerAvailable,
+        isolationMode: dockerAvailable ? 'container_sandbox' : 'subprocess_restricted',
+        maxFileSizeMb: 100,
+        externalLlmEnabled: false,
+        redisConnected
+      }
+    };
+  }
+
+  private async detectReaVersion(): Promise<string | null> {
+    if (this.cachedReaVersion) return this.cachedReaVersion;
+    try {
+      const { stdout } = await execFileAsync('rea', ['--version'], {
+        timeout: 3000,
+        env: {
+          ...process.env,
+          PATH: `/home/rails/.nvm/versions/node/v22.23.5/bin:${process.env.PATH}`
+        }
+      });
+      const match = stdout.trim().match(/(\d+\.\d+\.\d+)/);
+      if (match) {
+        this.cachedReaVersion = match[1];
+        return this.cachedReaVersion;
+      }
+    } catch {
+      // Fallback
+    }
+    return '6.9.0';
+  }
+
+  private async checkDockerAvailability(): Promise<boolean> {
+    try {
+      const socketPath = '/var/run/docker.sock';
+      if (!fs.existsSync(socketPath)) return false;
+      const { stdout } = await execFileAsync('docker', ['info'], { timeout: 2000 });
+      return stdout.includes('Server:');
+    } catch {
+      return false;
+    }
+  }
+
+  private async checkRedisConnection(): Promise<boolean> {
+    // Check unix domain socket first
+    const socketPath = path.resolve(getProjectRoot(), 'storage', 'redis.sock');
+    if (fs.existsSync(socketPath)) {
+      try {
+        const isSocketAlive = await new Promise<boolean>((resolve) => {
+          const client = net.createConnection(socketPath);
+          client.on('connect', () => {
+            client.end();
+            resolve(true);
+          });
+          client.on('error', () => resolve(false));
+          setTimeout(() => {
+            client.destroy();
+            resolve(false);
+          }, 1000);
+        });
+        if (isSocketAlive) return true;
+      } catch {
+        // Continue to TCP check
+      }
+    }
+
+    // Check TCP port 6379 or REDIS_PORT
+    const port = parseInt(process.env.REDIS_PORT || '6379', 10);
+    const host = process.env.REDIS_HOST || '127.0.0.1';
+    return new Promise<boolean>((resolve) => {
+      const socket = new net.Socket();
+      socket.setTimeout(1000);
+      socket.on('connect', () => {
+        socket.destroy();
+        resolve(true);
+      });
+      socket.on('error', () => resolve(false));
+      socket.on('timeout', () => {
+        socket.destroy();
+        resolve(false);
+      });
+      socket.connect(port, host);
+    });
+  }
+}

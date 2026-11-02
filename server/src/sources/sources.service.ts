@@ -1,0 +1,138 @@
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException, Inject } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as crypto from 'node:crypto';
+import { SourceArtifact, SourceArtifactDocument } from './schemas/source-artifact.schema.js';
+import { ProjectsService } from '../projects/projects.service.js';
+import { ArchiveInspector } from './archive-inspector.js';
+import { AuthorizationAttestationSchema } from '@reforge/contracts';
+import { getProjectRoot } from '../jobs/redis-connection.js';
+
+@Injectable()
+export class SourcesService {
+  private readonly storageRoot: string;
+  private readonly tmpRoot: string;
+
+  constructor(
+    @InjectModel(SourceArtifact.name)
+    private readonly artifactModel: Model<SourceArtifactDocument>,
+    @Inject(ProjectsService)
+    private readonly projectsService: ProjectsService
+  ) {
+    const root = getProjectRoot();
+    this.storageRoot = path.resolve(root, 'storage', 'artifacts');
+    this.tmpRoot = path.resolve(root, 'storage', 'tmp');
+    fs.mkdirSync(this.storageRoot, { recursive: true });
+    fs.mkdirSync(this.tmpRoot, { recursive: true });
+  }
+
+  /**
+   * Securely validates, hashes, inspects, and persists an uploaded source artifact.
+   */
+  async processUpload(
+    ownerId: string,
+    projectId: string,
+    file: Express.Multer.File,
+    attestationRaw: unknown
+  ): Promise<SourceArtifactDocument> {
+    // 1. Verify project exists and belongs to this user
+    await this.projectsService.findById(ownerId, projectId);
+
+    if (!file) {
+      throw new BadRequestException('No file uploaded');
+    }
+
+    // 2. Validate legal attestation contract
+    const parsedAttestation = AuthorizationAttestationSchema.safeParse(attestationRaw);
+    if (!parsedAttestation.success) {
+      // Clean up uploaded file
+      this.safeUnlink(file.path);
+      throw new BadRequestException({
+        message: 'Invalid or missing lawful use attestation',
+        errors: parsedAttestation.error.errors
+      });
+    }
+
+    const tempFilePath = file.path;
+
+    try {
+      // 3. Compute SHA-256 hash of the uploaded file
+      const hash = crypto.createHash('sha256');
+      const fileStream = fs.createReadStream(tempFilePath);
+      for await (const chunk of fileStream) {
+        hash.update(chunk);
+      }
+      const sha256 = hash.digest('hex');
+
+      // 4. Inspect archive security and detect format
+      const inspection = ArchiveInspector.inspect(tempFilePath, file.originalname);
+      if (!inspection.valid) {
+        throw new BadRequestException(inspection.error || 'Archive security validation failed');
+      }
+
+      // 5. Move file to content-addressed storage: storage/artifacts/<sha256>
+      const targetPath = path.join(this.storageRoot, sha256);
+      if (!fs.existsSync(targetPath)) {
+        fs.copyFileSync(tempFilePath, targetPath);
+      }
+      this.safeUnlink(tempFilePath);
+
+      // 6. Persist artifact metadata in MongoDB
+      const artifact = new this.artifactModel({
+        projectId,
+        ownerId,
+        originalFilename: path.basename(file.originalname),
+        sizeBytes: file.size,
+        sha256,
+        detectedFormat: inspection.format,
+        status: 'validated',
+        storagePath: targetPath,
+        attestation: parsedAttestation.data,
+        entryCount: inspection.entryCount,
+        uncompressedSizeBytes: inspection.totalUncompressedSize
+      });
+
+      return await artifact.save();
+    } catch (err: any) {
+      this.safeUnlink(tempFilePath);
+      if (err instanceof BadRequestException) throw err;
+      throw new BadRequestException(err.message || 'File processing failed');
+    }
+  }
+
+  async findByProject(ownerId: string, projectId: string): Promise<SourceArtifactDocument[]> {
+    await this.projectsService.findById(ownerId, projectId);
+    return this.artifactModel.find({ projectId, ownerId, status: { $ne: 'deleted' } }).sort({ createdAt: -1 }).exec();
+  }
+
+  async findById(ownerId: string, projectId: string, artifactId: string): Promise<SourceArtifactDocument> {
+    await this.projectsService.findById(ownerId, projectId);
+    const artifact = await this.artifactModel.findOne({ _id: artifactId, projectId, ownerId }).exec();
+    if (!artifact) {
+      throw new NotFoundException('Artifact not found or access denied');
+    }
+    return artifact;
+  }
+
+  async deleteArtifact(ownerId: string, projectId: string, artifactId: string): Promise<SourceArtifactDocument> {
+    const artifact = await this.findById(ownerId, projectId, artifactId);
+    artifact.status = 'deleted';
+    return await artifact.save();
+  }
+
+  getStoragePath(artifact: SourceArtifactDocument): string {
+    return artifact.storagePath;
+  }
+
+  private safeUnlink(filePath: string): void {
+    try {
+      if (filePath && fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+      }
+    } catch {
+      // Ignore cleanup error
+    }
+  }
+}

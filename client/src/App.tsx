@@ -1,0 +1,437 @@
+import React, { useState, useEffect } from 'react';
+import { api, type Project, type User, type SourceArtifact } from './services/api.ts';
+import { CapabilityBadge } from './components/CapabilityBadge.tsx';
+import { ArtifactUploadForm } from './components/ArtifactUploadForm.tsx';
+import { JobProgressDashboard } from './components/JobProgressDashboard.tsx';
+
+export function App() {
+  const [token, setToken] = useState<string | null>(localStorage.getItem('reforge_token'));
+  const [user, setUser] = useState<User | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Auth form states
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+
+  // Create project form states
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [newProjectName, setNewProjectName] = useState('');
+  const [newProjectDesc, setNewProjectDesc] = useState('');
+  const [newProjectIntent, setNewProjectIntent] = useState('authorized study');
+  const [targetFrontend, setTargetFrontend] = useState('React');
+  const [targetBackend, setTargetBackend] = useState('NestJS');
+  const [targetDatabase, setTargetDatabase] = useState('MongoDB');
+
+  // Selected project state
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [artifacts, setArtifacts] = useState<SourceArtifact[]>([]);
+
+  useEffect(() => {
+    if (token) {
+      loadUserData(token);
+      loadProjects(token);
+    } else {
+      setUser(null);
+      setProjects([]);
+      setArtifacts([]);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (token && selectedProject) {
+      loadArtifacts(token, selectedProject._id);
+    } else {
+      setArtifacts([]);
+    }
+  }, [token, selectedProject]);
+
+  async function loadUserData(tok: string) {
+    try {
+      const res = await api.getMe(tok);
+      setUser(res.user);
+    } catch {
+      handleLogout();
+    }
+  }
+
+  async function loadProjects(tok: string) {
+    try {
+      setLoading(true);
+      const res = await api.listProjects(tok);
+      setProjects(res.projects);
+      setError(null);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function loadArtifacts(tok: string, projId: string) {
+    try {
+      const res = await api.listArtifacts(tok, projId);
+      setArtifacts(res.artifacts);
+    } catch (err: any) {
+      console.warn('Could not load artifacts:', err.message);
+    }
+  }
+
+  function handleLoginSuccess(res: { user: User; token: string }) {
+    localStorage.setItem('reforge_token', res.token);
+    setToken(res.token);
+    setUser(res.user);
+    setError(null);
+  }
+
+  function handleLogout() {
+    localStorage.removeItem('reforge_token');
+    setToken(null);
+    setUser(null);
+    setSelectedProject(null);
+    setArtifacts([]);
+  }
+
+  async function handleAuthSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      setError(null);
+      if (authMode === 'register') {
+        const res = await api.register(authEmail, authPassword);
+        handleLoginSuccess(res);
+      } else {
+        const res = await api.login(authEmail, authPassword);
+        handleLoginSuccess(res);
+      }
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
+  async function handleCreateProject(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    try {
+      setError(null);
+      const res = await api.createProject(token, {
+        name: newProjectName,
+        description: newProjectDesc,
+        intendedUse: newProjectIntent,
+        targetStack: {
+          frontend: targetFrontend,
+          backend: targetBackend,
+          database: targetDatabase
+        }
+      });
+      setShowCreateModal(false);
+      setNewProjectName('');
+      setNewProjectDesc('');
+      setProjects((prev) => [res.project, ...prev]);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
+  async function handleDeleteProject(id: string) {
+    if (!token) return;
+    if (!confirm('Are you sure you want to delete this project?')) return;
+    try {
+      await api.deleteProject(token, id);
+      setProjects((prev) => prev.filter((p) => p._id !== id));
+      if (selectedProject?._id === id) {
+        setSelectedProject(null);
+      }
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
+  return (
+    <div>
+      <header className="header">
+        <div className="logo">
+          <span>⚡</span> ReForge
+        </div>
+        <div>
+          {user ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+              <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+                {user.email}
+              </span>
+              <button className="btn btn-secondary" onClick={handleLogout}>
+                Sign Out
+              </button>
+            </div>
+          ) : (
+            <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+              Sign in to manage projects
+            </span>
+          )}
+        </div>
+      </header>
+
+      <main className="container">
+        {error && (
+          <div className="card" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', borderColor: 'var(--danger)', color: '#fca5a5' }}>
+            {error}
+          </div>
+        )}
+
+        {!user ? (
+          <div className="card" style={{ maxWidth: '420px', margin: '4rem auto' }}>
+            <h2 style={{ marginBottom: '1.5rem', textAlign: 'center' }}>
+              {authMode === 'login' ? 'Sign In to ReForge' : 'Create an Account'}
+            </h2>
+            <form onSubmit={handleAuthSubmit}>
+              <div className="form-group">
+                <label>Email Address</label>
+                <input
+                  type="email"
+                  className="form-control"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label>Password</label>
+                <input
+                  type="password"
+                  className="form-control"
+                  required
+                  minLength={6}
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                />
+              </div>
+              <button type="submit" className="btn" style={{ width: '100%', marginTop: '0.5rem' }}>
+                {authMode === 'login' ? 'Sign In' : 'Register'}
+              </button>
+            </form>
+            <div style={{ marginTop: '1rem', textAlign: 'center', fontSize: '0.875rem' }}>
+              {authMode === 'login' ? (
+                <span>
+                  Don't have an account?{' '}
+                  <button
+                    style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer' }}
+                    onClick={() => setAuthMode('register')}
+                  >
+                    Register
+                  </button>
+                </span>
+              ) : (
+                <span>
+                  Already have an account?{' '}
+                  <button
+                    style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer' }}
+                    onClick={() => setAuthMode('login')}
+                  >
+                    Sign In
+                  </button>
+                </span>
+              )}
+            </div>
+          </div>
+        ) : selectedProject ? (
+          <div>
+            <button className="btn btn-secondary" style={{ marginBottom: '1.5rem' }} onClick={() => setSelectedProject(null)}>
+              ← Back to Projects
+            </button>
+
+            <CapabilityBadge />
+
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div>
+                  <h1 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '0.5rem' }}>
+                    {selectedProject.name}
+                  </h1>
+                  <p style={{ color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+                    {selectedProject.description || 'No description provided.'}
+                  </p>
+                </div>
+                <button className="btn btn-danger" onClick={() => handleDeleteProject(selectedProject._id)}>
+                  Delete Project
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginTop: '1rem', borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                    Proposed Stack
+                  </div>
+                  <div style={{ marginTop: '0.25rem' }}>
+                    {selectedProject.targetStack.frontend || 'React'} + {selectedProject.targetStack.backend || 'NestJS'} + {selectedProject.targetStack.database || 'MongoDB'}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                    Intended Use
+                  </div>
+                  <div style={{ marginTop: '0.25rem' }}>{selectedProject.intendedUse}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                    Visibility
+                  </div>
+                  <div style={{ marginTop: '0.25rem' }} className="badge">{selectedProject.visibility}</div>
+                </div>
+              </div>
+            </div>
+
+            <ArtifactUploadForm
+              token={token!}
+              projectId={selectedProject._id}
+              onUploadSuccess={(newArt) => setArtifacts((prev) => [newArt, ...prev])}
+            />
+
+            <JobProgressDashboard
+              token={token!}
+              projectId={selectedProject._id}
+              artifacts={artifacts}
+              onRefreshArtifacts={() => loadArtifacts(token!, selectedProject._id)}
+            />
+          </div>
+        ) : (
+          <div>
+            <CapabilityBadge />
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+              <div>
+                <h1 style={{ fontSize: '1.75rem', fontWeight: 700 }}>Projects</h1>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
+                  Your private reverse-engineering investigations and development blueprints.
+                </p>
+              </div>
+              <button className="btn" onClick={() => setShowCreateModal(true)}>
+                + New Project
+              </button>
+            </div>
+
+            {loading ? (
+              <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>
+                Loading projects...
+              </div>
+            ) : projects.length === 0 ? (
+              <div className="card" style={{ textAlign: 'center', padding: '3rem' }}>
+                <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📂</div>
+                <h3>No projects yet</h3>
+                <p style={{ color: 'var(--text-secondary)', marginTop: '0.5rem', marginBottom: '1.5rem' }}>
+                  Create your first project to get started with software analysis.
+                </p>
+                <button className="btn" onClick={() => setShowCreateModal(true)}>
+                  Create Project
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '1rem' }}>
+                {projects.map((p) => (
+                  <div key={p._id} className="card" style={{ cursor: 'pointer' }} onClick={() => setSelectedProject(p)}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
+                      <h3 style={{ fontSize: '1.125rem', fontWeight: 600 }}>{p.name}</h3>
+                      <span className="badge badge-success">{p.visibility}</span>
+                    </div>
+                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginBottom: '1rem', minHeight: '2.5rem' }}>
+                      {p.description || 'No description provided.'}
+                    </p>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between' }}>
+                      <span>{p.targetStack?.frontend} / {p.targetStack?.backend}</span>
+                      <span>{new Date(p.createdAt).toLocaleDateString()}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {showCreateModal && (
+          <div className="modal-backdrop">
+            <div className="modal">
+              <h2 style={{ marginBottom: '1rem' }}>Create New Project</h2>
+              <form onSubmit={handleCreateProject}>
+                <div className="form-group">
+                  <label>Project Name</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    required
+                    placeholder="e.g. Modernized Inventory Desktop"
+                    value={newProjectName}
+                    onChange={(e) => setNewProjectName(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Description</label>
+                  <textarea
+                    className="form-control"
+                    rows={3}
+                    placeholder="Brief description of application and modernization goal..."
+                    value={newProjectDesc}
+                    onChange={(e) => setNewProjectDesc(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Intended Analysis Purpose</label>
+                  <select
+                    className="form-control"
+                    value={newProjectIntent}
+                    onChange={(e) => setNewProjectIntent(e.target.value)}
+                  >
+                    <option value="authorized modernization">Authorized Modernization</option>
+                    <option value="interoperability">Interoperability</option>
+                    <option value="security audit">Security Audit</option>
+                    <option value="educational study">Educational Study</option>
+                  </select>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem' }}>
+                  <div className="form-group">
+                    <label>Target Frontend</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={targetFrontend}
+                      onChange={(e) => setTargetFrontend(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Target Backend</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={targetBackend}
+                      onChange={(e) => setTargetBackend(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Target DB</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={targetDatabase}
+                      onChange={(e) => setTargetDatabase(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setShowCreateModal(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn">
+                    Create Project
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

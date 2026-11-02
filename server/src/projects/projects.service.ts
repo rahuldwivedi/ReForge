@@ -1,0 +1,132 @@
+import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+import { Project, ProjectDocument } from './schemas/project.schema.js';
+
+export interface CreateProjectDto {
+  name: string;
+  description?: string;
+  intendedUse: string;
+  targetStack?: {
+    frontend?: string;
+    backend?: string;
+    database?: string;
+  };
+}
+
+export interface UpdateProjectDto {
+  name?: string;
+  description?: string;
+  intendedUse?: string;
+  targetStack?: {
+    frontend?: string;
+    backend?: string;
+    database?: string;
+  };
+}
+
+@Injectable()
+export class ProjectsService {
+  constructor(@InjectModel(Project.name) private projectModel: Model<ProjectDocument>) {}
+
+  private slugify(name: string): string {
+    return name
+      .toLowerCase()
+      .trim()
+      .replace(/[^\w\s-]/g, '')
+      .replace(/[\s_-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  async create(ownerId: string, dto: CreateProjectDto): Promise<ProjectDocument> {
+    const slug = this.slugify(dto.name);
+    if (!slug) {
+      throw new ConflictException('Invalid project name: unable to generate slug');
+    }
+
+    const existing = await this.projectModel.findOne({
+      ownerId: new Types.ObjectId(ownerId),
+      slug
+    });
+    if (existing) {
+      throw new ConflictException(`Project with slug "${slug}" already exists for this user`);
+    }
+
+    const project = new this.projectModel({
+      ownerId: new Types.ObjectId(ownerId),
+      name: dto.name.trim(),
+      slug,
+      description: dto.description || '',
+      intendedUse: dto.intendedUse || 'authorized study',
+      targetStack: dto.targetStack || { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+      visibility: 'private',
+      status: 'active'
+    });
+
+    return project.save();
+  }
+
+  async list(ownerId: string): Promise<ProjectDocument[]> {
+    return this.projectModel
+      .find({
+        ownerId: new Types.ObjectId(ownerId),
+        status: { $ne: 'tombstoned' }
+      })
+      .sort({ createdAt: -1 })
+      .exec();
+  }
+
+  async findById(ownerId: string, projectId: string): Promise<ProjectDocument> {
+    if (!Types.ObjectId.isValid(projectId)) {
+      throw new NotFoundException('Project not found');
+    }
+
+    const project = await this.projectModel.findOne({
+      _id: new Types.ObjectId(projectId),
+      ownerId: new Types.ObjectId(ownerId),
+      status: { $ne: 'tombstoned' }
+    }).exec();
+
+    if (!project) {
+      throw new NotFoundException('Project not found or inaccessible');
+    }
+
+    return project;
+  }
+
+  async update(ownerId: string, projectId: string, dto: UpdateProjectDto): Promise<ProjectDocument> {
+    const project = await this.findById(ownerId, projectId);
+
+    if (dto.name && dto.name !== project.name) {
+      const newSlug = this.slugify(dto.name);
+      const existing = await this.projectModel.findOne({
+        _id: { $ne: project._id },
+        ownerId: new Types.ObjectId(ownerId),
+        slug: newSlug
+      });
+      if (existing) {
+        throw new ConflictException(`Project with slug "${newSlug}" already exists`);
+      }
+      project.name = dto.name.trim();
+      project.slug = newSlug;
+    }
+
+    if (dto.description !== undefined) project.description = dto.description;
+    if (dto.intendedUse !== undefined) project.intendedUse = dto.intendedUse;
+    if (dto.targetStack) {
+      project.targetStack = {
+        ...project.targetStack,
+        ...dto.targetStack
+      };
+    }
+
+    project.version += 1;
+    return project.save();
+  }
+
+  async delete(ownerId: string, projectId: string): Promise<void> {
+    const project = await this.findById(ownerId, projectId);
+    project.status = 'tombstoned';
+    await project.save();
+  }
+}

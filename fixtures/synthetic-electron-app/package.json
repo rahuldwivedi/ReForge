@@ -1,0 +1,11 @@
+{
+  "name": "synthetic-electron-app",
+  "version": "1.0.0",
+  "description": "Minimal synthetic first-party Electron app for ReForge REA feasibility testing",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {}
+}

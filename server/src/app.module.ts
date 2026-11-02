@@ -1,0 +1,32 @@
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { BullModule } from '@nestjs/bullmq';
+import { HealthModule } from './health/health.module.js';
+import { UsersModule } from './users/users.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { ProjectsModule } from './projects/projects.module.js';
+import { SourcesModule } from './sources/sources.module.js';
+import { CapabilitiesModule } from './capabilities/capabilities.module.js';
+import { JobsModule } from './jobs/jobs.module.js';
+import { getRedisConnectionConfig } from './jobs/redis-connection.js';
+
+const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/reforge';
+
+@Module({
+  imports: [
+    MongooseModule.forRoot(MONGODB_URI),
+    BullModule.forRootAsync({
+      useFactory: () => ({
+        connection: getRedisConnectionConfig()
+      })
+    }),
+    HealthModule,
+    UsersModule,
+    AuthModule,
+    ProjectsModule,
+    SourcesModule,
+    CapabilitiesModule,
+    JobsModule
+  ]
+})
+export class AppModule {}

@@ -1,0 +1,41 @@
+import { z } from 'zod';
+import { AuthorizationAttestationSchema } from './policy.js';
+
+export const DetectedFormatSchema = z.enum([
+  'javascript_bundle',
+  'electron_asar',
+  'zip_archive',
+  'tar_archive',
+  'unknown'
+]);
+export type DetectedFormat = z.infer<typeof DetectedFormatSchema>;
+
+export const ArtifactStatusSchema = z.enum([
+  'uploaded',
+  'validated',
+  'rejected',
+  'deleted'
+]);
+export type ArtifactStatus = z.infer<typeof ArtifactStatusSchema>;
+
+export const SourceArtifactSchema = z.object({
+  id: z.string().min(1),
+  projectId: z.string().min(1),
+  ownerId: z.string().min(1),
+  originalFilename: z.string().min(1),
+  sizeBytes: z.number().int().nonnegative(),
+  sha256: z.string().length(64),
+  detectedFormat: DetectedFormatSchema,
+  status: ArtifactStatusSchema.default('uploaded'),
+  storagePath: z.string().min(1),
+  attestation: AuthorizationAttestationSchema,
+  createdAt: z.date().default(() => new Date()),
+  updatedAt: z.date().default(() => new Date())
+});
+export type SourceArtifact = z.infer<typeof SourceArtifactSchema>;
+
+export const UploadArtifactResponseSchema = z.object({
+  artifact: SourceArtifactSchema,
+  message: z.string()
+});
+export type UploadArtifactResponse = z.infer<typeof UploadArtifactResponseSchema>;

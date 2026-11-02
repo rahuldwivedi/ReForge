@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+node_modules
+.pnpm-store/
+
+# Local docs / scratch
+local/
+MEMORY.md
+memory.md
+
+# Storage & Runtime State
+storage/
+*.rdb
+
+# Build artifacts
+dist/
+coverage/
+fixtures/*.json
+
+# Environment
+.env
+.env.local
+
+# Logs
+*.log

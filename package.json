@@ -1,0 +1,12 @@
+{
+  "name": "reforge",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.6.0",
+  "scripts": {
+    "build": "pnpm --filter '@reforge/*' run build",
+    "test": "pnpm -r run test",
+    "dev:server": "pnpm --filter '@reforge/server' run dev",
+    "dev:client": "pnpm --filter '@reforge/client' run dev"
+  }
+}

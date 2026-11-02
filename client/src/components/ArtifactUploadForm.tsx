@@ -1,0 +1,185 @@
+import { useState } from 'react';
+import { api, type SourceArtifact } from '../services/api.ts';
+
+interface ArtifactUploadFormProps {
+  token: string;
+  projectId: string;
+  onUploadSuccess: (artifact: SourceArtifact) => void;
+}
+
+export function ArtifactUploadForm({ token, projectId, onUploadSuccess }: ArtifactUploadFormProps) {
+  const [file, setFile] = useState<File | null>(null);
+  const [intendedPurpose, setIntendedPurpose] = useState('authorized_modernization');
+  const [lawfulUseAck, setLawfulUseAck] = useState(false);
+  const [rightsHolderAck, setRightsHolderAck] = useState(false);
+  const [ipOwnershipAck, setIpOwnershipAck] = useState(false);
+
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+
+  const isFormValid =
+    !!file &&
+    lawfulUseAck &&
+    rightsHolderAck &&
+    ipOwnershipAck &&
+    file.size <= 100 * 1024 * 1024;
+
+  async function handleUpload(e: React.FormEvent) {
+    e.preventDefault();
+    if (!file || !isFormValid) return;
+
+    try {
+      setUploading(true);
+      setError(null);
+      setUploadProgress(30);
+
+      const res = await api.uploadArtifact(token, projectId, file, {
+        acknowledgedLawfulUse: true,
+        rightsHolderDeclaration: true,
+        intendedPurpose,
+        ipOwnershipAcknowledged: true
+      });
+
+      setUploadProgress(100);
+      onUploadSuccess(res.artifact);
+      setFile(null);
+    } catch (err: any) {
+      setError(err.message || 'Artifact upload failed');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <div className="card" style={{ marginTop: '1.5rem' }}>
+      <h3 style={{ fontSize: '1.125rem', fontWeight: 600, marginBottom: '0.75rem' }}>
+        Submit Application Artifact
+      </h3>
+      <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+        Upload a supported application artifact (.js bundle, .asar package, .zip, or .tar archive) for static reverse engineering analysis.
+      </p>
+
+      {error && (
+        <div style={{
+          backgroundColor: 'rgba(239, 68, 68, 0.1)',
+          border: '1px solid var(--danger)',
+          borderRadius: '6px',
+          padding: '0.75rem',
+          color: '#fca5a5',
+          fontSize: '0.875rem',
+          marginBottom: '1rem'
+        }}>
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={handleUpload}>
+        <div className="form-group">
+          <label>Select Application Package (Max 100MB)</label>
+          <input
+            type="file"
+            className="form-control"
+            accept=".js,.mjs,.cjs,.asar,.zip,.tar"
+            onChange={(e) => {
+              if (e.target.files && e.target.files[0]) {
+                const selected = e.target.files[0];
+                if (selected.size > 100 * 1024 * 1024) {
+                  setError('Selected file exceeds maximum limit of 100MB.');
+                  setFile(null);
+                } else {
+                  setError(null);
+                  setFile(selected);
+                }
+              }
+            }}
+          />
+          {file && (
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+              Selected: <strong>{file.name}</strong> ({(file.size / (1024 * 1024)).toFixed(2)} MB)
+            </div>
+          )}
+        </div>
+
+        <div className="form-group">
+          <label>Intended Analysis Purpose</label>
+          <select
+            className="form-control"
+            value={intendedPurpose}
+            onChange={(e) => setIntendedPurpose(e.target.value)}
+          >
+            <option value="authorized_modernization">Authorized Modernization & Architecture Blueprinting</option>
+            <option value="interoperability">Interoperability & Integration Analysis</option>
+            <option value="security_audit">Internal Security & Vulnerability Audit</option>
+            <option value="educational_study">Authorized Educational / Research Study</option>
+          </select>
+        </div>
+
+        <div style={{
+          backgroundColor: 'rgba(15, 23, 42, 0.6)',
+          border: '1px solid var(--border)',
+          borderRadius: '6px',
+          padding: '0.875rem',
+          marginBottom: '1.25rem',
+          fontSize: '0.8125rem'
+        }}>
+          <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
+            ⚖️ Lawful Use & Authorization Attestation
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={lawfulUseAck}
+                onChange={(e) => setLawfulUseAck(e.target.checked)}
+                style={{ marginTop: '2px' }}
+              />
+              <span>I confirm that this reverse-engineering investigation is lawful and permitted under applicable jurisdiction laws.</span>
+            </label>
+
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={rightsHolderAck}
+                onChange={(e) => setRightsHolderAck(e.target.checked)}
+                style={{ marginTop: '2px' }}
+              />
+              <span>I declare that I hold rights, permission, or explicit authorization to inspect this software.</span>
+            </label>
+
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={ipOwnershipAck}
+                onChange={(e) => setIpOwnershipAck(e.target.checked)}
+                style={{ marginTop: '2px' }}
+              />
+              <span>I acknowledge that reverse engineering conveys no rights to third-party intellectual property or proprietary assets.</span>
+            </label>
+          </div>
+        </div>
+
+        {uploading && (
+          <div style={{ marginBottom: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
+              <span>Uploading & validating archive integrity...</span>
+              <span>{uploadProgress}%</span>
+            </div>
+            <div style={{ width: '100%', height: '6px', backgroundColor: 'var(--border)', borderRadius: '3px', overflow: 'hidden' }}>
+              <div style={{ width: `${uploadProgress}%`, height: '100%', backgroundColor: 'var(--accent)', transition: 'width 0.3s' }} />
+            </div>
+          </div>
+        )}
+
+        <button
+          type="submit"
+          className="btn"
+          disabled={!isFormValid || uploading}
+          style={{ opacity: isFormValid && !uploading ? 1 : 0.6 }}
+        >
+          {uploading ? 'Processing Intake...' : 'Submit & Verify Artifact'}
+        </button>
+      </form>
+    </div>
+  );
+}
