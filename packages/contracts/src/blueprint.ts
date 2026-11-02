@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { FindingSchema } from './finding.js';
 import { RequirementSchema } from './requirement.js';
 import { DevelopmentTaskSchema } from './task.js';
+import { EvidenceRecordSchema } from './evidence.js';
 
 export const PhaseSchema = z.object({
   id: z.string().regex(/^P\d+$/, 'Phase id must match P0-P9 format'),
@@ -26,8 +27,208 @@ export const QualityReportSchema = z.object({
 });
 export type QualityReport = z.infer<typeof QualityReportSchema>;
 
+export const FeatureSchema = z.object({
+  featureId: z.string().regex(/^FEAT-\d+$/, 'featureId must match FEAT-XXXX format'),
+  title: z.string().min(1).max(200),
+  description: z.string().default(''),
+  category: z.enum(['feature', 'ui', 'api', 'data', 'workflow', 'security', 'integration', 'infrastructure']),
+  priority: z.enum(['P0', 'P1', 'P2']),
+  sourceFindingIds: z.array(z.string()).default([]),
+  epistemicStatus: z.enum(['observed', 'inferred', 'proposed', 'unknown']),
+  acceptanceCriteria: z.array(z.string().min(1)).default([]),
+  relatedRequirementIds: z.array(z.string()).default([])
+});
+export type Feature = z.infer<typeof FeatureSchema>;
+
+export const ScreenSpecSchema = z.object({
+  screenId: z.string().regex(/^SCR-\d+$/, 'screenId must match SCR-XXXX format'),
+  name: z.string().min(1).max(200),
+  description: z.string().default(''),
+  route: z.string().optional(),
+  componentName: z.string().optional(),
+  epistemicStatus: z.enum(['observed', 'inferred', 'proposed', 'unknown']),
+  sourceFindingIds: z.array(z.string()).default([]),
+  uiElements: z.array(z.object({
+    elementId: z.string(),
+    type: z.string(),
+    label: z.string().optional(),
+    validation: z.array(z.string()).default([])
+  })).default([]),
+  navigation: z.array(z.object({
+    from: z.string(),
+    to: z.string(),
+    trigger: z.string()
+  })).default([]),
+  states: z.array(z.object({
+    stateId: z.string(),
+    name: z.string(),
+    description: z.string()
+  })).default([])
+});
+export type ScreenSpec = z.infer<typeof ScreenSpecSchema>;
+
+export const UserWorkflowSchema = z.object({
+  workflowId: z.string().regex(/^WF-\d+$/, 'workflowId must match WF-XXXX format'),
+  name: z.string().min(1).max(200),
+  description: z.string().default(''),
+  actor: z.string().default('user'),
+  steps: z.array(z.object({
+    stepId: z.string(),
+    description: z.string(),
+    screenId: z.string().optional(),
+    apiCall: z.string().optional(),
+    expectedOutcome: z.string()
+  })).min(1),
+  preconditions: z.array(z.string()).default([]),
+  postconditions: z.array(z.string()).default([]),
+  epistemicStatus: z.enum(['observed', 'inferred', 'proposed', 'unknown']),
+  sourceFindingIds: z.array(z.string()).default([])
+});
+export type UserWorkflow = z.infer<typeof UserWorkflowSchema>;
+
+export const ArchitectureComponentSchema = z.object({
+  componentId: z.string().regex(/^ARCH-\d+$/, 'componentId must match ARCH-XXXX format'),
+  name: z.string().min(1).max(200),
+  type: z.enum(['frontend', 'backend', 'database', 'service', 'gateway', 'worker', 'integration']),
+  responsibility: z.string().min(1),
+  technology: z.string().optional(),
+  interfaces: z.array(z.object({
+    name: z.string(),
+    protocol: z.string(),
+    contract: z.string().optional()
+  })).default([]),
+  dependsOn: z.array(z.string()).default([]),
+  epistemicStatus: z.enum(['observed', 'inferred', 'proposed']),
+  sourceFindingIds: z.array(z.string()).default([])
+});
+export type ArchitectureComponent = z.infer<typeof ArchitectureComponentSchema>;
+
+export const DatabaseEntitySchema = z.object({
+  entityId: z.string().regex(/^ENT-\d+$/, 'entityId must match ENT-XXXX format'),
+  name: z.string().min(1).max(200),
+  description: z.string().default(''),
+  attributes: z.array(z.object({
+    name: z.string(),
+    type: z.string(),
+    required: z.boolean().default(true),
+    description: z.string().optional()
+  })).min(1),
+  relationships: z.array(z.object({
+    type: z.enum(['one-to-one', 'one-to-many', 'many-to-one', 'many-to-many']),
+    targetEntityId: z.string(),
+    description: z.string()
+  })).default([]),
+  indexes: z.array(z.string()).default([]),
+  epistemicStatus: z.enum(['observed', 'inferred', 'proposed']),
+  sourceFindingIds: z.array(z.string()).default([])
+});
+export type DatabaseEntity = z.infer<typeof DatabaseEntitySchema>;
+
+export const APIContractSchema = z.object({
+  contractId: z.string().regex(/^API-\d+$/, 'contractId must match API-XXXX format'),
+  method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'WS']),
+  path: z.string().min(1),
+  summary: z.string().min(1),
+  request: z.object({
+    params: z.array(z.object({ name: z.string(), type: z.string(), required: z.boolean() })).default([]),
+    query: z.array(z.object({ name: z.string(), type: z.string(), required: z.boolean() })).default([]),
+    body: z.object({ schema: z.string().optional(), example: z.string().optional() }).optional()
+  }).optional(),
+  responses: z.array(z.object({
+    status: z.number().int(),
+    description: z.string(),
+    schema: z.string().optional()
+  })).min(1),
+  authentication: z.enum(['none', 'bearer', 'api_key', 'session']).default('bearer'),
+  authorization: z.array(z.string()).default([]),
+  rateLimit: z.object({ requests: z.number().int(), window: z.string() }).optional(),
+  epistemicStatus: z.enum(['observed', 'inferred', 'proposed']),
+  sourceFindingIds: z.array(z.string()).default([])
+});
+export type APIContract = z.infer<typeof APIContractSchema>;
+
+export const BusinessRuleSchema = z.object({
+  ruleId: z.string().regex(/^BR-\d+$/, 'ruleId must match BR-XXXX format'),
+  name: z.string().min(1).max(200),
+  description: z.string().min(1),
+  domain: z.string().min(1),
+  logic: z.string().min(1),
+  triggers: z.array(z.string()).default([]),
+  exceptions: z.array(z.string()).default([]),
+  epistemicStatus: z.enum(['observed', 'inferred', 'proposed']),
+  sourceFindingIds: z.array(z.string()).default([])
+});
+export type BusinessRule = z.infer<typeof BusinessRuleSchema>;
+
+export const TestSpecificationSchema = z.object({
+  testId: z.string().regex(/^TS-\d+$/, 'testId must match TS-XXXX format'),
+  name: z.string().min(1).max(200),
+  type: z.enum(['unit', 'integration', 'e2e', 'contract', 'performance', 'security']),
+  target: z.string().min(1),
+  requirementIds: z.array(z.string()).default([]),
+  taskIds: z.array(z.string()).default([]),
+  description: z.string().min(1),
+  steps: z.array(z.string()).min(1),
+  expectedResult: z.string().min(1),
+  testData: z.object({ setup: z.string().optional(), teardown: z.string().optional() }).optional(),
+  priority: z.enum(['P0', 'P1', 'P2']).default('P1')
+});
+export type TestSpecification = z.infer<typeof TestSpecificationSchema>;
+
+export const DecisionSchema = z.object({
+  decisionId: z.string().regex(/^DEC-\d+$/, 'decisionId must match DEC-XXXX format'),
+  title: z.string().min(1).max(200),
+  context: z.string().min(1),
+  decision: z.string().min(1),
+  alternatives: z.array(z.object({ option: z.string(), rationale: z.string() })).default([]),
+  implications: z.array(z.string()).default([]),
+  status: z.enum(['proposed', 'accepted', 'superseded', 'rejected']).default('proposed'),
+  relatedIds: z.array(z.string()).default([])
+});
+export type Decision = z.infer<typeof DecisionSchema>;
+
+export const BlockerSchema = z.object({
+  blockerId: z.string().regex(/^BLK-\d+$/, 'blockerId must match BLK-XXXX format'),
+  title: z.string().min(1).max(200),
+  description: z.string().min(1),
+  severity: z.enum(['low', 'medium', 'high', 'critical']),
+  affectedTaskIds: z.array(z.string()).default([]),
+  affectedRequirementIds: z.array(z.string()).default([]),
+  status: z.enum(['open', 'in_progress', 'resolved', 'accepted', 'deferred']).default('open'),
+  resolution: z.string().optional(),
+  resolvedAt: z.string().optional()
+});
+export type Blocker = z.infer<typeof BlockerSchema>;
+
+export const UnknownSchema = z.object({
+  unknownId: z.string().regex(/^UNK-\d+$/, 'unknownId must match UNK-XXXX format'),
+  topic: z.string().min(1).max(200),
+  question: z.string().min(1),
+  impact: z.enum(['low', 'medium', 'high', 'critical']),
+  suggestedInvestigation: z.string().optional(),
+  relatedFindingIds: z.array(z.string()).default([]),
+  relatedRequirementIds: z.array(z.string()).default([])
+});
+export type Unknown = z.infer<typeof UnknownSchema>;
+
+export const GenerationMetadataSchema = z.object({
+  generatedAt: z.string().datetime(),
+  generatorVersion: z.string().min(1),
+  inputFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  reaVersion: z.string().min(1),
+  evidenceVersion: z.string().min(1),
+  findingVersion: z.string().min(1),
+  schemaVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
+  aiProvider: z.string().nullable().default(null),
+  aiModel: z.string().nullable().default(null),
+  deterministic: z.boolean().default(true),
+  durationMs: z.number().int().nonnegative().default(0)
+});
+export type GenerationMetadata = z.infer<typeof GenerationMetadataSchema>;
+
 export const BlueprintSchema = z.object({
   schemaVersion: z.string().regex(/^\d+\.\d+\.\d+$/, 'schemaVersion must follow semver'),
+  blueprintId: z.string().regex(/^BP-\d+$/, 'blueprintId must match BP-XXXX format'),
   project: z.object({
     name: z.string().min(1).max(120),
     description: z.string().default(''),
@@ -41,13 +242,25 @@ export const BlueprintSchema = z.object({
     reaVersion: z.string().nullable().default(null)
   }),
   findings: z.array(FindingSchema).default([]),
+  evidence: z.array(EvidenceRecordSchema).default([]),
+  features: z.array(FeatureSchema).default([]),
   requirements: z.array(RequirementSchema).default([]),
+  screenSpecs: z.array(ScreenSpecSchema).default([]),
+  userWorkflows: z.array(UserWorkflowSchema).default([]),
+  architecture: z.array(ArchitectureComponentSchema).default([]),
+  databaseDesign: z.array(DatabaseEntitySchema).default([]),
+  apiContracts: z.array(APIContractSchema).default([]),
+  businessRules: z.array(BusinessRuleSchema).default([]),
   phases: z.array(PhaseSchema).default([]),
   tasks: z.array(DevelopmentTaskSchema).default([]),
+  testSpecifications: z.array(TestSpecificationSchema).default([]),
+  decisions: z.array(DecisionSchema).default([]),
+  blockers: z.array(BlockerSchema).default([]),
+  unknowns: z.array(UnknownSchema).default([]),
   gaps: z.array(GapSchema).default([]),
-  quality: QualityReportSchema.default({ status: 'draft', errors: [], warnings: [] })
+  quality: QualityReportSchema.default({ status: 'draft', errors: [], warnings: [] }),
+  generation: GenerationMetadataSchema.optional()
 }).superRefine((data, ctx) => {
-  // 1. Verify Task dependencies are acyclic
   const taskMap = new Map<string, string[]>();
   for (const t of data.tasks) {
     taskMap.set(t.taskId, t.dependsOn);
@@ -86,7 +299,6 @@ export const BlueprintSchema = z.object({
     }
   }
 
-  // 2. Verify Task requirement references resolve
   const reqIds = new Set(data.requirements.map((r) => r.requirementId));
   for (let i = 0; i < data.tasks.length; i++) {
     const task = data.tasks[i];
@@ -101,7 +313,6 @@ export const BlueprintSchema = z.object({
     }
   }
 
-  // 3. Verify Task phase references resolve
   const phaseIds = new Set(data.phases.map((p) => p.id));
   for (let i = 0; i < data.tasks.length; i++) {
     const task = data.tasks[i];
@@ -111,6 +322,50 @@ export const BlueprintSchema = z.object({
         message: `Task ${task.taskId} references unknown phaseId "${task.phaseId}".`,
         path: ['tasks', i, 'phaseId']
       });
+    }
+  }
+
+  const featureIds = new Set(data.features.map((f) => f.featureId));
+  for (let i = 0; i < data.requirements.length; i++) {
+    const req = data.requirements[i];
+    for (const featId of req.sourceFindingIds) {
+      if (!featureIds.has(featId) && !data.findings.some(f => f.findingId === featId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Requirement ${req.requirementId} references unknown sourceFindingId "${featId}".`,
+          path: ['requirements', i, 'sourceFindingIds']
+        });
+      }
+    }
+  }
+
+  const evidenceIds = new Set(data.evidence.map((e) => e.evidenceId));
+  for (let i = 0; i < data.findings.length; i++) {
+    const finding = data.findings[i];
+    if (finding.epistemicStatus === 'observed') {
+      for (const evId of finding.evidenceIds) {
+        if (!evidenceIds.has(evId)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `Observed finding ${finding.findingId} references unknown evidenceId "${evId}".`,
+            path: ['findings', i, 'evidenceIds']
+          });
+        }
+      }
+    }
+  }
+
+  const findingIds = new Set(data.findings.map((f) => f.findingId));
+  for (let i = 0; i < data.features.length; i++) {
+    const feature = data.features[i];
+    for (const fid of feature.sourceFindingIds) {
+      if (!findingIds.has(fid)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Feature ${feature.featureId} references unknown findingId "${fid}".`,
+          path: ['features', i, 'sourceFindingIds']
+        });
+      }
     }
   }
 });

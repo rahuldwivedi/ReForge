@@ -8,6 +8,8 @@ import { ProjectsModule } from './projects/projects.module.js';
 import { SourcesModule } from './sources/sources.module.js';
 import { CapabilitiesModule } from './capabilities/capabilities.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
+import { AnalysisModule } from './analysis/analysis.module.js';
+import { BlueprintModule } from './blueprint/blueprint.module.js';
 import { getRedisConnectionConfig } from './jobs/redis-connection.js';
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/reforge';
@@ -26,7 +28,9 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/reforg
     ProjectsModule,
     SourcesModule,
     CapabilitiesModule,
-    JobsModule
+    JobsModule,
+    AnalysisModule,
+    BlueprintModule
   ]
 })
 export class AppModule {}

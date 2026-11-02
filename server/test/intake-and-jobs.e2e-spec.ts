@@ -269,9 +269,9 @@ describe('ReForge Phase 2 Intake & Background Jobs E2E Suite', () => {
     });
 
     it('worker processes the job and reaches completed state', async () => {
-      // Poll until worker finishes (up to 5 seconds)
+      // Poll until worker finishes (up to 10 seconds)
       let finalJob: any;
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 40; i++) {
         const res = await request(app.getHttpServer())
           .get(`/api/v1/projects/${projectAId}/jobs/${createdJobId}`)
           .set('Authorization', `Bearer ${tokenUserA}`);

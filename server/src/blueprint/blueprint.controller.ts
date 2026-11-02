@@ -1,0 +1,131 @@
+import {
+  Controller,
+  Post,
+  Get,
+  Delete,
+  Param,
+  Body,
+  Req,
+  UseGuards,
+  Query,
+  Inject
+} from '@nestjs/common';
+import { BlueprintService, GenerateBlueprintDto } from './blueprint.service.js';
+import { AuthGuard } from '../auth/guards/auth.guard.js';
+
+@Controller('projects/:projectId/blueprints')
+@UseGuards(AuthGuard)
+export class BlueprintController {
+  constructor(
+    @Inject(BlueprintService)
+    private readonly blueprintService: BlueprintService
+  ) {}
+
+  @Post('generate')
+  async generateBlueprint(
+    @Param('projectId') projectId: string,
+    @Body() body: GenerateBlueprintDto,
+    @Req() req: any
+  ) {
+    const result = await this.blueprintService.generateBlueprint(req.user.id, projectId, body);
+    return {
+      blueprintId: result.blueprint.blueprintId,
+      quality: result.qualityReport,
+      fingerprint: result.fingerprint,
+      warnings: result.warnings,
+      message: 'Blueprint generated successfully'
+    };
+  }
+
+  @Get()
+  async listBlueprints(
+    @Param('projectId') projectId: string,
+    @Req() req: any
+  ) {
+    const blueprints = await this.blueprintService.listBlueprints(req.user.id, projectId);
+    return {
+      blueprints: blueprints.map(b => ({
+        blueprintId: b.blueprintId,
+        revision: b.revision,
+        status: b.status,
+        schemaVersion: b.schemaVersion,
+        quality: b.quality,
+        generatedAt: b.generation?.generatedAt,
+        createdAt: b.createdAt
+      }))
+    };
+  }
+
+  @Get(':blueprintId')
+  async getBlueprint(
+    @Param('projectId') projectId: string,
+    @Param('blueprintId') blueprintId: string,
+    @Req() req: any
+  ) {
+    const blueprint = await this.blueprintService.getBlueprint(req.user.id, projectId, blueprintId);
+    return {
+      blueprint: {
+        blueprintId: blueprint.blueprintId,
+        revision: blueprint.revision,
+        schemaVersion: blueprint.schemaVersion,
+        status: blueprint.status,
+        project: blueprint.projectMeta,
+        source: blueprint.source,
+        quality: blueprint.quality,
+        generation: blueprint.generation,
+        counts: {
+          findings: blueprint.findings.length,
+          evidence: blueprint.evidence.length,
+          features: blueprint.features.length,
+          requirements: blueprint.requirements.length,
+          screenSpecs: blueprint.screenSpecs.length,
+          userWorkflows: blueprint.userWorkflows.length,
+          architecture: blueprint.architecture.length,
+          databaseDesign: blueprint.databaseDesign.length,
+          apiContracts: blueprint.apiContracts.length,
+          businessRules: blueprint.businessRules.length,
+          phases: blueprint.phases.length,
+          tasks: blueprint.tasks.length,
+          testSpecifications: blueprint.testSpecifications.length,
+          decisions: blueprint.decisions.length,
+          blockers: blueprint.blockers.length,
+          unknowns: blueprint.unknowns.length,
+          gaps: blueprint.gaps.length
+        }
+      }
+    };
+  }
+
+  @Get(':blueprintId/documents')
+  async listBlueprintDocuments(
+    @Param('projectId') projectId: string,
+    @Param('blueprintId') blueprintId: string,
+    @Req() req: any
+  ) {
+    const docs = await this.blueprintService.getBlueprintDocuments(req.user.id, projectId, blueprintId);
+    return {
+      documents: docs.map(d => ({ path: d.path }))
+    };
+  }
+
+  @Get(':blueprintId/documents/*documentPath')
+  async getBlueprintDocument(
+    @Param('projectId') projectId: string,
+    @Param('blueprintId') blueprintId: string,
+    @Param('documentPath') documentPath: string,
+    @Req() req: any
+  ) {
+    const content = await this.blueprintService.getBlueprintDocument(req.user.id, projectId, blueprintId, documentPath);
+    return { content };
+  }
+
+  @Get(':blueprintId/validation')
+  async validateBlueprint(
+    @Param('projectId') projectId: string,
+    @Param('blueprintId') blueprintId: string,
+    @Req() req: any
+  ) {
+    const validation = await this.blueprintService.validateBlueprint(req.user.id, projectId, blueprintId);
+    return validation;
+  }
+}

@@ -1,11 +1,6 @@
 # ReForge ⚡
 
-[![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)]()
-[![Tests](https://img.shields.io/badge/tests-43%20passed%20%7C%200%20failed-brightgreen.svg)]()
-[![Node.js](https://img.shields.io/badge/node.js-%3E%3D22.23.4-blue.svg)]()
-[![REA](https://img.shields.io/badge/REA%20CLI-v6.9.0-blueviolet.svg)]()
-[![Stack](https://img.shields.io/badge/stack-React%2019%20%2B%20NestJS%20%2B%20MongoDB%20%2B%20BullMQ-orange.svg)]()
-[![License](https://img.shields.io/badge/license-MIT-green.svg)]()
+[![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)]() [![Tests](https://img.shields.io/badge/tests-62%20passed%20%7C%200%20failed-brightgreen.svg)]() [![Node.js](https://img.shields.io/badge/node.js-%3E%3D22.23.4-blue.svg)]() [![REA](https://img.shields.io/badge/REA%20CLI-v6.9.0-blueviolet.svg)]() [![Stack](https://img.shields.io/badge/stack-React%2019%20%2B%20NestJS%20%2B%20MongoDB%20%2B%20BullMQ-orange.svg)]() [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 > **AI-Powered Reverse-Engineering Documentation and Modernization Blueprint Platform.**
 
@@ -170,14 +165,16 @@ pnpm --filter @reforge/client run dev
 ReForge enforces strict automated test coverage across contracts, domain logic, and end-to-end integration:
 
 ```bash
-# Run all automated test suites across the monorepo (43 tests)
+# Run all automated test suites across the monorepo (62 tests)
 pnpm -r run test
 ```
 
 ### Test Suite Breakdown
 - **Contracts Unit Tests (`@reforge/contracts`):** 10/10 tests validating Blueprint schema, circular dependency rejection, attestation verification, and token redaction.
+- **Evidence Normalization Tests (`@reforge/evidence`):** 6/6 tests validating AST evidence extraction, IPC/ContextBridge discovery, strict provenance verification, and epistemic boundaries.
 - **Phase 1 E2E Integration Suite (`@reforge/server`):** 17/17 tests verifying user registration, login, JWT authentication, and strict multi-tenant project isolation.
 - **Phase 2 Intake & Jobs E2E Suite (`@reforge/server`):** 16/16 tests verifying malicious ZIP path traversal rejection (`../../etc/passwd`), symlink rejection, content-addressed storage, BullMQ queue processing, worker transitions, and idempotent submissions.
+- **Phase 3 Investigation Engine E2E Suite (`@reforge/server`):** 13/13 tests verifying real REA AST analysis, IPC/API channel recovery, locators preservation, human finding review workflow, raw evidence streaming, and timeout/cancellation handling.
 
 ---
 
@@ -202,6 +199,7 @@ pnpm -r run test
   - [ADR-003: Worker Isolation & Sandboxing Requirements](file:///home/rails/Work/Github-Repos/ReForge/docs/adr/ADR-003-worker-isolation.md)
   - [ADR-004: Lawful Use, Privacy & Secret Redaction](file:///home/rails/Work/Github-Repos/ReForge/docs/adr/ADR-004-privacy-and-consent.md)
   - [ADR-005: Safe Intake Validation & Queue Architecture](file:///home/rails/Work/Github-Repos/ReForge/docs/adr/ADR-005-safe-intake-and-queue-architecture.md)
+  - [ADR-006: REA Investigation Engine & Evidence Normalization](file:///home/rails/Work/Github-Repos/ReForge/docs/adr/ADR-006-rea-investigation-and-evidence-normalization.md)
 
 ---
 

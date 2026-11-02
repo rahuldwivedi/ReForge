@@ -1,7 +1,9 @@
+export * from './normalizer.js';
+
 import type { EvidenceRecord, Finding } from '@reforge/contracts';
 
 /**
- * Normalization and quality gate helpers
+ * Quality gate helper: verifies that every observed finding has a valid corresponding evidence record
  */
 export function validateEvidenceCoverage(findings: Finding[], evidenceRecords: EvidenceRecord[]): {
   valid: boolean;

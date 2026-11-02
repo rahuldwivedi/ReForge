@@ -36,6 +36,44 @@ importers:
         specifier: ^6.2.1
         version: 6.4.6(@types/node@22.20.5)(tsx@4.23.15)
 
+  packages/ai-provider:
+    dependencies:
+      '@reforge/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@reforge/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^3.24.2
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^22.13.10
+        version: 22.20.5
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+
+  packages/blueprint:
+    dependencies:
+      '@reforge/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@reforge/core':
+        specifier: workspace:*
+        version: link:../core
+      '@reforge/evidence':
+        specifier: workspace:*
+        version: link:../evidence
+    devDependencies:
+      '@types/node':
+        specifier: ^22.13.10
+        version: 22.20.5
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+
   packages/contracts:
     dependencies:
       zod:
@@ -72,6 +110,9 @@ importers:
         specifier: workspace:*
         version: link:../contracts
     devDependencies:
+      '@types/node':
+        specifier: ^22.13.10
+        version: 22.20.5
       typescript:
         specifier: ^5.8.2
         version: 5.9.3
@@ -93,12 +134,24 @@ importers:
       '@nestjs/platform-express':
         specifier: ^11.0.11
         version: 11.2.10(@nestjs/common@11.2.10(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.10)
+      '@reforge/ai-provider':
+        specifier: workspace:*
+        version: link:../packages/ai-provider
+      '@reforge/blueprint':
+        specifier: workspace:*
+        version: link:../packages/blueprint
       '@reforge/contracts':
         specifier: workspace:*
         version: link:../packages/contracts
       '@reforge/core':
         specifier: workspace:*
         version: link:../packages/core
+      '@reforge/docs-renderer':
+        specifier: workspace:*
+        version: link:../packages/docs-renderer
+      '@reforge/evidence':
+        specifier: workspace:*
+        version: link:../packages/evidence
       bcryptjs:
         specifier: ^2.4.3
         version: 2.4.3

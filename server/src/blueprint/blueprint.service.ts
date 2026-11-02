@@ -1,0 +1,361 @@
+import { Injectable, NotFoundException, ConflictException, BadRequestException, Inject } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+import { BlueprintModel, BlueprintDocument } from './schemas/blueprint.schema.js';
+import { ProjectsService } from '../projects/projects.service.js';
+import { AnalysisService } from '../analysis/analysis.service.js';
+import { SourcesService } from '../sources/sources.service.js';
+import { assembleBlueprint, validateBlueprint, generateQualityReport, BlueprintAssemblyInput, AssemblyResult } from '@reforge/blueprint';
+import { Blueprint, QualityReport } from '@reforge/contracts';
+import { createProviderManager, ModelConsentSchema, type AIProviderManager, type ModelConsent } from '@reforge/ai-provider';
+
+export interface GenerateBlueprintDto {
+  sourceArtifactId: string;
+  reviewedFindingIds: string[];
+  generationOptions?: {
+    deterministic?: boolean;
+    aiProvider?: string | null;
+    aiModel?: string | null;
+    generatorVersion?: string;
+    enableAI?: boolean;
+    consent?: Partial<ModelConsent>;
+  };
+}
+
+@Injectable()
+export class BlueprintService {
+  constructor(
+    @InjectModel(BlueprintModel.name)
+    private readonly blueprintModel: Model<BlueprintDocument>,
+    @Inject(ProjectsService)
+    private readonly projectsService: ProjectsService,
+    @Inject(AnalysisService)
+    private readonly analysisService: AnalysisService,
+    @Inject(SourcesService)
+    private readonly sourcesService: SourcesService
+  ) {}
+
+  private aiProviderManager: AIProviderManager | null = null;
+
+  private async initializeAIProvider(consent?: Partial<ModelConsent>): Promise<void> {
+    if (this.aiProviderManager) return;
+    
+    const consentSchema = ModelConsentSchema.parse({
+      externalLlmEnabled: false,
+      ...consent
+    });
+    
+    this.aiProviderManager = createProviderManager({ consent: consentSchema });
+    await this.aiProviderManager.initialize('mock');
+  }
+
+  async generateBlueprint(
+    ownerId: string,
+    projectId: string,
+    dto: GenerateBlueprintDto
+  ): Promise<AssemblyResult> {
+    // Verify project ownership
+    const project = await this.projectsService.findById(ownerId, projectId);
+
+    // Get source artifact
+    const artifact = await this.sourcesService.findById(ownerId, projectId, dto.sourceArtifactId);
+
+    // Get investigation findings and evidence
+    const findingDocs = await this.analysisService.listFindings(ownerId, projectId);
+    const evidenceDocs = await this.analysisService.listEvidence(ownerId, projectId);
+
+    // Validate reviewed finding IDs - only accepted findings can be included
+    const findingMap = new Map(findingDocs.map(f => [f.findingId, f]));
+    for (const fid of dto.reviewedFindingIds) {
+      const finding = findingMap.get(fid);
+      if (!finding) {
+        throw new NotFoundException(`Finding ${fid} not found`);
+      }
+      if (finding.reviewStatus !== 'accepted') {
+        throw new BadRequestException(`Finding ${fid} is not accepted (status: ${finding.reviewStatus})`);
+      }
+    }
+
+    // Check if AI is explicitly enabled with valid consent
+    const enableAI = dto.generationOptions?.enableAI === true;
+    const aiConsent = dto.generationOptions?.consent;
+
+    if (enableAI) {
+      await this.initializeAIProvider(aiConsent);
+      if (!this.aiProviderManager || !this.aiProviderManager.getConsent().externalLlmEnabled) {
+        throw new BadRequestException('AI generation requires explicit consent with valid configuration');
+      }
+    }
+
+    // Convert Mongoose documents to Blueprint types
+    const findings = findingDocs.map(f => ({
+      findingId: f.findingId,
+      category: f.category as 'feature' | 'screen' | 'api' | 'data_entity' | 'workflow' | 'security',
+      title: f.title,
+      statement: f.statement,
+      epistemicStatus: f.epistemicStatus as 'observed' | 'inferred' | 'proposed' | 'unknown',
+      confidence: f.confidence,
+      confidenceBasis: f.confidenceBasis,
+      evidenceIds: f.evidenceIds,
+      limitations: f.limitations
+    }));
+
+    const evidence = evidenceDocs.map(e => ({
+      evidenceId: e.evidenceId,
+      sourceArtifactId: e.sourceArtifactId,
+      sourceLocator: e.sourceLocator,
+      observationType: e.observationType as 'ast_export' | 'string_literal' | 'ipc_channel' | 'network_call' | 'config_manifest',
+      tool: e.tool,
+      toolVersion: e.toolVersion,
+      digest: e.digest,
+      dataSnippet: e.dataSnippet,
+      limitations: e.limitations
+    }));
+
+    // Prepare assembly input
+    const input: BlueprintAssemblyInput = {
+      projectId,
+      projectName: project.name,
+      projectDescription: project.description,
+      targetStack: project.targetStack,
+      intendedUse: project.intendedUse,
+      sourceArtifact: {
+        kind: artifact.detectedFormat || 'javascript-electron',
+        sha256: artifact.sha256,
+        analysisStatus: 'completed',
+        reaVersion: '6.9.0'
+      },
+      findings,
+      evidence,
+      reviewedFindingIds: dto.reviewedFindingIds,
+      userCorrections: new Map(),
+      generationOptions: {
+        ...dto.generationOptions,
+        deterministic: !enableAI // Force deterministic when AI is disabled
+      }
+    };
+
+    // Assemble blueprint (deterministic by default)
+    const result = assembleBlueprint(input);
+
+    // If AI is enabled and provider is available, could enhance blueprint here
+    // For Phase 4, we keep deterministic generation as the default
+    // AI enhancement would be a future Phase 5 feature
+
+    // Validate blueprint
+    const validation = validateBlueprint(result.blueprint);
+    if (!validation.passed) {
+      result.blueprint.quality = generateQualityReport(validation);
+      result.qualityReport = result.blueprint.quality;
+    }
+
+    // Persist blueprint
+    await this.saveBlueprint(projectId, result.blueprint);
+
+    return result;
+  }
+
+  async saveBlueprint(projectId: string, blueprint: Blueprint): Promise<BlueprintDocument> {
+    // Get next revision number with retry for concurrency
+    let revision: number;
+    let blueprintDoc: BlueprintDocument;
+    let maxRetries = 5;
+    
+    while (maxRetries > 0) {
+      try {
+        const latestBlueprint = await this.blueprintModel
+          .findOne({ projectId })
+          .sort({ revision: -1 })
+          .exec();
+
+        revision = (latestBlueprint?.revision || 0) + 1;
+
+        blueprintDoc = new this.blueprintModel({
+          projectId,
+          revision,
+          schemaVersion: blueprint.schemaVersion,
+          blueprintId: blueprint.blueprintId,
+          status: blueprint.quality.status === 'fail' ? 'qa_failed' : 'draft',
+          projectMeta: blueprint.project,
+          source: blueprint.source,
+          findings: blueprint.findings,
+          evidence: blueprint.evidence,
+          features: blueprint.features,
+          requirements: blueprint.requirements,
+          screenSpecs: blueprint.screenSpecs,
+          userWorkflows: blueprint.userWorkflows,
+          architecture: blueprint.architecture,
+          databaseDesign: blueprint.databaseDesign,
+          apiContracts: blueprint.apiContracts,
+          businessRules: blueprint.businessRules,
+          phases: blueprint.phases,
+          tasks: blueprint.tasks,
+          testSpecifications: blueprint.testSpecifications,
+          decisions: blueprint.decisions,
+          blockers: blueprint.blockers,
+          unknowns: blueprint.unknowns,
+          gaps: blueprint.gaps,
+          quality: blueprint.quality as QualityReport,
+          generation: blueprint.generation
+        });
+
+        return await blueprintDoc.save();
+      } catch (err: any) {
+        if (err.code === 11000 && err.keyPattern?.revision) {
+          // Duplicate revision - retry
+          maxRetries--;
+          if (maxRetries === 0) throw err;
+          // Small delay to reduce contention
+          await new Promise(r => setTimeout(r, Math.random() * 50));
+        } else {
+          throw err;
+        }
+      }
+    }
+    
+    throw new Error('Failed to save blueprint after retries');
+  }
+
+  async listBlueprints(ownerId: string, projectId: string): Promise<BlueprintDocument[]> {
+    await this.projectsService.findById(ownerId, projectId);
+    return this.blueprintModel
+      .find({ projectId })
+      .sort({ revision: -1 })
+      .exec();
+  }
+
+  async getBlueprint(ownerId: string, projectId: string, blueprintId: string): Promise<BlueprintDocument> {
+    await this.projectsService.findById(ownerId, projectId);
+
+    // blueprintId can be either the MongoDB _id or the blueprintId field
+    let blueprint: BlueprintDocument | null;
+
+    if (Types.ObjectId.isValid(blueprintId)) {
+      blueprint = await this.blueprintModel
+        .findOne({ _id: new Types.ObjectId(blueprintId), projectId })
+        .exec();
+    } else {
+      blueprint = await this.blueprintModel
+        .findOne({ projectId, blueprintId })
+        .exec();
+    }
+
+    if (!blueprint) {
+      throw new NotFoundException('Blueprint not found');
+    }
+
+    return blueprint;
+  }
+
+  async getBlueprintByRevision(ownerId: string, projectId: string, revision: number): Promise<BlueprintDocument> {
+    await this.projectsService.findById(ownerId, projectId);
+
+    const blueprint = await this.blueprintModel
+      .findOne({ projectId, revision })
+      .exec();
+
+    if (!blueprint) {
+      throw new NotFoundException(`Blueprint revision ${revision} not found`);
+    }
+
+    return blueprint;
+  }
+
+  async deleteBlueprint(ownerId: string, projectId: string, blueprintId: string): Promise<void> {
+    await this.projectsService.findById(ownerId, projectId);
+
+    let result;
+    if (Types.ObjectId.isValid(blueprintId)) {
+      result = await this.blueprintModel.deleteOne({ _id: new Types.ObjectId(blueprintId), projectId }).exec();
+    } else {
+      result = await this.blueprintModel.deleteOne({ projectId, blueprintId }).exec();
+    }
+
+    if (result.deletedCount === 0) {
+      throw new NotFoundException('Blueprint not found');
+    }
+  }
+
+  async validateBlueprint(ownerId: string, projectId: string, blueprintId: string): Promise<{ passed: boolean; errors: string[]; warnings: string[] }> {
+    const blueprintDoc = await this.getBlueprint(ownerId, projectId, blueprintId);
+
+    // Convert Mongoose document to Blueprint type
+    const blueprint: Blueprint = {
+      schemaVersion: blueprintDoc.schemaVersion,
+      blueprintId: blueprintDoc.blueprintId,
+      project: blueprintDoc.projectMeta,
+      source: blueprintDoc.source,
+      findings: blueprintDoc.findings,
+      evidence: blueprintDoc.evidence,
+      features: blueprintDoc.features,
+      requirements: blueprintDoc.requirements,
+      screenSpecs: blueprintDoc.screenSpecs,
+      userWorkflows: blueprintDoc.userWorkflows,
+      architecture: blueprintDoc.architecture,
+      databaseDesign: blueprintDoc.databaseDesign,
+      apiContracts: blueprintDoc.apiContracts,
+      businessRules: blueprintDoc.businessRules,
+      phases: blueprintDoc.phases,
+      tasks: blueprintDoc.tasks,
+      testSpecifications: blueprintDoc.testSpecifications,
+      decisions: blueprintDoc.decisions,
+      blockers: blueprintDoc.blockers,
+      unknowns: blueprintDoc.unknowns,
+      gaps: blueprintDoc.gaps,
+      quality: blueprintDoc.quality as QualityReport,
+      generation: blueprintDoc.generation
+    };
+
+    const validation = validateBlueprint(blueprint);
+    return {
+      passed: validation.passed,
+      errors: validation.errors.map((e: any) => e.message),
+      warnings: validation.warnings.map((w: any) => w.message)
+    };
+  }
+
+  async getBlueprintDocuments(ownerId: string, projectId: string, blueprintId: string): Promise<{ path: string; content: string }[]> {
+    const blueprintDoc = await this.getBlueprint(ownerId, projectId, blueprintId);
+
+    const blueprint: Blueprint = {
+      schemaVersion: blueprintDoc.schemaVersion,
+      blueprintId: blueprintDoc.blueprintId,
+      project: blueprintDoc.projectMeta,
+      source: blueprintDoc.source,
+      findings: blueprintDoc.findings,
+      evidence: blueprintDoc.evidence,
+      features: blueprintDoc.features,
+      requirements: blueprintDoc.requirements,
+      screenSpecs: blueprintDoc.screenSpecs,
+      userWorkflows: blueprintDoc.userWorkflows,
+      architecture: blueprintDoc.architecture,
+      databaseDesign: blueprintDoc.databaseDesign,
+      apiContracts: blueprintDoc.apiContracts,
+      businessRules: blueprintDoc.businessRules,
+      phases: blueprintDoc.phases,
+      tasks: blueprintDoc.tasks,
+      testSpecifications: blueprintDoc.testSpecifications,
+      decisions: blueprintDoc.decisions,
+      blockers: blueprintDoc.blockers,
+      unknowns: blueprintDoc.unknowns,
+      gaps: blueprintDoc.gaps,
+      quality: blueprintDoc.quality as QualityReport,
+      generation: blueprintDoc.generation
+    };
+
+    const { renderAllDocuments } = await import('@reforge/docs-renderer');
+    return renderAllDocuments(blueprint);
+  }
+
+  async getBlueprintDocument(ownerId: string, projectId: string, blueprintId: string, documentPath: string): Promise<string> {
+    const docs = await this.getBlueprintDocuments(ownerId, projectId, blueprintId);
+    // Handle leading slash from wildcard route parameter
+    const pathStr = Array.isArray(documentPath) ? documentPath[0] : documentPath;
+    const normalizedPath = typeof pathStr === 'string' && pathStr.startsWith('/') ? pathStr.slice(1) : pathStr;
+    const doc = docs.find(d => d.path === normalizedPath);
+    if (!doc) {
+      throw new NotFoundException(`Document ${normalizedPath} not found in blueprint`);
+    }
+    return doc.content;
+  }
+}

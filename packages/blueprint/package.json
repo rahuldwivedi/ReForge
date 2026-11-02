@@ -1,0 +1,20 @@
+{
+  "name": "@reforge/blueprint",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "node --experimental-strip-types src/__tests__/assembler.spec.mjs && node --experimental-strip-types src/__tests__/validator.spec.mjs"
+  },
+  "dependencies": {
+    "@reforge/contracts": "workspace:*",
+    "@reforge/evidence": "workspace:*",
+    "@reforge/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2"
+  }
+}

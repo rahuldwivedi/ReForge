@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { BullModule } from '@nestjs/bullmq';
 import { AnalysisJobModel, AnalysisJobModelSchema } from './schemas/analysis-job.schema.js';
@@ -9,6 +9,7 @@ import { AnalysisProcessor } from './analysis.processor.js';
 import { ProjectsModule } from '../projects/projects.module.js';
 import { SourcesModule } from '../sources/sources.module.js';
 import { AuthModule } from '../auth/auth.module.js';
+import { AnalysisModule } from '../analysis/analysis.module.js';
 
 @Module({
   imports: [
@@ -21,7 +22,8 @@ import { AuthModule } from '../auth/auth.module.js';
     }),
     ProjectsModule,
     SourcesModule,
-    AuthModule
+    AuthModule,
+    AnalysisModule
   ],
   controllers: [JobsController],
   providers: [JobsService, AnalysisProcessor],

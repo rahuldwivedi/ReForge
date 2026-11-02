@@ -3,6 +3,8 @@ import { api, type Project, type User, type SourceArtifact } from './services/ap
 import { CapabilityBadge } from './components/CapabilityBadge.tsx';
 import { ArtifactUploadForm } from './components/ArtifactUploadForm.tsx';
 import { JobProgressDashboard } from './components/JobProgressDashboard.tsx';
+import { InvestigationDashboard } from './components/InvestigationDashboard.tsx';
+import { BlueprintDashboard } from './components/BlueprintDashboard.tsx';
 
 export function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem('reforge_token'));
@@ -28,6 +30,7 @@ export function App() {
   // Selected project state
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [artifacts, setArtifacts] = useState<SourceArtifact[]>([]);
+  const [selectedBlueprint, setSelectedBlueprint] = useState<{ blueprintId: string } | null>(null);
 
   useEffect(() => {
     if (token) {
@@ -234,6 +237,12 @@ export function App() {
               )}
             </div>
           </div>
+        ) : selectedBlueprint && selectedProject ? (
+          <BlueprintDashboard
+            projectId={selectedProject._id}
+            token={token!}
+            onBack={() => setSelectedBlueprint(null)}
+          />
         ) : selectedProject ? (
           <div>
             <button className="btn btn-secondary" style={{ marginBottom: '1.5rem' }} onClick={() => setSelectedProject(null)}>
@@ -292,6 +301,12 @@ export function App() {
               projectId={selectedProject._id}
               artifacts={artifacts}
               onRefreshArtifacts={() => loadArtifacts(token!, selectedProject._id)}
+            />
+
+            <InvestigationDashboard
+              token={token!}
+              projectId={selectedProject._id}
+              onGenerateBlueprint={() => setSelectedBlueprint({ blueprintId: '' })}
             />
           </div>
         ) : (

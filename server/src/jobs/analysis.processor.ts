@@ -5,6 +5,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AnalysisJobModel, AnalysisJobDocument } from './schemas/analysis-job.schema.js';
 import { SourceArtifact, SourceArtifactDocument } from '../sources/schemas/source-artifact.schema.js';
+import { AnalysisService } from '../analysis/analysis.service.js';
 import { canTransitionJob } from '@reforge/core';
 import * as fs from 'node:fs';
 
@@ -17,7 +18,9 @@ export class AnalysisProcessor extends WorkerHost {
     @InjectModel(AnalysisJobModel.name)
     private readonly jobModel: Model<AnalysisJobDocument>,
     @InjectModel(SourceArtifact.name)
-    private readonly artifactModel: Model<SourceArtifactDocument>
+    private readonly artifactModel: Model<SourceArtifactDocument>,
+    @Inject(AnalysisService)
+    private readonly analysisService: AnalysisService
   ) {
     super();
   }
@@ -46,13 +49,13 @@ export class AnalysisProcessor extends WorkerHost {
     dbJob.stage = 'preflight';
     dbJob.progressPercent = 10;
     dbJob.currentMilestone = 'Job accepted by worker. Validating environment.';
-    dbJob.logs.push(`[${new Date().toISOString()}] Worker accepted job. Starting execution.`);
+    dbJob.logs.push(`[${new Date().toISOString()}] Worker accepted job ${jobId} (${kind})`);
     await dbJob.save();
 
     try {
       // Step 1: Preflight artifact verification
       await this.checkCancellation(jobId);
-      dbJob.progressPercent = 30;
+      dbJob.progressPercent = 25;
       dbJob.currentMilestone = 'Verifying source artifact in persistent storage';
       dbJob.logs.push(`[${new Date().toISOString()}] Locating source artifact ${sourceArtifactId}`);
       await dbJob.save();
@@ -66,24 +69,70 @@ export class AnalysisProcessor extends WorkerHost {
         throw new Error(`Source artifact file missing from storage path: ${artifact.storagePath}`);
       }
 
-      // Step 2: Integrity and isolation checks
-      await this.checkCancellation(jobId);
-      dbJob.progressPercent = 60;
-      dbJob.stage = 'analyze';
-      dbJob.currentMilestone = `Preflight verified format: ${artifact.detectedFormat} (${artifact.entryCount} entries)`;
-      dbJob.logs.push(`[${new Date().toISOString()}] Verified artifact SHA-256: ${artifact.sha256}`);
-      await dbJob.save();
+      if (kind === 'analysis.run') {
+        // Step 2: Spawning REA 6.9.0 static analysis
+        await this.checkCancellation(jobId);
+        dbJob.progressPercent = 50;
+        dbJob.stage = 'analyze';
+        dbJob.currentMilestone = `Executing REA 6.9.0 AST analysis against ${artifact.detectedFormat} artifact`;
+        dbJob.logs.push(`[${new Date().toISOString()}] Spawning REA 6.9.0 subprocess on ${artifact.storagePath}`);
+        await dbJob.save();
 
-      // Step 3: Job completion
-      await this.checkCancellation(jobId);
-      dbJob.progressPercent = 100;
-      dbJob.status = 'completed';
-      dbJob.currentMilestone = 'Intake and capability preflight completed successfully.';
-      dbJob.resultRef = `artifact://${artifact._id}`;
-      dbJob.logs.push(`[${new Date().toISOString()}] Pipeline job finished with status: completed`);
-      await dbJob.save();
+        const analysisRes = await this.analysisService.executeAnalysis(
+          ownerId,
+          projectId,
+          sourceArtifactId,
+          jobId
+        );
 
-      return { status: 'completed', jobId, resultRef: dbJob.resultRef };
+        // Step 3: Normalization & Persistence Complete
+        await this.checkCancellation(jobId);
+        dbJob.progressPercent = 85;
+        dbJob.stage = 'normalize';
+        dbJob.currentMilestone = `Extracted ${analysisRes.findingsCount} findings and ${analysisRes.evidenceCount} evidence records`;
+        dbJob.logs.push(
+          `[${new Date().toISOString()}] Evidence normalized: ${analysisRes.findingsCount} findings, ${analysisRes.evidenceCount} evidence records`
+        );
+        for (const warn of analysisRes.warnings) {
+          dbJob.logs.push(`[${new Date().toISOString()}] WARNING: ${warn}`);
+        }
+        await dbJob.save();
+
+        // Step 4: Finalize Job
+        dbJob.progressPercent = 100;
+        dbJob.status = 'completed';
+        dbJob.stage = 'review';
+        dbJob.currentMilestone = `Investigation complete: Ready for review (${analysisRes.summary.observedCount} observed, ${analysisRes.summary.inferredCount} inferred, ${analysisRes.summary.unknownCount} unknown)`;
+        dbJob.resultRef = `evidence://${jobId}`;
+        dbJob.logs.push(`[${new Date().toISOString()}] Analysis finished with status: completed`);
+        await dbJob.save();
+
+        return {
+          status: 'completed',
+          jobId,
+          findingsCount: analysisRes.findingsCount,
+          evidenceCount: analysisRes.evidenceCount,
+          resultRef: dbJob.resultRef
+        };
+      } else {
+        // Fallback for intake/preflight validation jobs
+        await this.checkCancellation(jobId);
+        dbJob.progressPercent = 60;
+        dbJob.stage = 'analyze';
+        dbJob.currentMilestone = `Preflight verified format: ${artifact.detectedFormat} (${artifact.entryCount} entries)`;
+        dbJob.logs.push(`[${new Date().toISOString()}] Verified artifact SHA-256: ${artifact.sha256}`);
+        await dbJob.save();
+
+        await this.checkCancellation(jobId);
+        dbJob.progressPercent = 100;
+        dbJob.status = 'completed';
+        dbJob.currentMilestone = 'Intake and capability preflight completed successfully.';
+        dbJob.resultRef = `artifact://${artifact._id}`;
+        dbJob.logs.push(`[${new Date().toISOString()}] Pipeline job finished with status: completed`);
+        await dbJob.save();
+
+        return { status: 'completed', jobId, resultRef: dbJob.resultRef };
+      }
     } catch (err: any) {
       if (err.message === 'JOB_CANCELED') {
         this.logger.warn(`Job ${jobId} aborted due to cancellation request.`);

@@ -1,0 +1,492 @@
+import assert from 'node:assert';
+import { renderAllDocuments } from '../../dist/index.js';
+import { BlueprintSchema } from '@reforge/contracts';
+
+console.log('Running @reforge/docs-renderer test suite...');
+
+// Create a minimal valid blueprint for testing
+const testBlueprint = {
+  schemaVersion: '1.0.0',
+  blueprintId: 'BP-0001',
+  project: {
+    name: 'Test App',
+    description: 'A test application',
+    targetStack: { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+    intendedUse: 'authorized study'
+  },
+  source: {
+    kind: 'javascript-electron',
+    sha256: '1fd15e58084966fa32695d61cb63754b1267d93ec35d1004e976c2b2193d0738',
+    analysisStatus: 'completed',
+    reaVersion: '6.9.0'
+  },
+  findings: [
+    {
+      findingId: 'F-0001',
+      category: 'feature',
+      title: 'Notes Listing',
+      statement: 'Application exposes notes listing functionality',
+      epistemicStatus: 'observed',
+      confidence: 1.0,
+      confidenceBasis: 'Observed in source',
+      evidenceIds: ['EV-0001'],
+      limitations: []
+    },
+    {
+      findingId: 'F-0002',
+      category: 'api',
+      title: 'IPC Channel: notes:list',
+      statement: 'IPC channel for notes listing',
+      epistemicStatus: 'observed',
+      confidence: 1.0,
+      confidenceBasis: 'Observed in source',
+      evidenceIds: ['EV-0002'],
+      limitations: []
+    }
+  ],
+  evidence: [
+    {
+      evidenceId: 'EV-0001',
+      sourceArtifactId: 'art-001',
+      sourceLocator: { filePath: 'main.js', symbol: 'notes:list', startOffset: 10, endOffset: 20 },
+      observationType: 'ipc_channel',
+      tool: 'REA',
+      toolVersion: '6.9.0',
+      digest: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+      dataSnippet: 'ipcMain.handle("notes:list", ...)',
+      limitations: []
+    },
+    {
+      evidenceId: 'EV-0002',
+      sourceArtifactId: 'art-001',
+      sourceLocator: { filePath: 'main.js', symbol: 'notes:list', startOffset: 10, endOffset: 20 },
+      observationType: 'ipc_channel',
+      tool: 'REA',
+      toolVersion: '6.9.0',
+      digest: 'b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3',
+      dataSnippet: 'ipcMain.handle("notes:list", ...)',
+      limitations: []
+    }
+  ],
+  features: [
+    {
+      featureId: 'FEAT-0001',
+      title: 'Notes Listing',
+      description: 'User can view list of notes',
+      category: 'ui',
+      priority: 'P0',
+      sourceFindingIds: ['F-0001'],
+      epistemicStatus: 'observed',
+      acceptanceCriteria: ['List renders', 'Shows note titles'],
+      relatedRequirementIds: ['REQ-0001']
+    }
+  ],
+  requirements: [
+    {
+      requirementId: 'REQ-0001',
+      title: 'List Notes',
+      statement: 'System shall display a list of notes',
+      sourceFindingIds: ['F-0001'],
+      priority: 'P0',
+      acceptanceCriteria: ['Returns array of notes', 'Includes title and content'],
+      epistemicStatus: 'observed'
+    }
+  ],
+  screenSpecs: [
+    {
+      screenId: 'SCR-0001',
+      name: 'Notes List Screen',
+      description: 'Displays all notes',
+      route: '/notes',
+      componentName: 'NotesListScreen',
+      epistemicStatus: 'proposed',
+      sourceFindingIds: ['F-0001'],
+      uiElements: [
+        { elementId: 'EL-001', type: 'list', label: 'Notes List', validation: ['Renders'] }
+      ],
+      navigation: [
+        { from: '/notes', to: '/notes/:id', trigger: 'click note' }
+      ],
+      states: [
+        { stateId: 'ST-001', name: 'Loading', description: 'Loading notes' },
+        { stateId: 'ST-002', name: 'Loaded', description: 'Notes displayed' }
+      ]
+    }
+  ],
+  userWorkflows: [
+    {
+      workflowId: 'WF-0001',
+      name: 'View Notes',
+      description: 'User views list of notes',
+      actor: 'user',
+      steps: [
+        { stepId: 'STEP-001', description: 'Open notes screen', screenId: 'SCR-0001', expectedOutcome: 'List displayed' }
+      ],
+      preconditions: ['Authenticated'],
+      postconditions: ['Notes visible'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: ['F-0001']
+    }
+  ],
+  architecture: [
+    {
+      componentId: 'ARCH-0001',
+      name: 'Frontend',
+      type: 'frontend',
+      responsibility: 'User interface',
+      technology: 'React',
+      interfaces: [{ name: 'API Client', protocol: 'HTTP', contract: 'API-0001' }],
+      dependsOn: [],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    },
+    {
+      componentId: 'ARCH-0002',
+      name: 'Backend',
+      type: 'backend',
+      responsibility: 'API and business logic',
+      technology: 'NestJS',
+      interfaces: [{ name: 'REST API', protocol: 'HTTP', contract: 'API-0001' }],
+      dependsOn: ['ARCH-0001'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ],
+  databaseDesign: [
+    {
+      entityId: 'ENT-0001',
+      name: 'Note',
+      description: 'A note entity',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique ID' },
+        { name: 'title', type: 'string', required: true, description: 'Note title' }
+      ],
+      relationships: [],
+      indexes: ['id'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ],
+  apiContracts: [
+    {
+      contractId: 'API-0001',
+      method: 'GET',
+      path: '/notes',
+      summary: 'List notes',
+      request: { params: [], query: [], body: undefined },
+      responses: [
+        { status: 200, description: 'Success', schema: 'Note[]' },
+        { status: 401, description: 'Unauthorized' }
+      ],
+      authentication: 'bearer',
+      authorization: ['user'],
+      rateLimit: { requests: 100, window: '1m' },
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ],
+  businessRules: [
+    {
+      ruleId: 'BR-0001',
+      name: 'Note Ownership',
+      description: 'Users only see their own notes',
+      domain: 'notes',
+      logic: 'Filter by userId',
+      triggers: ['GET /notes'],
+      exceptions: [],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ],
+  phases: [
+    {
+      id: 'P1',
+      name: 'Foundation',
+      description: 'Setup project',
+      dependsOn: [],
+      exitCriteria: ['Project builds']
+    },
+    {
+      id: 'P2',
+      name: 'Core Features',
+      description: 'Implement features',
+      dependsOn: ['P1'],
+      exitCriteria: ['Features work']
+    }
+  ],
+  tasks: [
+    {
+      taskId: 'T-0001',
+      phaseId: 'P1',
+      title: 'Initialize project',
+      description: 'Set up repo and CI',
+      requirementIds: [],
+      dependsOn: [],
+      acceptanceCriteria: ['Builds pass'],
+      status: 'not_started',
+      executionOrder: 1
+    },
+    {
+      taskId: 'T-0002',
+      phaseId: 'P2',
+      title: 'Implement notes list',
+      description: 'Build notes API and UI',
+      requirementIds: ['REQ-0001'],
+      dependsOn: ['T-0001'],
+      acceptanceCriteria: ['API returns notes', 'UI displays list'],
+      status: 'not_started',
+      executionOrder: 2
+    }
+  ],
+  testSpecifications: [
+    {
+      testId: 'TS-0001',
+      name: 'Notes API Test',
+      type: 'integration',
+      target: 'GET /notes',
+      requirementIds: ['REQ-0001'],
+      taskIds: ['T-0002'],
+      description: 'Test notes endpoint',
+      steps: ['Call GET /notes', 'Assert 200', 'Assert array'],
+      expectedResult: '200 with notes array',
+      priority: 'P0'
+    }
+  ],
+  decisions: [
+    {
+      decisionId: 'DEC-0001',
+      title: 'Use React',
+      context: 'Need frontend framework',
+      decision: 'React with TypeScript',
+      alternatives: [{ option: 'Vue', rationale: 'Alternative' }],
+      implications: ['Team needs React skills'],
+      status: 'proposed',
+      relatedIds: ['ARCH-0001']
+    }
+  ],
+  blockers: [
+    {
+      blockerId: 'BLK-0001',
+      title: 'Missing auth design',
+      description: 'Auth not finalized',
+      severity: 'high',
+      affectedTaskIds: ['T-0002'],
+      affectedRequirementIds: ['REQ-0001'],
+      status: 'open',
+      resolution: undefined,
+      resolvedAt: undefined
+    }
+  ],
+  unknowns: [
+    {
+      unknownId: 'UNK-0001',
+      topic: 'Real-time sync',
+      question: 'Should notes sync in real-time?',
+      impact: 'medium',
+      suggestedInvestigation: 'Research WebSocket options',
+      relatedFindingIds: [],
+      relatedRequirementIds: []
+    }
+  ],
+  gaps: [
+    {
+      id: 'G-0001',
+      description: 'Original app lacks authentication',
+      severity: 'medium'
+    }
+  ],
+  quality: {
+    status: 'pass',
+    errors: [],
+    warnings: []
+  },
+  generation: {
+    generatedAt: new Date().toISOString(),
+    generatorVersion: '1.0.0',
+    inputFingerprint: 'a'.repeat(64),
+    reaVersion: '6.9.0',
+    evidenceVersion: '1.0.0',
+    findingVersion: '1.0.0',
+    schemaVersion: '1.0.0',
+    aiProvider: null,
+    aiModel: null,
+    deterministic: true,
+    durationMs: 100
+  }
+};
+
+// Validate blueprint
+const validation = BlueprintSchema.safeParse(testBlueprint);
+assert.strictEqual(validation.success, true, 'Test blueprint must be valid');
+
+// Render all documents
+const docs = renderAllDocuments(testBlueprint);
+
+// Test 1: Check all expected documents are generated
+const expectedPaths = [
+  'README.md',
+  '00-START-HERE/HOW-TO-USE.md',
+  '00-START-HERE/FIRST-PROMPT.md',
+  '01-ANALYSIS/APP-ANALYSIS.md',
+  '01-ANALYSIS/FEATURE-INVENTORY.md',
+  '01-ANALYSIS/SCREEN-INVENTORY.md',
+  '01-ANALYSIS/USER-FLOWS.md',
+  '01-ANALYSIS/EVIDENCE-REGISTER.md',
+  '01-ANALYSIS/UNKNOWNS-AND-ASSUMPTIONS.md',
+  '02-REQUIREMENTS/PRD.md',
+  '02-REQUIREMENTS/FUNCTIONAL-REQUIREMENTS.md',
+  '02-REQUIREMENTS/NON-FUNCTIONAL-REQUIREMENTS.md',
+  '02-REQUIREMENTS/ROLES-AND-PERMISSIONS.md',
+  '03-UI-UX/SCREEN-SPECIFICATIONS.md',
+  '03-UI-UX/NAVIGATION.md',
+  '03-UI-UX/DESIGN-SYSTEM.md',
+  '04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md',
+  '04-ARCHITECTURE/DATABASE-SCHEMA.md',
+  '04-ARCHITECTURE/API-CONTRACTS.md',
+  '04-ARCHITECTURE/INTEGRATIONS.md',
+  '04-ARCHITECTURE/SECURITY-ARCHITECTURE.md',
+  '06-ROADMAP/ROADMAP.md',
+  '06-ROADMAP/PHASES.md',
+  '06-ROADMAP/TASK-BREAKDOWN.md',
+  '06-ROADMAP/DEPENDENCIES.md',
+  '07-PROGRESS/PROGRESS_TRACKER.md',
+  '07-PROGRESS/DECISIONS.md',
+  '07-PROGRESS/BLOCKERS.md',
+  '08-TESTING/ACCEPTANCE-CRITERIA.md',
+  '08-TESTING/TEST-PLAN.md',
+  '09-AGENT-HANDOFF/AGENTS.md',
+  '09-AGENT-HANDOFF/CLAUDE.md',
+  '09-AGENT-HANDOFF/PHASE-PROMPTS.md',
+  '09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md'
+];
+
+for (const expectedPath of expectedPaths) {
+  const doc = docs.find(d => d.path === expectedPath);
+  assert.ok(doc, `Document ${expectedPath} should be generated`);
+  assert.ok(doc.content.length > 0, `Document ${expectedPath} should not be empty`);
+}
+console.log('✓ Test 1: All expected documents generated (' + expectedPaths.length + ' documents)');
+
+// Test 2: Check README contains key elements
+const readmeDoc = docs.find(d => d.path === 'README.md');
+assert.ok(readmeDoc, 'README.md should exist');
+const readme = readmeDoc.content;
+assert.ok(readme.includes('Test App'), 'README should contain project name');
+assert.ok(readme.includes('Development Blueprint'), 'README should contain blueprint title');
+assert.ok(readme.includes('Phased Roadmap'), 'README should contain roadmap');
+console.log('✓ Test 2: README contains key elements');
+
+// Test 3: Check FIRST-PROMPT contains agent instructions
+const firstPromptDoc = docs.find(d => d.path === '00-START-HERE/FIRST-PROMPT.md');
+assert.ok(firstPromptDoc, 'FIRST-PROMPT.md should exist');
+const firstPrompt = firstPromptDoc.content;
+assert.ok(firstPrompt.includes('First Prompt for AI Coding Agent'), 'First prompt should contain header');
+assert.ok(firstPrompt.includes('Phase 1 Tasks'), 'First prompt should list phase 1 tasks');
+console.log('✓ Test 3: FIRST-PROMPT contains agent instructions');
+
+// Test 4: Check evidence register
+const evidenceRegDoc = docs.find(d => d.path === '01-ANALYSIS/EVIDENCE-REGISTER.md');
+assert.ok(evidenceRegDoc, 'Evidence register should exist');
+const evidenceReg = evidenceRegDoc.content;
+assert.ok(evidenceReg.includes('EV-0001'), 'Evidence register should contain evidence IDs');
+assert.ok(evidenceReg.includes('ipc_channel'), 'Evidence register should contain observation type');
+console.log('✓ Test 4: Evidence register contains evidence records');
+
+// Test 5: Check requirements document
+const funcReqDoc = docs.find(d => d.path === '02-REQUIREMENTS/FUNCTIONAL-REQUIREMENTS.md');
+assert.ok(funcReqDoc, 'Functional requirements should exist');
+const funcReq = funcReqDoc.content;
+assert.ok(funcReq.includes('REQ-0001'), 'Functional requirements should contain requirement IDs');
+assert.ok(funcReq.includes('Acceptance Criteria'), 'Should contain acceptance criteria');
+console.log('✓ Test 5: Functional requirements document complete');
+
+// Test 6: Check screen specifications
+const screenSpecDoc = docs.find(d => d.path === '03-UI-UX/SCREEN-SPECIFICATIONS.md');
+assert.ok(screenSpecDoc, 'Screen specs should exist');
+const screenSpec = screenSpecDoc.content;
+assert.ok(screenSpec.includes('SCR-0001'), 'Screen specs should contain screen IDs');
+assert.ok(screenSpec.includes('UI Elements'), 'Should contain UI elements');
+console.log('✓ Test 6: Screen specifications complete');
+
+// Test 7: Check architecture document
+const archDoc = docs.find(d => d.path === '04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md');
+assert.ok(archDoc, 'Architecture should exist');
+const arch = archDoc.content;
+assert.ok(arch.includes('ARCH-0001'), 'Architecture should contain component IDs');
+assert.ok(arch.includes('frontend'), 'Should contain frontend component');
+assert.ok(arch.includes('backend'), 'Should contain backend component');
+console.log('✓ Test 7: Architecture document complete');
+
+// Test 8: Check database schema
+const dbSchemaDoc = docs.find(d => d.path === '04-ARCHITECTURE/DATABASE-SCHEMA.md');
+assert.ok(dbSchemaDoc, 'Database schema should exist');
+const dbSchema = dbSchemaDoc.content;
+assert.ok(dbSchema.includes('ENT-0001'), 'Database schema should contain entity IDs');
+assert.ok(dbSchema.includes('Attributes'), 'Should contain attributes table');
+console.log('✓ Test 8: Database schema complete');
+
+// Test 9: Check API contracts
+const apiContractsDoc = docs.find(d => d.path === '04-ARCHITECTURE/API-CONTRACTS.md');
+assert.ok(apiContractsDoc, 'API contracts should exist');
+const apiContracts = apiContractsDoc.content;
+assert.ok(apiContracts.includes('API-0001'), 'API contracts should contain contract IDs');
+assert.ok(apiContracts.includes('GET /notes'), 'Should contain endpoint');
+console.log('✓ Test 9: API contracts complete');
+
+// Test 10: Check roadmap
+const roadmapDoc = docs.find(d => d.path === '06-ROADMAP/ROADMAP.md');
+assert.ok(roadmapDoc, 'Roadmap should exist');
+const roadmap = roadmapDoc.content;
+assert.ok(roadmap.includes('P1'), 'Roadmap should contain phases');
+assert.ok(roadmap.includes('T-0001'), 'Roadmap should contain tasks');
+console.log('✓ Test 10: Roadmap complete');
+
+// Test 11: Check progress tracker
+const progressDoc = docs.find(d => d.path === '07-PROGRESS/PROGRESS_TRACKER.md');
+assert.ok(progressDoc, 'Progress tracker should exist');
+const progress = progressDoc.content;
+assert.ok(progress.includes('Progress Tracker'), 'Progress tracker should have header');
+assert.ok(progress.includes('T-0001'), 'Should list tasks');
+console.log('✓ Test 11: Progress tracker complete');
+
+// Test 12: Check agent handoff
+const agentsDoc = docs.find(d => d.path === '09-AGENT-HANDOFF/AGENTS.md');
+assert.ok(agentsDoc, 'AGENTS.md should exist');
+const agents = agentsDoc.content;
+assert.ok(agents.includes('Instructions for All Coding Agents'), 'AGENTS.md should have instructions');
+assert.ok(agents.includes('Workflow'), 'Should contain workflow');
+console.log('✓ Test 12: Agent handoff complete');
+
+// Test 13: Verify markdown is well-formed (no broken tables, etc.)
+for (const doc of docs) {
+  // Check for basic markdown validity
+  const lines = doc.content.split('\n');
+  let inCodeBlock = false;
+  for (const line of lines) {
+    if (line.trim().startsWith('```')) inCodeBlock = !inCodeBlock;
+    if (!inCodeBlock && line.includes('|') && line.trim().startsWith('|')) {
+      // Table row - should have matching pipes
+      const pipeCount = (line.match(/\|/g) || []).length;
+      assert.ok(pipeCount >= 2, `Table row in ${doc.path} should have at least 2 pipes`);
+    }
+  }
+}
+console.log('✓ Test 13: All documents have valid markdown structure');
+
+// Test 14: Deterministic output
+const docs2 = renderAllDocuments(testBlueprint);
+for (const doc of docs) {
+  const doc2 = docs2.find(d => d.path === doc.path);
+  assert.ok(doc2, `Document ${doc.path} should exist in second render`);
+  assert.strictEqual(doc.content, doc2.content, `Document ${doc.path} should be deterministic`);
+}
+console.log('✓ Test 14: Output is deterministic');
+
+// Test 15: Check for epistemic status labeling
+const analysisDoc = docs.find(d => d.path === '01-ANALYSIS/APP-ANALYSIS.md');
+assert.ok(analysisDoc, 'Analysis document should exist');
+const analysis = analysisDoc.content;
+assert.ok(analysis.includes('[observed]'), 'Analysis should show epistemic status');
+console.log('✓ Test 15: Epistemic status labeling present');
+
+console.log('ALL @reforge/docs-renderer TESTS PASSED SUCCESSFULLY (15/15).');

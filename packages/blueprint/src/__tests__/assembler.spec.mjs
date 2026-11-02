@@ -1,0 +1,287 @@
+import assert from 'node:assert';
+import { assembleBlueprint } from '../../dist/index.js';
+
+console.log('Running @reforge/blueprint assembler test suite...');
+
+// Create test findings similar to what the evidence normalizer produces
+const testFindings = [
+  {
+    findingId: 'F-0001',
+    category: 'api',
+    title: 'IPC Channel: notes:list',
+    statement: 'Electron IPC channel "notes:list" observed in main.js (mode: handle, side: main).',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed IPC channel registration via REA AST analysis',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-0002',
+    category: 'api',
+    title: 'IPC Channel: app:ping',
+    statement: 'Electron IPC channel "app:ping" observed in main.js (mode: handle, side: main).',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed IPC channel registration via REA AST analysis',
+    evidenceIds: ['EV-0002'],
+    limitations: []
+  },
+  {
+    findingId: 'F-0003',
+    category: 'api',
+    title: 'ContextBridge API: api',
+    statement: 'ContextBridge exposed API "api" in preload.js exposing member functions: ping, listNotes.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed contextBridge.exposeInMainWorld in preload script',
+    evidenceIds: ['EV-0003'],
+    limitations: []
+  },
+  {
+    findingId: 'F-0004',
+    category: 'feature',
+    title: 'Entrypoint: electron-main (main.js)',
+    statement: 'Identified electron-main process entrypoint mapped to "main.js".',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed direct component declaration',
+    evidenceIds: ['EV-0004'],
+    limitations: []
+  },
+  {
+    findingId: 'F-0005',
+    category: 'feature',
+    title: 'Package Manifest: synthetic-electron-app',
+    statement: 'Application package declaration: name="synthetic-electron-app", version="1.0.0", main="main.js".',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed declared package.json manifest bytes',
+    evidenceIds: ['EV-0005'],
+    limitations: []
+  },
+  {
+    findingId: 'F-0006',
+    category: 'security',
+    title: 'Runtime Reachability & Dynamic Behaviors',
+    statement: 'Static analysis proves syntax declarations and IPC registrations but cannot verify dynamic runtime execution, runtime config flags, or private server endpoints.',
+    epistemicStatus: 'unknown',
+    confidence: 0.0,
+    confidenceBasis: 'Epistemic boundary of static AST reconstruction without dynamic sandbox execution',
+    evidenceIds: [],
+    limitations: [
+      'Untrusted binaries are never executed dynamically on the host.',
+      'Dynamic reachability requires future verified microVM sandboxing.'
+    ]
+  }
+];
+
+const testEvidence = [
+  {
+    evidenceId: 'EV-0001',
+    sourceArtifactId: 'art-test-001',
+    sourceLocator: { filePath: 'main.js', symbol: 'notes:list', startOffset: 26, endOffset: 32 },
+    observationType: 'ipc_channel',
+    tool: 'REA',
+    toolVersion: '6.9.0',
+    digest: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+    dataSnippet: 'ipcMain.handle("notes:list", async () => { ... })',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-0002',
+    sourceArtifactId: 'art-test-001',
+    sourceLocator: { filePath: 'main.js', symbol: 'app:ping', startOffset: 22, endOffset: 24 },
+    observationType: 'ipc_channel',
+    tool: 'REA',
+    toolVersion: '6.9.0',
+    digest: 'b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3',
+    dataSnippet: 'ipcMain.handle("app:ping", async (event, message) => { ... })',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-0003',
+    sourceArtifactId: 'art-test-001',
+    sourceLocator: { filePath: 'preload.js', symbol: 'api', startOffset: 4, endOffset: 6 },
+    observationType: 'ast_export',
+    tool: 'REA',
+    toolVersion: '6.9.0',
+    digest: 'c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4',
+    dataSnippet: 'contextBridge.exposeInMainWorld("api", { ping: ..., listNotes: ... })',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-0004',
+    sourceArtifactId: 'art-test-001',
+    sourceLocator: { filePath: 'main.js', symbol: 'main.js', startOffset: 7, endOffset: 19 },
+    observationType: 'ast_export',
+    tool: 'REA',
+    toolVersion: '6.9.0',
+    digest: 'd4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5',
+    dataSnippet: 'function createWindow() { ... }',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-0005',
+    sourceArtifactId: 'art-test-001',
+    sourceLocator: { filePath: 'package.json', symbol: 'synthetic-electron-app', startOffset: 1, endOffset: 11 },
+    observationType: 'config_manifest',
+    tool: 'REA',
+    toolVersion: '6.9.0',
+    digest: 'e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6',
+    dataSnippet: '{"name": "synthetic-electron-app", "version": "1.0.0", "main": "main.js"}',
+    limitations: []
+  }
+];
+
+// Test 1: Basic assembly with all findings reviewed
+const input1 = {
+  projectId: 'proj-test-001',
+  projectName: 'Notes App Modernization',
+  projectDescription: 'Modernize the synthetic Electron notes app',
+  targetStack: { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+  intendedUse: 'authorized_modernization',
+  sourceArtifact: {
+    kind: 'javascript-electron',
+    sha256: '1fd15e58084966fa32695d61cb63754b1267d93ec35d1004e976c2b2193d0738',
+    analysisStatus: 'completed',
+    reaVersion: '6.9.0'
+  },
+  findings: testFindings,
+  evidence: testEvidence,
+  reviewedFindingIds: ['F-0001', 'F-0002', 'F-0003', 'F-0004', 'F-0005'], // Exclude unknown
+  userCorrections: new Map(),
+  generationOptions: { deterministic: true, generatorVersion: '1.0.0' }
+};
+
+const result1 = assembleBlueprint(input1);
+assert.strictEqual(result1.blueprint.schemaVersion, '1.0.0');
+assert.ok(result1.blueprint.blueprintId.startsWith('BP-'));
+assert.strictEqual(result1.blueprint.project.name, 'Notes App Modernization');
+assert.ok(result1.blueprint.findings.length >= 5);
+assert.ok(result1.blueprint.evidence.length === 5);
+assert.ok(result1.blueprint.features.length >= 5);
+assert.ok(result1.blueprint.requirements.length >= 5);
+assert.ok(result1.blueprint.screenSpecs.length > 0);
+assert.ok(result1.blueprint.userWorkflows.length >= 0);
+assert.ok(result1.blueprint.architecture.length >= 3);
+assert.ok(result1.blueprint.databaseDesign.length >= 1);
+assert.ok(result1.blueprint.apiContracts.length > 0);
+assert.ok(result1.blueprint.businessRules.length >= 0);
+assert.ok(result1.blueprint.phases.length === 6);
+assert.ok(result1.blueprint.tasks.length > 0);
+assert.ok(result1.blueprint.testSpecifications.length > 0);
+assert.ok(result1.blueprint.decisions.length === 3);
+assert.ok(result1.blueprint.blockers.length >= 0);
+assert.ok(result1.blueprint.unknowns.length >= 3);
+assert.ok(result1.blueprint.gaps.length >= 3);
+assert.ok(result1.blueprint.quality.status === 'pass' || result1.blueprint.quality.status === 'pass_with_warnings');
+assert.ok(result1.blueprint.generation !== undefined);
+assert.ok(result1.fingerprint.length === 64);
+console.log('✓ Test 1: Basic blueprint assembly passed');
+console.log(`  - Features: ${result1.blueprint.features.length}`);
+console.log(`  - Requirements: ${result1.blueprint.requirements.length}`);
+console.log(`  - Tasks: ${result1.blueprint.tasks.length}`);
+console.log(`  - Phases: ${result1.blueprint.phases.length}`);
+console.log(`  - Quality: ${result1.blueprint.quality.status}`);
+
+// Test 2: Assembly with no reviewed findings (should warn)
+const input2 = {
+  ...input1,
+  reviewedFindingIds: [] // No findings reviewed
+};
+const result2 = assembleBlueprint(input2);
+assert.ok(result2.warnings.some(w => w.includes('No reviewed findings accepted')));
+assert.strictEqual(result2.blueprint.quality.status, 'pass_with_warnings');
+console.log('✓ Test 2: Assembly with no reviewed findings produces warning');
+
+// Test 3: Deterministic output for identical inputs
+const result3 = assembleBlueprint(input1);
+assert.strictEqual(result1.fingerprint, result3.fingerprint, 'Fingerprint must be deterministic');
+assert.strictEqual(result1.blueprint.blueprintId, result3.blueprint.blueprintId, 'Blueprint ID should be deterministic');
+console.log('✓ Test 3: Deterministic output for identical inputs');
+
+// Test 4: Rejected findings excluded
+const input4 = {
+  ...input1,
+  reviewedFindingIds: ['F-0001', 'F-0002'] // Only accept first two
+};
+const result4 = assembleBlueprint(input4);
+assert.ok(result4.warnings.some(w => w.includes('findings not reviewed')));
+assert.strictEqual(result4.blueprint.findings.length, 2);
+console.log('✓ Test 4: Rejected/unreviewed findings excluded from blueprint');
+
+// Test 5: Evidence references preserved
+const blueprint = result1.blueprint;
+for (const finding of blueprint.findings) {
+  if (finding.epistemicStatus === 'observed') {
+    for (const evId of finding.evidenceIds) {
+      const evidence = blueprint.evidence.find(e => e.evidenceId === evId);
+      assert.ok(evidence, `Evidence ${evId} referenced by finding ${finding.findingId} must exist in blueprint`);
+    }
+  }
+}
+console.log('✓ Test 5: All observed findings have valid evidence references in blueprint');
+
+// Test 6: Task dependencies are acyclic
+const taskMap = new Map();
+for (const task of blueprint.tasks) {
+  taskMap.set(task.taskId, task.dependsOn);
+}
+
+const visited = new Set();
+const recursionStack = new Set();
+function hasCycle(taskId) {
+  visited.add(taskId);
+  recursionStack.add(taskId);
+  const deps = taskMap.get(taskId) || [];
+  for (const dep of deps) {
+    if (!visited.has(dep)) {
+      if (hasCycle(dep)) return true;
+    } else if (recursionStack.has(dep)) {
+      return true;
+    }
+  }
+  recursionStack.delete(taskId);
+  return false;
+}
+
+for (const taskId of taskMap.keys()) {
+  if (!visited.has(taskId)) {
+    assert.strictEqual(hasCycle(taskId), false, `Cycle detected involving task ${taskId}`);
+  }
+}
+console.log('✓ Test 6: Task dependencies are acyclic');
+
+// Test 7: Task requirement references resolve
+const reqIds = new Set(blueprint.requirements.map(r => r.requirementId));
+for (const task of blueprint.tasks) {
+  for (const reqId of task.requirementIds) {
+    assert.ok(reqIds.has(reqId), `Task ${task.taskId} references unknown requirement ${reqId}`);
+  }
+}
+console.log('✓ Test 7: All task requirement references resolve');
+
+// Test 8: Task phase references resolve
+const phaseIds = new Set(blueprint.phases.map(p => p.id));
+for (const task of blueprint.tasks) {
+  assert.ok(phaseIds.has(task.phaseId), `Task ${task.taskId} references unknown phase ${task.phaseId}`);
+}
+console.log('✓ Test 8: All task phase references resolve');
+
+// Test 9: Blueprint passes schema validation
+import { BlueprintSchema } from '@reforge/contracts';
+const validation = BlueprintSchema.safeParse(blueprint);
+if (!validation.success) {
+  console.log('Validation errors:', JSON.stringify(validation.error.issues, null, 2));
+}
+assert.strictEqual(validation.success, true, 'Generated blueprint must pass schema validation');
+console.log('✓ Test 9: Generated blueprint passes schema validation');
+
+// Test 10: Generation metadata includes fingerprint
+assert.ok(result1.blueprint.generation.inputFingerprint === result1.fingerprint);
+assert.ok(result1.blueprint.generation.deterministic === true);
+assert.ok(result1.blueprint.generation.reaVersion === '6.9.0');
+console.log('✓ Test 10: Generation metadata complete and accurate');
+
+console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (10/10).');

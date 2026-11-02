@@ -20,6 +20,68 @@ export interface User {
   role: string;
 }
 
+export interface Finding {
+  findingId: string;
+  projectId: string;
+  sourceArtifactId: string;
+  category: 'feature' | 'screen' | 'api' | 'data_entity' | 'workflow' | 'security';
+  title: string;
+  statement: string;
+  epistemicStatus: 'observed' | 'inferred' | 'proposed' | 'unknown';
+  confidence: number;
+  confidenceBasis: string;
+  evidenceIds: string[];
+  limitations: string[];
+  reviewStatus: 'pending' | 'accepted' | 'rejected' | 'flagged';
+  userCorrection?: string;
+  createdAt: string;
+}
+
+export interface EvidenceRecord {
+  evidenceId: string;
+  projectId: string;
+  sourceArtifactId: string;
+  sourceLocator: {
+    filePath: string;
+    symbol?: string;
+    startOffset?: number;
+    endOffset?: number;
+  };
+  observationType: string;
+  tool: string;
+  toolVersion: string;
+  digest: string;
+  dataSnippet: string;
+  limitations: string[];
+  createdAt: string;
+}
+
+export interface InvestigationSummary {
+  projectId: string;
+  counts: {
+    totalFindings: number;
+    observed: number;
+    inferred: number;
+    proposed: number;
+    unknown: number;
+    byCategory: {
+      feature: number;
+      api: number;
+      screen: number;
+      data_entity: number;
+      workflow: number;
+      security: number;
+    };
+    evidenceCount: number;
+  };
+  preflight: {
+    ready: boolean;
+    version: string;
+    diagnostics: string[];
+  };
+  limitations: string[];
+}
+
 export interface SourceArtifact {
   _id: string;
   projectId: string;
@@ -68,6 +130,98 @@ export interface Capabilities {
     maxFileSizeMb: number;
     externalLlmEnabled: boolean;
     redisConnected: boolean;
+  };
+}
+
+export interface BlueprintSummary {
+  blueprintId: string;
+  revision: number;
+  status: string;
+  schemaVersion: string;
+  quality: {
+    status: string;
+    errors: string[];
+    warnings: string[];
+  };
+  generatedAt?: string;
+  createdAt: string;
+}
+
+export interface BlueprintDetail {
+  blueprintId: string;
+  revision: number;
+  schemaVersion: string;
+  status: string;
+  project: {
+    name: string;
+    description: string;
+    targetStack: Record<string, any>;
+    intendedUse: string;
+  };
+  source: {
+    kind: string;
+    sha256: string;
+    analysisStatus: string;
+    reaVersion: string | null;
+  };
+  quality: {
+    status: string;
+    errors: string[];
+    warnings: string[];
+  };
+  generation?: {
+    generatedAt: string;
+    generatorVersion: string;
+    inputFingerprint: string;
+    reaVersion: string;
+    evidenceVersion: string;
+    findingVersion: string;
+    schemaVersion: string;
+    aiProvider: string | null;
+    aiModel: string | null;
+    deterministic: boolean;
+    durationMs: number;
+  };
+  counts: {
+    findings: number;
+    evidence: number;
+    features: number;
+    requirements: number;
+    screenSpecs: number;
+    userWorkflows: number;
+    architecture: number;
+    databaseDesign: number;
+    apiContracts: number;
+    businessRules: number;
+    phases: number;
+    tasks: number;
+    testSpecifications: number;
+    decisions: number;
+    blockers: number;
+    unknowns: number;
+    gaps: number;
+  };
+}
+
+export interface BlueprintDocument {
+  path: string;
+  content: string;
+}
+
+export interface BlueprintValidation {
+  passed: boolean;
+  errors: string[];
+  warnings: string[];
+}
+
+export interface GenerateBlueprintDto {
+  sourceArtifactId: string;
+  reviewedFindingIds: string[];
+  generationOptions?: {
+    deterministic?: boolean;
+    aiProvider?: string | null;
+    aiModel?: string | null;
+    generatorVersion?: string;
   };
 }
 
@@ -251,5 +405,148 @@ export const api = {
       throw new Error(err.message || 'Failed to cancel job');
     }
     return res.json();
+  },
+
+  async getInvestigationSummary(token: string, projectId: string): Promise<InvestigationSummary> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/investigation`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch investigation summary');
+    return res.json();
+  },
+
+  async listFindings(
+    token: string,
+    projectId: string,
+    filters?: { category?: string; epistemicStatus?: string; search?: string; reviewStatus?: string }
+  ): Promise<{ findings: Finding[] }> {
+    const params = new URLSearchParams();
+    if (filters?.category) params.append('category', filters.category);
+    if (filters?.epistemicStatus) params.append('epistemicStatus', filters.epistemicStatus);
+    if (filters?.reviewStatus) params.append('reviewStatus', filters.reviewStatus);
+    if (filters?.search) params.append('search', filters.search);
+
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await fetch(`${API_BASE}/projects/${projectId}/findings${qs}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch findings');
+    return res.json();
+  },
+
+  async getFinding(token: string, projectId: string, findingId: string): Promise<{ finding: Finding; evidence: EvidenceRecord[] }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/findings/${findingId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch finding details');
+    return res.json();
+  },
+
+  async reviewFinding(
+    token: string,
+    projectId: string,
+    findingId: string,
+    update: { reviewStatus?: string; userCorrection?: string }
+  ): Promise<{ finding: Finding; message: string }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/findings/${findingId}/review`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify(update)
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message || 'Failed to update finding review status');
+    }
+    return res.json();
+  },
+
+  async listEvidence(token: string, projectId: string): Promise<{ evidence: EvidenceRecord[] }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/evidence`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch evidence records');
+    return res.json();
+  },
+
+  async getEvidence(token: string, projectId: string, evidenceId: string): Promise<{ evidence: EvidenceRecord }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/evidence/${evidenceId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch evidence record');
+    return res.json();
+  },
+
+  // Blueprint API methods
+  async generateBlueprint(token: string, projectId: string, data: GenerateBlueprintDto): Promise<{
+    blueprintId: string;
+    quality: BlueprintValidation;
+    fingerprint: string;
+    warnings: string[];
+    message: string;
+  }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/generate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify(data)
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message || 'Blueprint generation failed');
+    }
+    return res.json();
+  },
+
+  async listBlueprints(token: string, projectId: string): Promise<{ blueprints: BlueprintSummary[] }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch blueprints');
+    return res.json();
+  },
+
+  async getBlueprint(token: string, projectId: string, blueprintId: string): Promise<{ blueprint: BlueprintDetail }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch blueprint');
+    return res.json();
+  },
+
+  async listBlueprintDocuments(token: string, projectId: string, blueprintId: string): Promise<{ documents: Array<{ path: string }> }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/documents`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch blueprint documents');
+    return res.json();
+  },
+
+  async getBlueprintDocument(token: string, projectId: string, blueprintId: string, documentPath: string): Promise<{ content: string }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/documents/${documentPath}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to fetch blueprint document');
+    return res.json();
+  },
+
+  async validateBlueprint(token: string, projectId: string, blueprintId: string): Promise<BlueprintValidation> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/validation`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to validate blueprint');
+    return res.json();
+  },
+
+  async deleteBlueprint(token: string, projectId: string, blueprintId: string): Promise<void> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Failed to delete blueprint');
   }
 };
