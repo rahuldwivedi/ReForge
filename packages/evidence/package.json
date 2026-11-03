@@ -6,7 +6,7 @@
   "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "test": "node --experimental-strip-types src/__tests__/normalizer.spec.mjs"
+    "test": "node --experimental-strip-types src/__tests__/normalizer.spec.mjs && node --experimental-strip-types src/__tests__/normalizer.spec.ts"
   },
   "dependencies": {
     "@reforge/contracts": "workspace:*"
