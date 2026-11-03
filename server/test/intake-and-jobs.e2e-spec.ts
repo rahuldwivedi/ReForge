@@ -100,7 +100,7 @@ describe('ReForge Phase 2 Intake & Background Jobs E2E Suite', () => {
       expect(jsFormat?.supported).toBe(true);
 
       const apkFormat = res.body.supportedFormats.find((f: any) => f.format === 'android_apk');
-      expect(apkFormat?.supported).toBe(false);
+      expect(apkFormat?.supported).toBe(true);
 
       expect(res.body.systemStatus).toBeDefined();
       expect(res.body.systemStatus.maxFileSizeMb).toBe(100);

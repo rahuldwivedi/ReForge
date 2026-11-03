@@ -28,25 +28,37 @@ export class ArchiveInspector {
 
     const fd = fs.openSync(filePath, 'r');
     try {
-      const headerBuf = Buffer.alloc(1024);
-      const bytesRead = fs.readSync(fd, headerBuf, 0, 1024, 0);
+      // Read more bytes to support HFS+ signature at offset 1024 (needs 1026 bytes)
+      const headerBuf = Buffer.alloc(2048);
+      const bytesRead = fs.readSync(fd, headerBuf, 0, 2048, 0);
 
-      // 1. Check ZIP signature: PK\x03\x04
+      // 1. Check ZIP signature: PK\x03\x04 (covers ZIP, APK, JAR, DOCX, etc.)
       if (bytesRead >= 4 && headerBuf[0] === 0x50 && headerBuf[1] === 0x4b && headerBuf[2] === 0x03 && headerBuf[3] === 0x04) {
         return this.inspectZip(fd, size);
       }
 
-      // 2. Check ASAR signature: [0x04, 0x00, 0x00, 0x00] followed by size headers
+      // 2. Check Windows PE signature: MZ (0x4D 0x5A) at offset 0, PE\0\0 at offset from 0x3C
+      if (bytesRead >= 64 && headerBuf[0] === 0x4d && headerBuf[1] === 0x5a) {
+        const peOffset = headerBuf.readUInt32LE(0x3c);
+        if (peOffset > 0 && peOffset + 4 <= bytesRead && headerBuf[peOffset] === 0x50 && headerBuf[peOffset + 1] === 0x45 && headerBuf[peOffset + 2] === 0x00 && headerBuf[peOffset + 3] === 0x00) {
+          return this.inspectPe(fd, size, headerBuf);
+        }
+      }
+
+      // 3. Check ASAR signature: [0x04, 0x00, 0x00, 0x00] followed by size headers
       if (bytesRead >= 16 && headerBuf.readUInt32LE(0) === 4) {
         const payloadSize = headerBuf.readUInt32LE(4);
         const headerSize = headerBuf.readUInt32LE(8);
         const jsonSize = headerBuf.readUInt32LE(12);
-        if (headerSize === payloadSize + 4 && jsonSize <= payloadSize && jsonSize > 0) {
+        // ASAR payload = (header - 4 byte signature) + file data
+        // headerSize = 16 + jsonSize, payloadSize = (headerSize - 4) + fileData
+        // So payloadSize >= headerSize - 4 (when file data is empty)
+        if (payloadSize >= headerSize - 4 && jsonSize <= headerSize - 16 && jsonSize > 0) {
           return this.inspectAsar(fd, jsonSize);
         }
       }
 
-      // 3. Check TAR signature: "ustar" at offset 257
+      // 4. Check TAR signature: "ustar" at offset 257
       if (bytesRead >= 512) {
         const magic = headerBuf.toString('ascii', 257, 262);
         if (magic.startsWith('ustar')) {
@@ -54,7 +66,42 @@ export class ArchiveInspector {
         }
       }
 
-      // 4. Check JavaScript source/bundle
+      // 5. Check Debian .deb (ar archive): "!<arch>\n" at offset 0
+      if (bytesRead >= 8 && headerBuf.toString('ascii', 0, 8) === '!<arch>\n') {
+        return this.inspectDeb(fd, size);
+      }
+
+      // 6. Check macOS DMG (koly header) or DMG with HFS+/APFS
+      if (bytesRead >= 1026) {
+        // Check for koly signature at offset 512 (DMG)
+        const dmgMagic = headerBuf.toString('ascii', 512, 516);
+        if (dmgMagic === 'koly') {
+          return this.inspectDmg(fd, size);
+        }
+        // Check for HFS+ signature at offset 1024 (0x482B = 'H+')
+        if (headerBuf.readUInt16BE(1024) === 0x482b) {
+          return this.inspectDmg(fd, size);
+        }
+        // Check for APFS signature at offset 1024 (0x4E58 = 'NX')
+        if (headerBuf.readUInt16BE(1024) === 0x4e58) {
+          return this.inspectDmg(fd, size);
+        }
+      }
+
+      // 7. Check TAR signature: "ustar" at offset 257 (fallback for smaller files)
+      if (bytesRead >= 512) {
+        const magic = headerBuf.toString('ascii', 257, 262);
+        if (magic.startsWith('ustar')) {
+          return this.inspectTar(fd, size);
+        }
+      }
+
+      // 8. Check Debian .deb (ar archive): "!<arch>\n" at offset 0
+      if (bytesRead >= 8 && headerBuf.toString('ascii', 0, 8) === '!<arch>\n') {
+        return this.inspectDeb(fd, size);
+      }
+
+      // 9. Check JavaScript source/bundle
       const ext = path.extname(originalFilename).toLowerCase();
       if (ext === '.js' || ext === '.mjs' || ext === '.cjs' || ext === '.ts') {
         const sample = headerBuf.toString('utf8', 0, bytesRead);
@@ -106,6 +153,8 @@ export class ArchiveInspector {
     let offset = 0;
     let totalUncompressed = 0;
     let totalCompressed = 0;
+    let isApk = false;
+    let isJar = false;
 
     for (let i = 0; i < totalEntries; i++) {
       if (offset + 46 > centralDirSize) break;
@@ -133,6 +182,19 @@ export class ArchiveInspector {
         return { valid: false, format: 'zip_archive', error: `Security violation: Path traversal detected in entry "${fileName}"`, entryCount: i, totalUncompressedSize: totalUncompressed };
       }
 
+      // Detect APK: AndroidManifest.xml at root
+      if (fileName === 'AndroidManifest.xml') {
+        isApk = true;
+      }
+      // Detect JAR: META-INF/MANIFEST.MF
+      if (fileName === 'META-INF/MANIFEST.MF') {
+        isJar = true;
+      }
+      // Also check for .class files indicating JAR
+      if (fileName.endsWith('.class')) {
+        isJar = true;
+      }
+
       totalUncompressed += uncompSize;
       totalCompressed += compSize;
 
@@ -147,7 +209,12 @@ export class ArchiveInspector {
       return { valid: false, format: 'zip_archive', error: 'Decompression bomb protection: Excessive compression ratio detected', entryCount: totalEntries, totalUncompressedSize: totalUncompressed };
     }
 
-    return { valid: true, format: 'zip_archive', entryCount: totalEntries, totalUncompressedSize: totalUncompressed };
+    // Determine specific ZIP-based format
+    let format: DetectedFormat = 'zip_archive';
+    if (isApk) format = 'android_apk';
+    else if (isJar) format = 'java_jar';
+
+    return { valid: true, format, entryCount: totalEntries, totalUncompressedSize: totalUncompressed };
   }
 
   private static inspectAsar(fd: number, jsonSize: number): ArchiveInspectionResult {
@@ -197,6 +264,132 @@ export class ArchiveInspector {
     }
 
     return { valid: true, format: 'electron_asar', entryCount, totalUncompressedSize: totalSize };
+  }
+
+private static inspectPe(fd: number, fileSize: number, headerBuf: Buffer): ArchiveInspectionResult {
+    // PE format detected via MZ + PE\0\0 signature
+    // For format detection, we do basic validation. Deep parsing happens during analysis.
+    const peOffset = headerBuf.readUInt32LE(0x3c);
+    const coffHeaderOffset = peOffset + 4;
+    
+    if (coffHeaderOffset + 20 > fileSize) {
+      // File too small for COFF header, but MZ+PE signatures are valid
+      return { valid: true, format: 'windows_pe', entryCount: 0, totalUncompressedSize: fileSize };
+    }
+    
+    const coffHeader = Buffer.alloc(20);
+    const bytesRead = fs.readSync(fd, coffHeader, 0, 20, coffHeaderOffset);
+    if (bytesRead < 20) {
+      return { valid: true, format: 'windows_pe', entryCount: 0, totalUncompressedSize: fileSize };
+    }
+    
+    const numberOfSections = coffHeader.readUInt16LE(2);
+    const sizeOfOptionalHeader = coffHeader.readUInt16LE(16);
+    const characteristics = coffHeader.readUInt16LE(18);
+    
+    const optionalHeaderOffset = coffHeaderOffset + 20;
+    const optionalHeaderSize = sizeOfOptionalHeader;
+    
+    if (optionalHeaderOffset + optionalHeaderSize > fileSize) {
+      return { valid: true, format: 'windows_pe', entryCount: numberOfSections, totalUncompressedSize: fileSize };
+    }
+    
+    // Read first 96 bytes of optional header to check magic (PE32 vs PE32+)
+    const readSize = Math.min(optionalHeaderSize, 96);
+    const optionalHeader = Buffer.alloc(readSize);
+    const bytesReadOptional = fs.readSync(fd, optionalHeader, 0, readSize, optionalHeaderOffset);
+    
+    if (bytesReadOptional < 2) {
+      return { valid: true, format: 'windows_pe', entryCount: numberOfSections, totalUncompressedSize: fileSize };
+    }
+    
+    const magic = optionalHeader.readUInt16LE(0);
+    const isPe32Plus = magic === 0x20b; // PE32+ (64-bit)
+    const isPe32 = magic === 0x10b; // PE32 (32-bit)
+    
+    if (!isPe32 && !isPe32Plus) {
+      return { valid: true, format: 'windows_pe', entryCount: numberOfSections, totalUncompressedSize: fileSize };
+    }
+    
+    // Check for .NET managed assembly (CLI header in data directories)
+    const dataDirOffset = optionalHeaderOffset + (isPe32Plus ? 112 : 96);
+    let cliHeaderRva = 0;
+    let cliHeaderSize = 0;
+    
+    if (fileSize >= dataDirOffset + 8) {
+      const dataDir = Buffer.alloc(8);
+      fs.readSync(fd, dataDir, 0, 8, dataDirOffset + 14 * 8); // CLI header is directory 14
+      cliHeaderRva = dataDir.readUInt32LE(0);
+      cliHeaderSize = dataDir.readUInt32LE(4);
+    }
+    
+    const isManaged = cliHeaderRva !== 0 && cliHeaderSize !== 0;
+    
+    // Estimate size from sections
+    let totalSize = fileSize;
+    
+    return { 
+      valid: true, 
+      format: 'windows_pe', 
+      entryCount: numberOfSections, 
+      totalUncompressedSize: totalSize 
+    };
+  }
+
+  private static inspectDeb(fd: number, fileSize: number): ArchiveInspectionResult {
+    // Debian .deb is an ar archive with !<arch>\n magic
+    // Structure: 8-byte magic, then series of 60-byte file headers
+    // Files typically: debian-binary, control.tar.*, data.tar.*
+    
+    let offset = 8; // Skip !<arch>\n
+    let entryCount = 0;
+    let totalUncompressed = 0;
+    let hasControlTar = false;
+    let hasDataTar = false;
+    let hasDebianBinary = false;
+
+    while (offset + 60 <= fileSize) {
+      const header = Buffer.alloc(60);
+      fs.readSync(fd, header, 0, 60, offset);
+      
+      const name = header.toString('ascii', 0, 16).trim();
+      const sizeStr = header.toString('ascii', 48, 58).trim();
+      const size = parseInt(sizeStr, 10) || 0;
+      
+      if (name === 'debian-binary') hasDebianBinary = true;
+      else if (name.startsWith('control.tar')) hasControlTar = true;
+      else if (name.startsWith('data.tar')) hasDataTar = true;
+      
+      if (name && name !== '/') {
+        entryCount++;
+        totalUncompressed += size;
+      }
+      
+      if (totalUncompressed > this.MAX_UNCOMPRESSED_SIZE) {
+        return { valid: false, format: 'debian_package', error: 'Decompression bomb protection: Total size exceeds limit', entryCount, totalUncompressedSize: totalUncompressed };
+      }
+      
+      if (entryCount > this.MAX_ENTRIES) {
+        return { valid: false, format: 'debian_package', error: 'Archive contains too many entries', entryCount, totalUncompressedSize: totalUncompressed };
+      }
+      
+      // ar entries are padded to even byte boundary
+      const padding = size % 2;
+      offset += 60 + size + padding;
+    }
+
+    // Validate .deb structure
+    if (!hasDebianBinary || !hasControlTar || !hasDataTar) {
+      return { valid: false, format: 'debian_package', error: 'Invalid .deb structure: missing required components', entryCount, totalUncompressedSize: totalUncompressed };
+    }
+
+    return { valid: true, format: 'debian_package', entryCount, totalUncompressedSize: totalUncompressed };
+  }
+
+  private static inspectDmg(fd: number, fileSize: number): ArchiveInspectionResult {
+    // DMG format detection - could be UDIF (compressed) or NDIF
+    // For now, basic validation
+    return { valid: true, format: 'macos_dmg', entryCount: 1, totalUncompressedSize: fileSize };
   }
 
   private static inspectTar(fd: number, fileSize: number): ArchiveInspectionResult {

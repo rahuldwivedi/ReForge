@@ -155,7 +155,8 @@ export function App() {
     <div>
       <header className="header">
         <div className="logo">
-          <span>⚡</span> ReForge
+          <img src="/reforge-logo.svg" alt="ReForge Logo" style={{ width: '28px', height: '28px', borderRadius: '6px' }} />
+          <span>ReForge</span>
         </div>
         <div>
           {user ? (
@@ -184,6 +185,20 @@ export function App() {
 
         {!user ? (
           <div className="card" style={{ maxWidth: '420px', margin: '4rem auto' }}>
+            <div style={{ textAlign: 'center', marginBottom: '1.25rem' }}>
+              <img
+                src="/reforge-icon.png"
+                alt="ReForge Logo"
+                style={{
+                  width: '64px',
+                  height: '64px',
+                  borderRadius: '14px',
+                  margin: '0 auto',
+                  display: 'block',
+                  boxShadow: '0 8px 24px rgba(6, 182, 212, 0.25)'
+                }}
+              />
+            </div>
             <h2 style={{ marginBottom: '1.5rem', textAlign: 'center' }}>
               {authMode === 'login' ? 'Sign In to ReForge' : 'Create an Account'}
             </h2>

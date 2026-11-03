@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { EvidenceRecordModel, EvidenceRecordDocument } from './schemas/evidence-record.schema.js';
 import { FindingModel, FindingDocument } from './schemas/finding.schema.js';
 import { AnalysisJobModel, AnalysisJobDocument } from '../jobs/schemas/analysis-job.schema.js';
-import { REAAdapter } from './rea.adapter.js';
+import { AnalysisAdapterRegistry } from './adapters/analysis-adapter.registry.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { normalizeReaEvidence } from '@reforge/evidence';
@@ -21,8 +21,8 @@ export class AnalysisService {
     private readonly findingModel: Model<FindingDocument>,
     @InjectModel(AnalysisJobModel.name)
     private readonly jobModel: Model<AnalysisJobDocument>,
-    @Inject(REAAdapter)
-    private readonly reaAdapter: REAAdapter,
+    @Inject(AnalysisAdapterRegistry)
+    private readonly adapterRegistry: AnalysisAdapterRegistry,
     @Inject(ProjectsService)
     private readonly projectsService: ProjectsService,
     @Inject(SourcesService)
@@ -39,15 +39,22 @@ export class AnalysisService {
     const artifact = await this.sourcesService.findById(ownerId, projectId, sourceArtifactId);
     const safePath = this.sourcesService.getStoragePath(artifact);
 
-    // Run REA through adapter
-    const reaResult = await this.reaAdapter.analyze({
+    // Dispatch to appropriate adapter based on detected format
+    const adapter = this.adapterRegistry.findAdapterForFormat(artifact.detectedFormat);
+    if (!adapter) {
+      throw new Error(`No analysis adapter found for format: ${artifact.detectedFormat}`);
+    }
+
+    // Run analysis through adapter
+    const analysisResult = await adapter.analyze({
       safePath,
       jobId,
+      profile: 'default',
       signal
     });
 
     // Parse raw evidence bundle
-    const rawBundle = JSON.parse(fs.readFileSync(reaResult.rawEvidenceFile, 'utf8'));
+    const rawBundle = JSON.parse(fs.readFileSync(analysisResult.rawEvidenceFile, 'utf8'));
 
     // Normalize evidence and findings
     const normalized = normalizeReaEvidence(rawBundle, sourceArtifactId);
@@ -85,8 +92,8 @@ export class AnalysisService {
       summary: normalized.summary,
       evidenceCount: normalized.evidenceRecords.length,
       findingsCount: normalized.findings.length,
-      rawEvidenceFile: reaResult.rawEvidenceFile,
-      warnings: [...reaResult.warnings, ...normalized.warnings]
+      rawEvidenceFile: analysisResult.rawEvidenceFile,
+      warnings: [...analysisResult.warnings, ...normalized.warnings]
     };
   }
 
@@ -113,12 +120,25 @@ export class AnalysisService {
       evidenceCount: evidence.length
     };
 
-    const preflight = await this.reaAdapter.preflight();
+    // Run preflight checks on all registered adapters
+    const preflightResults = await this.adapterRegistry.runPreflightChecks();
+    const allResults = Array.from(preflightResults.values());
+    const overallReady = allResults.length > 0 && allResults.some((r) => r.ready);
+    const primaryResult = preflightResults.get('electron-analysis-adapter') || allResults[0] || {
+      ready: true,
+      diagnostics: [],
+      version: '6.9.0'
+    };
 
     return {
       projectId,
       counts,
-      preflight,
+      preflight: {
+        ready: overallReady,
+        version: primaryResult.version,
+        diagnostics: primaryResult.diagnostics,
+        adapters: Object.fromEntries(preflightResults)
+      },
       limitations: [
         'Static analysis proves AST syntax but not dynamic reachability.',
         'Runtime execution disabled inside API container for worker safety.'

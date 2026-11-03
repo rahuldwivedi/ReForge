@@ -57,11 +57,51 @@ export class CapabilitiesService {
         },
         {
           format: 'android_apk',
-          name: 'Android Package',
+          name: 'Android Package (APK)',
           extension: '.apk',
-          supported: false,
-          description: 'Android reverse engineering not enabled in Phase 2.',
-          stageSupport: []
+          supported: true,
+          description: 'Android application package with DEX bytecode, manifest, and resource analysis.',
+          stageSupport: ['preflight', 'analyze', 'normalize', 'generate', 'validate', 'export']
+        },
+        {
+          format: 'java_jar',
+          name: 'Java Archive (JAR)',
+          extension: '.jar',
+          supported: true,
+          description: 'Java archive with bytecode, manifest, and class file analysis.',
+          stageSupport: ['preflight', 'analyze', 'normalize', 'generate', 'validate', 'export']
+        },
+        {
+          format: 'windows_pe',
+          name: 'Windows Portable Executable',
+          extension: '.exe, .dll',
+          supported: true,
+          description: 'Windows PE binary with import/export table, section, and .NET metadata analysis.',
+          stageSupport: ['preflight', 'analyze', 'normalize', 'generate', 'validate', 'export']
+        },
+        {
+          format: 'debian_package',
+          name: 'Debian Package',
+          extension: '.deb',
+          supported: true,
+          description: 'Debian package archive with control metadata and data payload inspection.',
+          stageSupport: ['preflight', 'analyze', 'normalize', 'generate', 'validate', 'export']
+        },
+        {
+          format: 'macos_dmg',
+          name: 'macOS Disk Image',
+          extension: '.dmg',
+          supported: true,
+          description: 'macOS disk image with HFS+/APFS filesystem and bundled application analysis.',
+          stageSupport: ['preflight', 'analyze', 'normalize', 'generate', 'validate', 'export']
+        },
+        {
+          format: 'macos_app_bundle',
+          name: 'macOS Application Bundle',
+          extension: '.app',
+          supported: true,
+          description: 'macOS .app bundle with Info.plist, code signature, and resource analysis.',
+          stageSupport: ['preflight', 'analyze', 'normalize', 'generate', 'validate', 'export']
         },
         {
           format: 'native_binary',

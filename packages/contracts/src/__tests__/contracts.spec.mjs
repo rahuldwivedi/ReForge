@@ -494,6 +494,25 @@ const invalidArtifact = {
 assert.strictEqual(SourceArtifactSchema.safeParse(invalidArtifact).success, false, 'Invalid SHA256 must fail');
 console.log('✓ Test 9: Source artifact schema validation passed');
 
+// Test 9b: New DetectedFormat values are valid
+const newFormats = [
+  'android_apk',
+  'java_jar',
+  'windows_pe',
+  'debian_package',
+  'macos_dmg',
+  'macos_app_bundle'
+];
+for (const fmt of newFormats) {
+  const artifactWithNewFormat = {
+    ...validArtifact,
+    detectedFormat: fmt
+  };
+  const res = SourceArtifactSchema.safeParse(artifactWithNewFormat);
+  assert.strictEqual(res.success, true, `New format "${fmt}" must be accepted`);
+}
+console.log('✓ Test 9b: New DetectedFormat values accepted');
+
 // Test 10: CapabilitiesResponseSchema validation
 const validCapabilities = {
   engine: 'REA',

@@ -6,6 +6,12 @@ export const DetectedFormatSchema = z.enum([
   'electron_asar',
   'zip_archive',
   'tar_archive',
+  'android_apk',
+  'java_jar',
+  'windows_pe',
+  'debian_package',
+  'macos_dmg',
+  'macos_app_bundle',
   'unknown'
 ]);
 export type DetectedFormat = z.infer<typeof DetectedFormatSchema>;

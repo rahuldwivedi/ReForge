@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="reforge-title">
+  <title id="reforge-title">ReForge Logo</title>
+  <defs>
+    <!-- Primary Cyan to Cobalt Gradient -->
+    <linearGradient id="rf-grad-primary" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#06b6d4" />
+      <stop offset="55%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#2563eb" />
+    </linearGradient>
+
+    <!-- Highlight Bevel Gradient -->
+    <linearGradient id="rf-grad-highlight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67e8f9" />
+      <stop offset="100%" stop-color="#06b6d4" />
+    </linearGradient>
+
+    <!-- Shadow Facet Gradient -->
+    <linearGradient id="rf-grad-shadow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#1e3a8a" />
+    </linearGradient>
+
+    <!-- Subtle Container Glow -->
+    <radialGradient id="rf-bg-glow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </radialGradient>
+  </defs>
+
+  <!-- Dark Navy Squircle Container -->
+  <rect width="512" height="512" rx="112" fill="url(#rf-bg-glow)" />
+  <rect x="6" y="6" width="500" height="500" rx="106" fill="none" stroke="#1e293b" stroke-width="4" />
+
+  <!-- Outer Isometric Blueprint Hexagon Frame -->
+  <g fill="none" stroke="#06b6d4" stroke-opacity="0.28" stroke-width="4" stroke-linejoin="round">
+    <polygon points="256,56 432,158 432,354 256,456 80,354 80,158" />
+    <line x1="256" y1="56" x2="256" y2="152" stroke-dasharray="8 8" />
+    <line x1="80" y1="158" x2="152" y2="200" stroke-dasharray="8 8" />
+    <line x1="432" y1="158" x2="360" y2="200" stroke-dasharray="8 8" />
+  </g>
+
+  <!-- Isometric Blueprint Wireframe Guides -->
+  <g stroke="#2563eb" stroke-opacity="0.45" stroke-width="3">
+    <line x1="120" y1="142" x2="392" y2="142" />
+    <line x1="120" y1="396" x2="392" y2="396" />
+    <line x1="136" y1="126" x2="136" y2="412" />
+    <line x1="376" y1="126" x2="376" y2="412" />
+  </g>
+
+  <!-- Geometric Blacksmith Anvil Silhouette & Facets -->
+  <g stroke-linejoin="round">
+    <!-- Top Striking Face (Highlight) -->
+    <polygon points="152,172 368,172 344,200 168,200" fill="url(#rf-grad-highlight)" />
+
+    <!-- Left Anvil Horn (Beveled) -->
+    <polygon points="76,184 152,172 168,200 152,228" fill="url(#rf-grad-primary)" />
+    <polygon points="76,184 168,200 152,200" fill="#67e8f9" opacity="0.7" />
+
+    <!-- Right Heel Projection -->
+    <polygon points="368,172 428,172 404,212 344,200" fill="url(#rf-grad-primary)" />
+
+    <!-- Central Waist / Core Block -->
+    <polygon points="168,200 344,200 316,288 196,288" fill="url(#rf-grad-primary)" />
+    
+    <!-- Isometric Structural Facet Overlay on Waist -->
+    <polygon points="256,200 344,200 316,288 256,288" fill="url(#rf-grad-shadow)" opacity="0.65" />
+
+    <!-- Lower Base Flare -->
+    <polygon points="196,288 316,288 356,348 156,348" fill="url(#rf-grad-shadow)" />
+
+    <!-- Left & Right Stabilizer Feet -->
+    <polygon points="136,348 228,348 212,380 124,380" fill="url(#rf-grad-primary)" />
+    <polygon points="284,348 376,348 388,380 300,380" fill="url(#rf-grad-primary)" />
+
+    <!-- Negative Space Arch Cutout (Matches Dark Navy Background) -->
+    <polygon points="228,348 284,348 272,320 240,320" fill="#0f172a" />
+  </g>
+
+  <!-- Precision Node Calipers Overlay -->
+  <g fill="none" stroke="#06b6d4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Top Caliper Jaw & Measuring Arm -->
+    <polyline points="204,132 256,102 308,132" />
+    <line x1="256" y1="102" x2="256" y2="172" />
+
+    <!-- Diagonal Blueprint Vector Line Across Anvil -->
+    <line x1="168" y1="288" x2="344" y2="200" stroke="#67e8f9" stroke-width="3.5" />
+    <line x1="168" y1="200" x2="344" y2="288" stroke="#67e8f9" stroke-width="2" stroke-opacity="0.6" />
+  </g>
+
+  <!-- Precision Calibration Nodes -->
+  <g fill="#0f172a" stroke="#67e8f9" stroke-width="4">
+    <circle cx="256" cy="102" r="7" />
+    <circle cx="204" cy="132" r="6" />
+    <circle cx="308" cy="132" r="6" />
+    <circle cx="256" cy="244" r="8" fill="#06b6d4" />
+    <circle cx="168" cy="200" r="5" />
+    <circle cx="344" cy="200" r="5" />
+  </g>
+</svg>
