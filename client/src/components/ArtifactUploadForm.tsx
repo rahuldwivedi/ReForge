@@ -57,7 +57,7 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess }: Artifa
         Submit Application Artifact
       </h3>
       <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-        Upload a supported application artifact (.js bundle, .asar package, .zip, or .tar archive) for static reverse engineering analysis.
+        Upload a supported application artifact (.js bundle, .asar package, .zip, .tar, .apk, .jar, .exe, .deb, or .dmg) for static reverse engineering analysis.
       </p>
 
       {error && (
@@ -80,7 +80,7 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess }: Artifa
           <input
             type="file"
             className="form-control"
-            accept=".js,.mjs,.cjs,.asar,.zip,.tar,.apk,.jar,.exe,.dll,.deb,.dmg,.app"
+            accept="*/*"
             onChange={(e) => {
               if (e.target.files && e.target.files[0]) {
                 const selected = e.target.files[0];
