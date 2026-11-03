@@ -76,9 +76,15 @@ export class BlueprintService {
       }
     }
 
-    // Check if AI is explicitly enabled with valid consent
+    // Validate AI provider configuration
+    const aiProvider = dto.generationOptions?.aiProvider;
     const enableAI = dto.generationOptions?.enableAI === true;
     const aiConsent = dto.generationOptions?.consent;
+
+    // Reject external AI provider if not explicitly enabled with valid consent
+    if (aiProvider === 'external' && !enableAI) {
+      throw new BadRequestException('External AI provider requires enableAI: true and valid consent');
+    }
 
     if (enableAI) {
       await this.initializeAIProvider(aiConsent);

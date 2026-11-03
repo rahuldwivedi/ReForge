@@ -8,8 +8,8 @@ export const PROJECT_STATUSES = ['active', 'archived', 'tombstoned'] as const;
 export type ProjectStatus = typeof PROJECT_STATUSES[number];
 
 export function canTransitionProject(current: ProjectStatus, next: ProjectStatus): boolean {
-  if (current === 'tombstoned') return false; // Tombstoned cannot be un-tombstoned
   if (current === next) return true;
+  if (current === 'tombstoned') return false; // Tombstoned cannot transition to a different status
   if (current === 'active' && (next === 'archived' || next === 'tombstoned')) return true;
   if (current === 'archived' && (next === 'active' || next === 'tombstoned')) return true;
   return false;
