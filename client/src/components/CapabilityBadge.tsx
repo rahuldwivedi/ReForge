@@ -1,6 +1,20 @@
 import { useEffect, useState } from 'react';
 import { api, type Capabilities } from '../services/api.ts';
 
+const FORMAT_CONFIG: Record<string, { label: string; tag: string; bg: string; color: string; border: string }> = {
+  javascript_bundle: { label: 'JS', tag: 'JS/Node', bg: 'rgba(234, 179, 8, 0.12)', color: '#facc15', border: 'rgba(234, 179, 8, 0.3)' },
+  electron_asar: { label: 'ASAR', tag: 'Electron', bg: 'rgba(6, 182, 212, 0.12)', color: '#22d3ee', border: 'rgba(6, 182, 212, 0.3)' },
+  zip_archive: { label: 'ZIP', tag: 'Archive', bg: 'rgba(59, 130, 246, 0.12)', color: '#60a5fa', border: 'rgba(59, 130, 246, 0.3)' },
+  tar_archive: { label: 'TAR', tag: 'Archive', bg: 'rgba(59, 130, 246, 0.12)', color: '#60a5fa', border: 'rgba(59, 130, 246, 0.3)' },
+  android_apk: { label: 'APK', tag: 'Android', bg: 'rgba(16, 185, 129, 0.12)', color: '#34d399', border: 'rgba(16, 185, 129, 0.3)' },
+  java_jar: { label: 'JAR', tag: 'Java', bg: 'rgba(249, 115, 22, 0.12)', color: '#fb923c', border: 'rgba(249, 115, 22, 0.3)' },
+  windows_pe: { label: 'EXE', tag: 'Windows', bg: 'rgba(14, 165, 233, 0.12)', color: '#38bdf8', border: 'rgba(14, 165, 233, 0.3)' },
+  debian_package: { label: 'DEB', tag: 'Debian', bg: 'rgba(244, 63, 94, 0.12)', color: '#fb7185', border: 'rgba(244, 63, 94, 0.3)' },
+  macos_dmg: { label: 'DMG', tag: 'macOS', bg: 'rgba(168, 85, 247, 0.12)', color: '#c084fc', border: 'rgba(168, 85, 247, 0.3)' },
+  macos_app_bundle: { label: 'APP', tag: 'macOS', bg: 'rgba(168, 85, 247, 0.12)', color: '#c084fc', border: 'rgba(168, 85, 247, 0.3)' },
+  native_binary: { label: 'ELF/BIN', tag: 'Native', bg: 'rgba(100, 116, 139, 0.12)', color: '#94a3b8', border: 'rgba(100, 116, 139, 0.3)' }
+};
+
 export function CapabilityBadge() {
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
 
@@ -32,7 +46,7 @@ export function CapabilityBadge() {
       justifyContent: 'space-between',
       fontSize: '0.8125rem'
     }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
         <span style={{ fontWeight: 600, color: 'var(--accent)' }}>
           ⚡ {capabilities.engine} Engine v{capabilities.engineVersion}
         </span>
@@ -56,25 +70,40 @@ export function CapabilityBadge() {
         </span>
       </div>
 
-      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-        <span style={{ color: 'var(--text-secondary)' }}>Supported:</span>
-        {capabilities.supportedFormats.map((f) => (
-          <span
-            key={f.format}
-            title={f.description}
-            style={{
-              padding: '2px 6px',
-              borderRadius: '4px',
-              fontSize: '0.7rem',
-              backgroundColor: f.supported ? 'rgba(16, 185, 129, 0.1)' : 'rgba(100, 116, 139, 0.1)',
-              color: f.supported ? '#6ee7b7' : '#94a3b8',
-              border: `1px solid ${f.supported ? 'rgba(16, 185, 129, 0.3)' : 'rgba(100, 116, 139, 0.3)'}`,
-              textDecoration: f.supported ? 'none' : 'line-through'
-            }}
-          >
-            {f.extension}
-          </span>
-        ))}
+      <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
+        <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', marginRight: '0.25rem' }}>Formats:</span>
+        {capabilities.supportedFormats.map((f) => {
+          const cfg = FORMAT_CONFIG[f.format] || {
+            label: f.extension,
+            tag: f.name,
+            bg: 'rgba(100, 116, 139, 0.1)',
+            color: '#94a3b8',
+            border: 'rgba(100, 116, 139, 0.3)'
+          };
+          return (
+            <span
+              key={f.format}
+              title={`${f.name} (${f.extension}): ${f.description}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.25rem',
+                padding: '2px 6px',
+                borderRadius: '4px',
+                fontSize: '0.7rem',
+                fontWeight: 500,
+                backgroundColor: f.supported ? cfg.bg : 'rgba(100, 116, 139, 0.08)',
+                color: f.supported ? cfg.color : '#64748b',
+                border: `1px solid ${f.supported ? cfg.border : 'rgba(100, 116, 139, 0.2)'}`,
+                textDecoration: f.supported ? 'none' : 'line-through',
+                cursor: 'help'
+              }}
+            >
+              <span>{cfg.label}</span>
+              <span style={{ opacity: 0.65, fontSize: '0.62rem' }}>{f.extension}</span>
+            </span>
+          );
+        })}
       </div>
     </div>
   );

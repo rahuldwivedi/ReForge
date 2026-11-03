@@ -80,7 +80,7 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess }: Artifa
           <input
             type="file"
             className="form-control"
-            accept=".js,.mjs,.cjs,.asar,.zip,.tar"
+            accept=".js,.mjs,.cjs,.asar,.zip,.tar,.apk,.jar,.exe,.dll,.deb,.dmg,.app"
             onChange={(e) => {
               if (e.target.files && e.target.files[0]) {
                 const selected = e.target.files[0];
@@ -94,8 +94,11 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess }: Artifa
               }
             }}
           />
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.35rem' }}>
+            Supported formats: <strong>JavaScript/Electron</strong> (.js, .asar, .zip), <strong>Android</strong> (.apk), <strong>Java</strong> (.jar), <strong>Windows</strong> (.exe), <strong>Debian</strong> (.deb), <strong>macOS</strong> (.dmg)
+          </div>
           {file && (
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+            <div style={{ fontSize: '0.75rem', color: '#38bdf8', marginTop: '0.25rem' }}>
               Selected: <strong>{file.name}</strong> ({(file.size / (1024 * 1024)).toFixed(2)} MB)
             </div>
           )}
