@@ -20,7 +20,23 @@ export class SourceArtifact {
   @Prop({ type: String, required: true, index: true })
   sha256!: string;
 
-  @Prop({ type: String, required: true, enum: ['javascript_bundle', 'electron_asar', 'zip_archive', 'tar_archive', 'unknown'] })
+  @Prop({
+    type: String,
+    required: true,
+    enum: [
+      'javascript_bundle',
+      'electron_asar',
+      'zip_archive',
+      'tar_archive',
+      'android_apk',
+      'java_jar',
+      'windows_pe',
+      'debian_package',
+      'macos_dmg',
+      'macos_app_bundle',
+      'unknown'
+    ]
+  })
   detectedFormat!: string;
 
   @Prop({ type: String, required: true, enum: ['uploaded', 'validated', 'rejected', 'deleted'], default: 'uploaded' })
