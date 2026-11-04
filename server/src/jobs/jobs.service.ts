@@ -12,6 +12,7 @@ export interface CreateJobInput {
   sourceArtifactId: string;
   kind?: string;
   idempotencyKey?: string;
+  correlationId?: string;
 }
 
 @Injectable()
@@ -55,11 +56,16 @@ export class JobsService {
       status: 'queued',
       stage: 'preflight',
       idempotencyKey,
+      correlationId: input.correlationId,
       attempt: 1,
       maxAttempts: 3,
       progressPercent: 0,
       currentMilestone: 'Job queued for worker execution',
-      logs: [`[${new Date().toISOString()}] Job created and queued with key: ${idempotencyKey}`]
+      logs: [
+        `[${new Date().toISOString()}] Job created and queued with key: ${idempotencyKey}${
+          input.correlationId ? ` [correlationId: ${input.correlationId}]` : ''
+        }`
+      ]
     });
 
     await jobDoc.save();
@@ -73,7 +79,8 @@ export class JobsService {
           projectId,
           ownerId,
           sourceArtifactId: input.sourceArtifactId,
-          kind
+          kind,
+          correlationId: input.correlationId
         },
         {
           jobId,
@@ -134,5 +141,26 @@ export class JobsService {
     }
 
     return job;
+  }
+
+  async getQueueMetrics(): Promise<{ waiting: number; active: number; completed: number; failed: number; delayed: number }> {
+    const counts = await this.queue.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed');
+    return {
+      waiting: counts.waiting || 0,
+      active: counts.active || 0,
+      completed: counts.completed || 0,
+      failed: counts.failed || 0,
+      delayed: counts.delayed || 0
+    };
+  }
+
+  async isQueueHealthy(): Promise<boolean> {
+    try {
+      const client = await this.queue.client;
+      const res = await (client as any).ping();
+      return res === 'PONG';
+    } catch {
+      return false;
+    }
   }
 }

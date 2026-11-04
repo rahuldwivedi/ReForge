@@ -1,0 +1,33 @@
+import { Module, MiddlewareConsumer, NestModule, forwardRef } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { CorrelationIdMiddleware } from './correlation-id.middleware.js';
+import { StructuredLogger } from './structured-logger.service.js';
+import { MetricsService } from './metrics.service.js';
+import { MetricsController } from './metrics.controller.js';
+import { AnalysisJobModel, AnalysisJobModelSchema } from '../jobs/schemas/analysis-job.schema.js';
+import { JobsModule } from '../jobs/jobs.module.js';
+
+@Module({
+  imports: [
+    MongooseModule.forFeature([
+      { name: AnalysisJobModel.name, schema: AnalysisJobModelSchema }
+    ]),
+    forwardRef(() => JobsModule)
+  ],
+  controllers: [MetricsController],
+  providers: [
+    CorrelationIdMiddleware,
+    StructuredLogger,
+    MetricsService
+  ],
+  exports: [
+    CorrelationIdMiddleware,
+    StructuredLogger,
+    MetricsService
+  ]
+})
+export class ObservabilityModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(CorrelationIdMiddleware).forRoutes('*');
+  }
+}

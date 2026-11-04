@@ -72,6 +72,9 @@ export class AnalysisJobModel {
   @Prop({ type: String })
   resultRef?: string;
 
+  @Prop({ type: String, index: true })
+  correlationId?: string;
+
   @Prop({ type: [String], default: [] })
   logs!: string[];
 }

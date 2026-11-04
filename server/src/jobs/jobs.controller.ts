@@ -25,14 +25,23 @@ export class JobsController {
   @Post()
   async create(
     @Param('projectId') projectId: string,
-    @Body() body: { sourceArtifactId: string; kind?: string; idempotencyKey?: string },
+    @Body() body: { sourceArtifactId: string; kind?: string; idempotencyKey?: string; correlationId?: string },
     @Req() req: any
   ) {
     if (!body || !body.sourceArtifactId) {
       throw new BadRequestException('sourceArtifactId is required');
     }
 
-    const job = await this.jobsService.createJob(req.user.id, projectId, body);
+    const correlationId =
+      body.correlationId ||
+      req.correlationId ||
+      req.headers['x-request-id'] ||
+      req.headers['x-correlation-id'];
+
+    const job = await this.jobsService.createJob(req.user.id, projectId, {
+      ...body,
+      correlationId
+    });
     return { job, message: 'Job successfully submitted to processing queue' };
   }
 

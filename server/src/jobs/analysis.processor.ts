@@ -8,6 +8,7 @@ import { SourceArtifact, SourceArtifactDocument } from '../sources/schemas/sourc
 import { AnalysisService } from '../analysis/analysis.service.js';
 import { canTransitionJob } from '@reforge/core';
 import * as fs from 'node:fs';
+import { runWithCorrelationId } from '../observability/correlation-context.js';
 
 @Processor('analysis-jobs')
 @Injectable()
@@ -26,31 +27,36 @@ export class AnalysisProcessor extends WorkerHost {
   }
 
   async process(bullJob: Job<any, any, string>): Promise<any> {
-    const { jobId, projectId, ownerId, sourceArtifactId, kind } = bullJob.data;
-    this.logger.log(`Processing job ${jobId} (kind: ${kind}) for project ${projectId}`);
+    const { jobId, projectId, ownerId, sourceArtifactId, kind, correlationId } = bullJob.data;
+    return runWithCorrelationId(correlationId || jobId, async () => {
+      this.logger.log(`Processing job ${jobId} (kind: ${kind}) for project ${projectId}`);
 
-    const dbJob = await this.jobModel.findOne({ jobId, projectId }).exec();
-    if (!dbJob) {
-      throw new Error(`Job ${jobId} not found in database`);
-    }
+      const dbJob = await this.jobModel.findOne({ jobId, projectId }).exec();
+      if (!dbJob) {
+        throw new Error(`Job ${jobId} not found in database`);
+      }
 
-    // Cancellation check
-    if (dbJob.status === 'canceled') {
-      this.logger.warn(`Job ${jobId} was canceled before processing started.`);
-      return { canceled: true };
-    }
+      // Cancellation check
+      if (dbJob.status === 'canceled') {
+        this.logger.warn(`Job ${jobId} was canceled before processing started.`);
+        return { canceled: true };
+      }
 
-    if (!canTransitionJob(dbJob.status as any, 'running')) {
-      throw new Error(`Cannot transition job ${jobId} from ${dbJob.status} to running`);
-    }
+      if (!canTransitionJob(dbJob.status as any, 'running')) {
+        throw new Error(`Cannot transition job ${jobId} from ${dbJob.status} to running`);
+      }
 
-    // Mark running
-    dbJob.status = 'running';
-    dbJob.stage = 'preflight';
-    dbJob.progressPercent = 10;
-    dbJob.currentMilestone = 'Job accepted by worker. Validating environment.';
-    dbJob.logs.push(`[${new Date().toISOString()}] Worker accepted job ${jobId} (${kind})`);
-    await dbJob.save();
+      // Mark running
+      dbJob.status = 'running';
+      dbJob.stage = 'preflight';
+      dbJob.progressPercent = 10;
+      dbJob.currentMilestone = 'Job accepted by worker. Validating environment.';
+      dbJob.logs.push(
+        `[${new Date().toISOString()}] Worker accepted job ${jobId} (${kind})${
+          correlationId ? ` [correlationId: ${correlationId}]` : ''
+        }`
+      );
+      await dbJob.save();
 
     try {
       // Step 1: Preflight artifact verification
@@ -147,6 +153,7 @@ export class AnalysisProcessor extends WorkerHost {
       await dbJob.save();
       throw err;
     }
+    });
   }
 
   private async checkCancellation(jobId: string): Promise<void> {

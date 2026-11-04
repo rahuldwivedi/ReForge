@@ -6,6 +6,9 @@ import { NestInterceptor, ExecutionContext, CallHandler } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { finalize } from 'rxjs/operators';
 import { Request, Response, NextFunction } from 'express';
+import { StructuredLogger } from './observability/structured-logger.service.js';
+import { CorrelationIdMiddleware } from './observability/correlation-id.middleware.js';
+import { HealthService } from './health/health.service.js';
 
 // Global interceptor to remove x-powered-by header after response is sent
 class RemovePoweredByInterceptor implements NestInterceptor {
@@ -21,7 +24,13 @@ class RemovePoweredByInterceptor implements NestInterceptor {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+
+  const logger = new StructuredLogger();
+  app.useLogger(logger);
+
+  // Correlation ID middleware
+  app.use(new CorrelationIdMiddleware().use);
 
   app.setGlobalPrefix('api/v1');
   app.enableCors({
@@ -42,7 +51,17 @@ async function bootstrap() {
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
   }));
   // Explicitly disable x-powered-by on Express instance
-  app.getHttpAdapter().getInstance().disable('x-powered-by');
+  const expressInstance = app.getHttpAdapter().getInstance();
+  expressInstance.disable('x-powered-by');
+
+  // Support root probes for container platforms
+  expressInstance.get('/health', (req: Request, res: Response) => {
+    res.json({ status: 'ok', service: 'reforge-server', uptimeSeconds: Math.floor(process.uptime()), timestamp: new Date().toISOString() });
+  });
+  expressInstance.get('/ready', async (req: Request, res: Response) => {
+    const healthService = app.get(HealthService);
+    return healthService.checkReadiness(res);
+  });
 
   // Explicitly set security headers for all responses
   app.use((req: Request, res: Response, next: NextFunction) => {
