@@ -108,14 +108,16 @@ export class BlueprintController {
     };
   }
 
-  @Get(':blueprintId/documents/*documentPath')
+  @Get(':blueprintId/documents/*')
   async getBlueprintDocument(
     @Param('projectId') projectId: string,
     @Param('blueprintId') blueprintId: string,
-    @Param('documentPath') documentPath: string,
     @Req() req: any
   ) {
-    const content = await this.blueprintService.getBlueprintDocument(req.user.id, projectId, blueprintId, documentPath);
+    const rawPath = Array.isArray(req.params.path)
+      ? req.params.path.join('/')
+      : (req.params.path || req.params[0] || req.params.documentPath || '');
+    const content = await this.blueprintService.getBlueprintDocument(req.user.id, projectId, blueprintId, rawPath);
     return { content };
   }
 

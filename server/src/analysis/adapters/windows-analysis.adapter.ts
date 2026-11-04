@@ -1,9 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { AnalysisAdapter } from './analysis-adapter.interface.js';
 import { getProjectRoot } from '../../jobs/redis-connection.js';
+import {
+  createJobScratchDir,
+  removeJobScratchDir,
+  executeIsolatedWorker
+} from './worker-isolation.js';
 
 @Injectable()
 export class WindowsAnalysisAdapter implements AnalysisAdapter {
@@ -67,10 +71,10 @@ export class WindowsAnalysisAdapter implements AnalysisAdapter {
       throw new Error(`Target path does not exist: ${safePath}`);
     }
 
+    const scratchDir = createJobScratchDir(this.scratchRoot, jobId);
     const evidenceOutputFile = path.join(this.evidenceRoot, `${jobId}.json`);
 
     try {
-      fs.mkdirSync(this.scratchRoot, { recursive: true });
       fs.mkdirSync(this.evidenceRoot, { recursive: true });
 
       // For Windows PE, we use REA's managed/native PE analysis
@@ -122,14 +126,8 @@ export class WindowsAnalysisAdapter implements AnalysisAdapter {
         warnings
       };
     } finally {
-      // Cleanup handled by base
-      try {
-        if (fs.existsSync(path.join(this.scratchRoot, jobId))) {
-          fs.rmSync(path.join(this.scratchRoot, jobId), { recursive: true, force: true });
-        }
-      } catch (err) {
-        this.logger.warn(`Failed to clean scratch directory: ${err}`);
-      }
+      // Ephemeral scratch cleanup
+      removeJobScratchDir(scratchDir);
     }
   }
 
@@ -138,74 +136,6 @@ export class WindowsAnalysisAdapter implements AnalysisAdapter {
     timeoutMs: number,
     signal?: AbortSignal
   ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-    if (signal?.aborted) {
-      return Promise.reject(new Error('JOB_CANCELED'));
-    }
-
-    return new Promise((resolve, reject) => {
-      const nodePath = process.env.NODE_BIN || process.execPath;
-      const reaBin = path.join(path.dirname(nodePath), 'rea');
-
-      let stdout = '';
-      let stderr = '';
-      let killed = false;
-
-      if (signal?.aborted) {
-        return reject(new Error('JOB_CANCELED'));
-      }
-
-      const child = spawn(nodePath, [path.join(path.dirname(nodePath), 'rea'), ...args], {
-        env: {
-          ...process.env,
-          PATH: `${path.dirname(nodePath)}:${process.env.PATH}`
-        },
-        stdio: ['ignore', 'pipe', 'pipe']
-      });
-
-      const timer = setTimeout(() => {
-        child.kill('SIGKILL');
-        reject(new Error(`REA command timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-
-      if (signal) {
-        const onAbort = () => {
-          clearTimeout(timer);
-          child.kill('SIGKILL');
-          reject(new Error('JOB_CANCELED'));
-        };
-        if (signal.aborted) {
-          onAbort();
-        } else {
-          signal.addEventListener('abort', onAbort, { once: true });
-        }
-      }
-
-      child.stdout.on('data', (data) => {
-        if (stdout.length < 20 * 1024 * 1024) {
-          stdout += data.toString();
-        }
-      });
-
-      child.stderr.on('data', (data) => {
-        if (stderr.length < 5 * 1024 * 1024) {
-          stderr += data.toString();
-        }
-      });
-
-      child.on('error', (err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-
-      child.on('close', (code) => {
-        clearTimeout(timer);
-        if (killed) return;
-        if (code === 0) {
-          resolve({ stdout, stderr, exitCode: code });
-        } else {
-          reject(new Error(`REA process exited with code ${code}: ${stderr || stdout}`));
-        }
-      });
-    });
+    return executeIsolatedWorker({ args, timeoutMs, signal });
   }
 }

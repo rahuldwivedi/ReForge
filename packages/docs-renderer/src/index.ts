@@ -138,14 +138,14 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
   const lines: string[] = [];
   lines.push(`# First Prompt for AI Coding Agent`);
   lines.push('');
-  lines.push(`Copy the text below and paste into your coding agent (Claude Code, Codex, Cursor, etc.) at the root directory containing this blueprint.`);
+  lines.push(`Copy the text below and paste into your coding agent (Claude Code, Codex, Cursor, etc.) at the root directory containing this REForge blueprint.`);
   lines.push('');
   lines.push(`---`);
   lines.push('');
   lines.push(`You are the lead engineer building **${blueprint.project.name}**, a ${blueprint.project.targetStack.frontend || 'React'} + ${blueprint.project.targetStack.backend || 'Node.js'} application with ${blueprint.project.targetStack.database || 'MongoDB'} persistence. **This is NOT an automated app cloning/coding product.**`);
   lines.push('');
   lines.push(`Before coding:`);
-  lines.push(`1. Read \`README.md\`, \`AGENTS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, and \`07-PROGRESS/PROGRESS_TRACKER.md\`.`);
+  lines.push(`1. Read \`00-START-HERE/README.md\`, \`00-START-HERE/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-STRATEGY.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
   lines.push(`2. Review all other docs relevant to Phase 1; identify contradictions and missing assumptions.`);
   lines.push(`3. Check the installed runtime and available tools. Verify commands from the actual pinned versions. Never invent CLI flags or tool names.`);
   lines.push(`4. Present a short **Phase 1 execution plan** with exact tasks, proposed file structure, tests, dependencies and risks. Mark what can be tested locally.`);
