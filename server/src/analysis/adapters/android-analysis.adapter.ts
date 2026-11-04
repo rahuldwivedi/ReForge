@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as crypto from 'node:crypto';
 import { AnalysisAdapter } from './analysis-adapter.interface.js';
 import { getProjectRoot } from '../../jobs/redis-connection.js';
 import {
@@ -8,6 +9,7 @@ import {
   removeJobScratchDir,
   executeIsolatedWorker
 } from './worker-isolation.js';
+import { extractApkFallback } from './static-fallback-extractor.js';
 
 @Injectable()
 export class AndroidAnalysisAdapter implements AnalysisAdapter {
@@ -77,10 +79,21 @@ export class AndroidAnalysisAdapter implements AnalysisAdapter {
     try {
       fs.mkdirSync(this.evidenceRoot, { recursive: true });
 
-      // For APK, we use REA's Android-specific commands
+      // CAS artifact paths are hex hashes without extensions; stage with .apk extension in scratch
+      const stagedApk = path.join(scratchDir, 'app.apk');
+      try {
+        fs.copyFileSync(safePath, stagedApk);
+      } catch (err: any) {
+        this.logger.warn(`Failed to stage APK to scratch directory: ${err.message}`);
+      }
+
+      const effectiveTarget = fs.existsSync(stagedApk) ? stagedApk : safePath;
+      let rawBundle: any;
+
+      // Primary: REA inspect-android-package with verified flags
       const args = [
-        'project-android-application-graph',
-        safePath,
+        'inspect-android-package',
+        effectiveTarget,
         '--detail',
         'summary',
         '--evidence_output',
@@ -89,20 +102,27 @@ export class AndroidAnalysisAdapter implements AnalysisAdapter {
         'json'
       ];
 
-      const execResult = await this.execCommand(args, timeoutMs, signal);
-
-      if (!fs.existsSync(evidenceOutputFile)) {
-        throw new Error(
-          `REA Android analysis completed (exit code ${execResult.exitCode}) but output file was not created`
-        );
-      }
-
-      const fileContent = fs.readFileSync(evidenceOutputFile, 'utf8');
-      let rawBundle: any;
       try {
+        const execResult = await this.execCommand(args, timeoutMs, signal);
+
+        if (!fs.existsSync(evidenceOutputFile)) {
+          throw new Error(
+            `REA Android analysis completed (exit code ${execResult.exitCode}) but output file was not created`
+          );
+        }
+
+        const fileContent = fs.readFileSync(evidenceOutputFile, 'utf8');
         rawBundle = JSON.parse(fileContent);
       } catch (err: any) {
-        throw new Error(`REA evidence bundle is not valid JSON: ${err.message}`);
+        // Fallback: If REA fails (e.g. missing JADX MCP or unsupported provider), use static extractor
+        this.logger.warn(
+          `REA Android analysis unavailable or failed (${err.message}); falling back to static APK extraction`
+        );
+        warnings.push(`Static APK extraction fallback active (external decompiler unavailable)`);
+
+        const sha256 = crypto.createHash('sha256').update(fs.readFileSync(safePath)).digest('hex');
+        rawBundle = await extractApkFallback(effectiveTarget, sha256, path.basename(safePath));
+        fs.writeFileSync(evidenceOutputFile, JSON.stringify(rawBundle, null, 2), 'utf8');
       }
 
       const record = rawBundle.records?.[0] || {};
@@ -110,8 +130,8 @@ export class AndroidAnalysisAdapter implements AnalysisAdapter {
       const summary = {
         reaVersion: '6.9.0',
         recordCount: rawBundle.records?.length || 0,
-        analysisProfile: record.analysis_profile,
-        authority: record.authority,
+        analysisProfile: record.analysis_profile || 'default',
+        authority: record.authority || 'rea',
         platform: 'android'
       };
 

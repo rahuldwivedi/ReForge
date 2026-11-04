@@ -335,6 +335,166 @@ describe('ReForge Phase 7 Multi-Format Intake, Isolation & E2E Suite', () => {
     });
   });
 
+  describe('3b. Multi-Format Adapters & Resilient Extraction Fallback (Phase 7.3, 7.5, 7.6)', () => {
+    it('executes AndroidAnalysisAdapter with staging and fallback without throwing invalid flag errors', async () => {
+      const adapter = adapterRegistry.findAdapterForFormat('android_apk') as AndroidAnalysisAdapter;
+      expect(adapter).toBeDefined();
+
+      const apkArtifact = uploadedArtifacts.apk;
+      expect(apkArtifact).toBeDefined();
+
+      const jobId = `job-test-android-${Date.now()}`;
+      const result = await adapter.analyze({
+        safePath: apkArtifact.storagePath,
+        jobId,
+        timeoutMs: 15000
+      });
+
+      expect(result.rawEvidenceFile).toBeDefined();
+      expect(fs.existsSync(result.rawEvidenceFile)).toBe(true);
+
+      const rawBundle = JSON.parse(fs.readFileSync(result.rawEvidenceFile, 'utf8'));
+      expect(rawBundle.records).toBeDefined();
+      expect(rawBundle.records.length).toBeGreaterThan(0);
+
+      const nodes = rawBundle.records[0].normalized_result.graph.nodes;
+      expect(Array.isArray(nodes)).toBe(true);
+      expect(nodes.length).toBeGreaterThan(0);
+
+      // Verify node kinds match Android normalizer expectations
+      const kinds = nodes.map((n: any) => n.kind);
+      expect(kinds.some((k: string) => k === 'android-activity' || k === 'dex-class' || k === 'android-permission')).toBe(true);
+
+      // Clean up test evidence file
+      try { fs.unlinkSync(result.rawEvidenceFile); } catch {}
+    });
+
+    it('executes JavaAnalysisAdapter with staging and fallback without invalid flag errors', async () => {
+      const adapter = adapterRegistry.findAdapterForFormat('java_jar') as JavaAnalysisAdapter;
+      expect(adapter).toBeDefined();
+
+      const jarArtifact = uploadedArtifacts.jar;
+      expect(jarArtifact).toBeDefined();
+
+      const jobId = `job-test-java-${Date.now()}`;
+      const result = await adapter.analyze({
+        safePath: jarArtifact.storagePath,
+        jobId,
+        timeoutMs: 15000
+      });
+
+      expect(result.rawEvidenceFile).toBeDefined();
+      expect(fs.existsSync(result.rawEvidenceFile)).toBe(true);
+
+      const rawBundle = JSON.parse(fs.readFileSync(result.rawEvidenceFile, 'utf8'));
+      expect(rawBundle.records[0].normalized_result.graph.nodes.length).toBeGreaterThan(0);
+
+      try { fs.unlinkSync(result.rawEvidenceFile); } catch {}
+    });
+
+    it('executes WindowsAnalysisAdapter with staging and fallback without invalid flag errors', async () => {
+      const adapter = adapterRegistry.findAdapterForFormat('windows_pe') as WindowsAnalysisAdapter;
+      expect(adapter).toBeDefined();
+
+      const exeArtifact = uploadedArtifacts.exe;
+      expect(exeArtifact).toBeDefined();
+
+      const jobId = `job-test-windows-${Date.now()}`;
+      const result = await adapter.analyze({
+        safePath: exeArtifact.storagePath,
+        jobId,
+        timeoutMs: 15000
+      });
+
+      expect(result.rawEvidenceFile).toBeDefined();
+      expect(fs.existsSync(result.rawEvidenceFile)).toBe(true);
+
+      const rawBundle = JSON.parse(fs.readFileSync(result.rawEvidenceFile, 'utf8'));
+      expect(rawBundle.records[0].normalized_result.graph.nodes.length).toBeGreaterThan(0);
+
+      try { fs.unlinkSync(result.rawEvidenceFile); } catch {}
+    });
+
+    it('executes LinuxAnalysisAdapter with staging and fallback without invalid flag errors', async () => {
+      const adapter = adapterRegistry.findAdapterForFormat('debian_package') as LinuxAnalysisAdapter;
+      expect(adapter).toBeDefined();
+
+      const debArtifact = uploadedArtifacts.deb;
+      expect(debArtifact).toBeDefined();
+
+      const jobId = `job-test-linux-${Date.now()}`;
+      const result = await adapter.analyze({
+        safePath: debArtifact.storagePath,
+        jobId,
+        timeoutMs: 15000
+      });
+
+      expect(result.rawEvidenceFile).toBeDefined();
+      expect(fs.existsSync(result.rawEvidenceFile)).toBe(true);
+
+      const rawBundle = JSON.parse(fs.readFileSync(result.rawEvidenceFile, 'utf8'));
+      expect(rawBundle.records[0].normalized_result.graph.nodes.length).toBeGreaterThan(0);
+
+      try { fs.unlinkSync(result.rawEvidenceFile); } catch {}
+    });
+
+    it('executes AppleAnalysisAdapter with staging and fallback without invalid flag errors', async () => {
+      const adapter = adapterRegistry.findAdapterForFormat('macos_dmg') as AppleAnalysisAdapter;
+      expect(adapter).toBeDefined();
+
+      const dmgArtifact = uploadedArtifacts.dmg;
+      expect(dmgArtifact).toBeDefined();
+
+      const jobId = `job-test-apple-${Date.now()}`;
+      const result = await adapter.analyze({
+        safePath: dmgArtifact.storagePath,
+        jobId,
+        timeoutMs: 15000
+      });
+
+      expect(result.rawEvidenceFile).toBeDefined();
+      expect(fs.existsSync(result.rawEvidenceFile)).toBe(true);
+
+      const rawBundle = JSON.parse(fs.readFileSync(result.rawEvidenceFile, 'utf8'));
+      expect(rawBundle.records[0].normalized_result.graph.nodes.length).toBeGreaterThan(0);
+
+      try { fs.unlinkSync(result.rawEvidenceFile); } catch {}
+    });
+
+    it('successfully extracts and normalizes real-world 48MB Angry Birds APK if present in storage', async () => {
+      const realApkPath = path.join(projectRoot, 'storage', 'artifacts', '64638e3207f0d2913b6882d1f1edc32e2abb736d938341d45525b0172ae2beb1');
+      if (!fs.existsSync(realApkPath)) {
+        return; // Skip if local test artifact is not present
+      }
+
+      const adapter = adapterRegistry.findAdapterForFormat('android_apk') as AndroidAnalysisAdapter;
+      const jobId = `job-test-real-apk-${Date.now()}`;
+      const result = await adapter.analyze({
+        safePath: realApkPath,
+        jobId,
+        timeoutMs: 30000
+      });
+
+      expect(result.rawEvidenceFile).toBeDefined();
+      expect(fs.existsSync(result.rawEvidenceFile)).toBe(true);
+
+      const rawBundle = JSON.parse(fs.readFileSync(result.rawEvidenceFile, 'utf8'));
+      const nodes = rawBundle.records[0].normalized_result.graph.nodes;
+      // Real APK should yield permissions and activities
+      expect(nodes.length).toBeGreaterThanOrEqual(15);
+
+      const normalized = normalizeReaEvidence(rawBundle, 'art-real-apk-test', 'android_apk');
+      expect(normalized.evidenceRecords.length).toBeGreaterThanOrEqual(15);
+      expect(normalized.findings.length).toBeGreaterThanOrEqual(15);
+
+      const permFinding = normalized.findings.find(f => f.title.includes('INTERNET'));
+      expect(permFinding).toBeDefined();
+      expect(permFinding?.category).toBe('security');
+
+      try { fs.unlinkSync(result.rawEvidenceFile); } catch {}
+    });
+  });
+
   describe('4. Multi-Format Evidence Normalization & Blueprint Modernization (Phase 7.4 & 7.6)', () => {
     let acceptedFindingId: string;
     let blueprintId: string;

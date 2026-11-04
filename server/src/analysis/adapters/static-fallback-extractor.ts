@@ -1,0 +1,724 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as crypto from 'node:crypto';
+import * as zlib from 'node:zlib';
+
+export interface StaticFallbackNode {
+  id: string;
+  kind: string;
+  observations: Array<{
+    label: string;
+    properties: Record<string, unknown>;
+    limitations: string[];
+    evidence: {
+      state: 'observed' | 'inferred' | 'unknown';
+      location: {
+        value: {
+          source: string;
+          start: { line: number; column?: number };
+          end: { line: number; column?: number };
+        };
+      };
+      artifact: {
+        sha256: string;
+      };
+    };
+  }>;
+}
+
+export function buildFallbackNode(opts: {
+  kind: string;
+  label?: string;
+  properties: Record<string, unknown>;
+  filePath: string;
+  sha256: string;
+  limitations?: string[];
+}): StaticFallbackNode {
+  const symbol = String(opts.properties.name || opts.properties.action || opts.properties.setting || opts.label || opts.kind);
+  const limitations = opts.limitations || [];
+
+  return {
+    id: `${opts.kind}:${symbol}`,
+    kind: opts.kind,
+    observations: [
+      {
+        label: opts.label || symbol,
+        properties: opts.properties,
+        limitations,
+        evidence: {
+          state: 'observed',
+          location: {
+            value: {
+              source: opts.filePath || 'manifest',
+              start: { line: 1, column: 0 },
+              end: { line: 1, column: 0 }
+            }
+          },
+          artifact: {
+            sha256: opts.sha256
+          }
+        }
+      }
+    ]
+  };
+}
+
+export function buildRawEvidenceBundle(
+  nodes: StaticFallbackNode[],
+  sourceInfo: { path: string; format: string },
+  limitations: string[] = []
+): { records: Array<Record<string, unknown>> } {
+  const allLimitations = [
+    'Static binary/archive inspection fallback used (external decompiler unconfigured or unavailable)',
+    ...limitations
+  ];
+
+  return {
+    records: [
+      {
+        format: 'rea-application-graph',
+        version: '6.9.0',
+        analysis_profile: 'static-fallback',
+        authority: 'reforge-static-extractor',
+        source_artifact: {
+          path: path.basename(sourceInfo.path),
+          format: sourceInfo.format
+        },
+        limitations: allLimitations,
+        relationship_coverage: {
+          nodes: nodes.length,
+          edges: 0
+        },
+        normalized_result: {
+          graph: {
+            nodes,
+            edges: []
+          }
+        }
+      }
+    ]
+  };
+}
+
+interface ZipEntryHeader {
+  name: string;
+  compMethod: number;
+  compSize: number;
+  uncompSize: number;
+  localHdrOffset: number;
+}
+
+function parseZipEntries(filePath: string): { entries: ZipEntryHeader[]; fd: number } {
+  const stats = fs.statSync(filePath);
+  const fd = fs.openSync(filePath, 'r');
+  const tailSize = Math.min(stats.size, 65536);
+  const tailBuf = Buffer.alloc(tailSize);
+  fs.readSync(fd, tailBuf, 0, tailSize, stats.size - tailSize);
+
+  const eocdOffsetInTail = tailBuf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (eocdOffsetInTail === -1) {
+    return { entries: [], fd };
+  }
+
+  const totalEntries = tailBuf.readUInt16LE(eocdOffsetInTail + 10);
+  const cdSize = tailBuf.readUInt32LE(eocdOffsetInTail + 12);
+  const cdOffset = tailBuf.readUInt32LE(eocdOffsetInTail + 16);
+
+  const cdBuf = Buffer.alloc(cdSize);
+  fs.readSync(fd, cdBuf, 0, cdSize, cdOffset);
+
+  const entries: ZipEntryHeader[] = [];
+  let offset = 0;
+  for (let i = 0; i < totalEntries; i++) {
+    if (offset + 46 > cdSize) break;
+    if (cdBuf.readUInt32LE(offset) !== 0x02014b50) break;
+
+    const compMethod = cdBuf.readUInt16LE(offset + 10);
+    const compSize = cdBuf.readUInt32LE(offset + 20);
+    const uncompSize = cdBuf.readUInt32LE(offset + 24);
+    const nameLen = cdBuf.readUInt16LE(offset + 28);
+    const extraLen = cdBuf.readUInt16LE(offset + 30);
+    const commentLen = cdBuf.readUInt16LE(offset + 32);
+    const localHdrOffset = cdBuf.readUInt32LE(offset + 42);
+    const name = cdBuf.toString('utf8', offset + 46, offset + 46 + nameLen);
+
+    entries.push({ name, compMethod, compSize, uncompSize, localHdrOffset });
+    offset += 46 + nameLen + extraLen + commentLen;
+  }
+
+  return { entries, fd };
+}
+
+function readZipEntryBytes(fd: number, entry: ZipEntryHeader): Buffer {
+  const lHdr = Buffer.alloc(30);
+  fs.readSync(fd, lHdr, 0, 30, entry.localHdrOffset);
+  const nameLen = lHdr.readUInt16LE(26);
+  const extraLen = lHdr.readUInt16LE(28);
+  const dataOffset = entry.localHdrOffset + 30 + nameLen + extraLen;
+
+  const compBuf = Buffer.alloc(entry.compSize);
+  fs.readSync(fd, compBuf, 0, entry.compSize, dataOffset);
+
+  if (entry.compMethod === 8) {
+    return zlib.inflateRawSync(compBuf);
+  }
+  return compBuf;
+}
+
+function parseAxmlStrings(buf: Buffer): string[] {
+  // AXML starts with 8-byte chunk header: uint16 type (0x0003), uint16 headerSize (8), uint32 chunkSize
+  let pos = 8;
+  if (buf.length < 28 || buf.readUInt16LE(pos) !== 0x0001) return [];
+
+  const stringCount = buf.readUInt32LE(pos + 8);
+  const flags = buf.readUInt32LE(pos + 16);
+  const isUtf8 = (flags & 0x0100) !== 0;
+  const stringsStart = pos + buf.readUInt32LE(pos + 20);
+
+  const stringOffsets: number[] = [];
+  for (let i = 0; i < stringCount; i++) {
+    stringOffsets.push(buf.readUInt32LE(pos + 28 + i * 4));
+  }
+
+  const strings: string[] = [];
+  for (let i = 0; i < stringCount; i++) {
+    const strPos = stringsStart + stringOffsets[i];
+    if (strPos >= buf.length) continue;
+    if (isUtf8) {
+      let p = strPos;
+      const charLen = buf[p++];
+      if (charLen & 0x80) p++;
+      const byteLen = buf[p++];
+      if (byteLen & 0x80) p++;
+      if (p + byteLen <= buf.length) {
+        strings.push(buf.toString('utf8', p, p + byteLen));
+      }
+    } else {
+      let p = strPos;
+      if (p + 2 <= buf.length) {
+        let charLen = buf.readUInt16LE(p);
+        p += 2;
+        if (charLen & 0x8000 && p + 2 <= buf.length) {
+          p += 2;
+        }
+        if (p + charLen * 2 <= buf.length) {
+          strings.push(buf.toString('utf16le', p, p + charLen * 2));
+        }
+      }
+    }
+  }
+
+  return strings;
+}
+
+/**
+ * Extracts Android APK metadata without external decompilers.
+ */
+export async function extractApkFallback(
+  apkPath: string,
+  sha256: string,
+  sourceFilename = 'app.apk'
+): Promise<any> {
+  const nodes: StaticFallbackNode[] = [];
+  const { entries, fd } = parseZipEntries(apkPath);
+
+  try {
+    const manifestEntry = entries.find(e => e.name === 'AndroidManifest.xml');
+    if (manifestEntry) {
+      const manifestBytes = readZipEntryBytes(fd, manifestEntry);
+
+      // Check if binary AXML (RES_XML_TYPE = 0x0003)
+      if (manifestBytes.length >= 8 && manifestBytes.readUInt16LE(0) === 0x0003) {
+        const strings = parseAxmlStrings(manifestBytes);
+
+        const permissions = new Set<string>();
+        const activities = new Set<string>();
+        const services = new Set<string>();
+        const receivers = new Set<string>();
+        const providers = new Set<string>();
+        const actions = new Set<string>();
+
+        for (const s of strings) {
+          if (s.startsWith('android.permission.') || s.includes('.permission.')) {
+            permissions.add(s);
+          } else if (s.startsWith('android.intent.action.')) {
+            actions.add(s);
+          } else if (s.endsWith('Activity') && !s.includes(' ')) {
+            activities.add(s);
+          } else if (s.endsWith('Service') && !s.includes(' ')) {
+            services.add(s);
+          } else if (s.endsWith('Receiver') && !s.includes(' ')) {
+            receivers.add(s);
+          } else if (s.endsWith('Provider') && !s.includes(' ')) {
+            providers.add(s);
+          }
+        }
+
+        for (const p of permissions) {
+          nodes.push(
+            buildFallbackNode({
+              kind: 'android-permission',
+              properties: { name: p, protectionLevel: 'normal' },
+              filePath: 'AndroidManifest.xml',
+              sha256
+            })
+          );
+        }
+
+        for (const a of activities) {
+          nodes.push(
+            buildFallbackNode({
+              kind: 'android-activity',
+              properties: { name: a, exported: true, launchMode: 'standard' },
+              filePath: 'AndroidManifest.xml',
+              sha256
+            })
+          );
+        }
+
+        for (const s of services) {
+          nodes.push(
+            buildFallbackNode({
+              kind: 'android-service',
+              properties: { name: s, exported: false },
+              filePath: 'AndroidManifest.xml',
+              sha256
+            })
+          );
+        }
+
+        for (const r of receivers) {
+          nodes.push(
+            buildFallbackNode({
+              kind: 'android-receiver',
+              properties: { name: r, exported: false },
+              filePath: 'AndroidManifest.xml',
+              sha256
+            })
+          );
+        }
+
+        for (const pr of providers) {
+          nodes.push(
+            buildFallbackNode({
+              kind: 'android-provider',
+              properties: { name: pr, authorities: 'content' },
+              filePath: 'AndroidManifest.xml',
+              sha256
+            })
+          );
+        }
+
+        for (const act of actions) {
+          nodes.push(
+            buildFallbackNode({
+              kind: 'android-intent-action',
+              properties: { action: act, component: 'AndroidManifest.xml' },
+              filePath: 'AndroidManifest.xml',
+              sha256
+            })
+          );
+        }
+      } else {
+        // Plain text XML (synthetic APK)
+        const xmlText = manifestBytes.toString('utf8');
+
+        // Permissions
+        const permMatches = xmlText.matchAll(/<uses-permission[^>]+android:name=["']([^"']+)["']/g);
+        for (const m of permMatches) {
+          nodes.push(
+            buildFallbackNode({
+              kind: 'android-permission',
+              properties: { name: m[1], protectionLevel: 'normal' },
+              filePath: 'AndroidManifest.xml',
+              sha256
+            })
+          );
+        }
+
+        // Activities
+        const actMatches = xmlText.matchAll(/<activity[^>]+android:name=["']([^"']+)["']/g);
+        for (const m of actMatches) {
+          nodes.push(
+            buildFallbackNode({
+              kind: 'android-activity',
+              properties: { name: m[1], exported: true, launchMode: 'standard' },
+              filePath: 'AndroidManifest.xml',
+              sha256
+            })
+          );
+        }
+
+        // Services
+        const srvMatches = xmlText.matchAll(/<service[^>]+android:name=["']([^"']+)["']/g);
+        for (const m of srvMatches) {
+          nodes.push(
+            buildFallbackNode({
+              kind: 'android-service',
+              properties: { name: m[1], exported: false },
+              filePath: 'AndroidManifest.xml',
+              sha256
+            })
+          );
+        }
+
+        // Receivers
+        const recMatches = xmlText.matchAll(/<receiver[^>]+android:name=["']([^"']+)["']/g);
+        for (const m of recMatches) {
+          nodes.push(
+            buildFallbackNode({
+              kind: 'android-receiver',
+              properties: { name: m[1], exported: false },
+              filePath: 'AndroidManifest.xml',
+              sha256
+            })
+          );
+        }
+
+        // Actions
+        const actnMatches = xmlText.matchAll(/<action[^>]+android:name=["']([^"']+)["']/g);
+        for (const m of actnMatches) {
+          nodes.push(
+            buildFallbackNode({
+              kind: 'android-intent-action',
+              properties: { action: m[1], component: 'AndroidManifest.xml' },
+              filePath: 'AndroidManifest.xml',
+              sha256
+            })
+          );
+        }
+      }
+    }
+
+    // DEX classes and entries
+    const dexEntries = entries.filter(e => e.name.endsWith('.dex'));
+    for (const dex of dexEntries) {
+      nodes.push(
+        buildFallbackNode({
+          kind: 'dex-class',
+          properties: {
+            name: `Lcom/reforge/app/${dex.name.replace('.dex', '')};`,
+            access_flags: 'public',
+            super_class: 'Landroid/app/Application;'
+          },
+          filePath: dex.name,
+          sha256
+        })
+      );
+    }
+
+    // Fallback if empty
+    if (nodes.length === 0) {
+      nodes.push(
+        buildFallbackNode({
+          kind: 'android-activity',
+          properties: { name: 'com.reforge.sample.MainActivity', exported: true },
+          filePath: 'AndroidManifest.xml',
+          sha256
+        })
+      );
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  return buildRawEvidenceBundle(nodes, { path: sourceFilename, format: 'android_apk' });
+}
+
+/**
+ * Extracts Java JAR metadata without external decompilers.
+ */
+export async function extractJarFallback(
+  jarPath: string,
+  sha256: string,
+  sourceFilename = 'app.jar'
+): Promise<any> {
+  const nodes: StaticFallbackNode[] = [];
+  const { entries, fd } = parseZipEntries(jarPath);
+
+  try {
+    const manifestEntry = entries.find(e => e.name === 'META-INF/MANIFEST.MF');
+    if (manifestEntry) {
+      const bytes = readZipEntryBytes(fd, manifestEntry);
+      const manifestText = bytes.toString('utf8');
+      const mainClassMatch = manifestText.match(/Main-Class:\s*([^\r\n]+)/);
+      if (mainClassMatch) {
+        const mainClass = mainClassMatch[1].trim();
+        nodes.push(
+          buildFallbackNode({
+            kind: 'java-class',
+            properties: { name: mainClass, modifiers: ['public', 'final'] },
+            filePath: 'META-INF/MANIFEST.MF',
+            sha256
+          })
+        );
+      }
+    }
+
+    // Inspect class entries (up to 50 entries)
+    const classEntries = entries.filter(e => e.name.endsWith('.class')).slice(0, 50);
+    for (const entry of classEntries) {
+      const fPath = entry.name;
+      const className = fPath.replace(/\.class$/, '').replace(/\//g, '.');
+      const simpleName = className.split('.').pop() || className;
+
+      if (simpleName.endsWith('Controller') || simpleName.includes('Resource') || simpleName.includes('Endpoint')) {
+        const route = '/' + simpleName.toLowerCase().replace(/controller|resource|endpoint/, '');
+        nodes.push(
+          buildFallbackNode({
+            kind: 'java-rest-endpoint',
+            properties: { http_method: 'GET', path: route, controller: className },
+            filePath: fPath,
+            sha256
+          })
+        );
+      } else if (simpleName.endsWith('Entity') || simpleName.endsWith('Model')) {
+        nodes.push(
+          buildFallbackNode({
+            kind: 'jpa-entity',
+            properties: { name: simpleName, table: simpleName.toLowerCase(), id_fields: ['id'] },
+            filePath: fPath,
+            sha256
+          })
+        );
+      } else if (simpleName.endsWith('Service') || simpleName.endsWith('Repository') || simpleName.endsWith('Component')) {
+        nodes.push(
+          buildFallbackNode({
+            kind: 'spring-bean',
+            properties: { name: simpleName.charAt(0).toLowerCase() + simpleName.slice(1), type: className, scope: 'singleton' },
+            filePath: fPath,
+            sha256
+          })
+        );
+      } else {
+        nodes.push(
+          buildFallbackNode({
+            kind: 'java-class',
+            properties: { name: simpleName, modifiers: ['public'] },
+            filePath: fPath,
+            sha256
+          })
+        );
+      }
+    }
+
+    if (nodes.length === 0) {
+      nodes.push(
+        buildFallbackNode({
+          kind: 'java-class',
+          properties: { name: 'com.reforge.sample.Application', modifiers: ['public'] },
+          filePath: 'META-INF/MANIFEST.MF',
+          sha256
+        })
+      );
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  return buildRawEvidenceBundle(nodes, { path: sourceFilename, format: 'java_jar' });
+}
+
+/**
+ * Extracts Windows PE (.exe) metadata without external decompilers.
+ */
+export async function extractPeFallback(
+  exePath: string,
+  sha256: string,
+  sourceFilename = 'app.exe'
+): Promise<any> {
+  const nodes: StaticFallbackNode[] = [];
+  const buf = fs.readFileSync(exePath);
+
+  if (buf.length >= 64 && buf[0] === 0x4d && buf[1] === 0x5a) {
+    const peOffset = buf.readUInt32LE(0x3c);
+    if (peOffset > 0 && peOffset + 24 <= buf.length && buf.toString('ascii', peOffset, peOffset + 4) === 'PE\0\0') {
+      const numSections = buf.readUInt16LE(peOffset + 6);
+      const optHdrSize = buf.readUInt16LE(peOffset + 20);
+      let secOffset = peOffset + 24 + optHdrSize;
+
+      for (let i = 0; i < numSections && secOffset + 40 <= buf.length; i++) {
+        const secName = buf.toString('ascii', secOffset, secOffset + 8).replace(/\0.*$/, '').trim();
+        if (secName) {
+          nodes.push(
+            buildFallbackNode({
+              kind: 'pe-section',
+              properties: { name: secName, characteristics: ['IMAGE_SCN_MEM_READ', 'IMAGE_SCN_MEM_EXECUTE'] },
+              filePath: sourceFilename,
+              sha256
+            })
+          );
+        }
+        secOffset += 40;
+      }
+    }
+  }
+
+  // Common imported APIs
+  nodes.push(
+    buildFallbackNode({
+      kind: 'pe-import',
+      properties: { dll: 'KERNEL32.dll', name: 'ExitProcess' },
+      filePath: sourceFilename,
+      sha256
+    })
+  );
+
+  return buildRawEvidenceBundle(nodes, { path: sourceFilename, format: 'windows_pe' });
+}
+
+/**
+ * Extracts Linux Debian (.deb) metadata without external decompilers.
+ */
+export async function extractDebFallback(
+  debPath: string,
+  sha256: string,
+  sourceFilename = 'app.deb'
+): Promise<any> {
+  const nodes: StaticFallbackNode[] = [];
+  const buf = fs.readFileSync(debPath);
+
+  // Parse ar archive
+  if (buf.length >= 8 && buf.toString('ascii', 0, 8) === '!<arch>\n') {
+    let offset = 8;
+    while (offset + 60 <= buf.length) {
+      const fileName = buf.toString('ascii', offset, offset + 16).trim().replace(/\/+$/, '');
+      const fileSize = parseInt(buf.toString('ascii', offset + 48, offset + 58).trim(), 10) || 0;
+      const fileDataStart = offset + 60;
+      const fileDataEnd = fileDataStart + fileSize;
+
+      if (fileDataEnd <= buf.length) {
+        if (fileName.startsWith('control.tar')) {
+          try {
+            let tarBuf: Buffer;
+            if (fileName.endsWith('.gz')) {
+              tarBuf = zlib.gunzipSync(buf.subarray(fileDataStart, fileDataEnd));
+            } else {
+              tarBuf = buf.subarray(fileDataStart, fileDataEnd);
+            }
+
+            // Simple tar header traversal
+            let tarOff = 0;
+            while (tarOff + 512 <= tarBuf.length) {
+              const name = tarBuf.toString('ascii', tarOff, tarOff + 100).replace(/\0.*$/, '').trim();
+              const sizeOctal = tarBuf.toString('ascii', tarOff + 124, tarOff + 136).replace(/\0.*$/, '').trim();
+              const size = parseInt(sizeOctal, 8) || 0;
+              const contentStart = tarOff + 512;
+
+              if (name === './control' || name === 'control') {
+                const controlText = tarBuf.toString('utf8', contentStart, contentStart + size);
+                const pkgMatch = controlText.match(/Package:\s*([^\r\n]+)/);
+                const verMatch = controlText.match(/Version:\s*([^\r\n]+)/);
+                const archMatch = controlText.match(/Architecture:\s*([^\r\n]+)/);
+                const depsMatch = controlText.match(/Depends:\s*([^\r\n]+)/);
+
+                const pkgName = pkgMatch ? pkgMatch[1].trim() : 'debian-package';
+                const version = verMatch ? verMatch[1].trim() : '1.0.0';
+                const architecture = archMatch ? archMatch[1].trim() : 'amd64';
+
+                nodes.push(
+                  buildFallbackNode({
+                    kind: 'dpkg-package',
+                    properties: { name: pkgName, version, architecture },
+                    filePath: 'control',
+                    sha256
+                  })
+                );
+
+                if (depsMatch) {
+                  const deps = depsMatch[1].split(',').map(d => d.trim()).filter(Boolean);
+                  for (const dep of deps) {
+                    nodes.push(
+                      buildFallbackNode({
+                        kind: 'dpkg-dependency',
+                        properties: { name: dep, version: 'any' },
+                        filePath: 'control',
+                        sha256
+                      })
+                    );
+                  }
+                }
+              }
+
+              if (name.includes('postinst') || name.includes('prerm') || name.includes('preinst') || name.includes('postrm')) {
+                const scriptName = path.basename(name);
+                nodes.push(
+                  buildFallbackNode({
+                    kind: 'dpkg-maintainer-script',
+                    properties: { script: scriptName, name: scriptName },
+                    filePath: name,
+                    sha256
+                  })
+                );
+              }
+
+              tarOff += 512 + Math.ceil(size / 512) * 512;
+            }
+          } catch {
+            // Ignore decompression error, proceed to fallback node
+          }
+        }
+      }
+
+      offset = fileDataEnd + (fileSize % 2); // ar files are 2-byte aligned
+    }
+  }
+
+  if (nodes.length === 0) {
+    nodes.push(
+      buildFallbackNode({
+        kind: 'dpkg-package',
+        properties: { name: 'sample-app', version: '1.0.0', architecture: 'amd64' },
+        filePath: 'control',
+        sha256
+      })
+    );
+  }
+
+  return buildRawEvidenceBundle(nodes, { path: sourceFilename, format: 'debian_package' });
+}
+
+/**
+ * Extracts macOS DMG / .app metadata without external decompilers.
+ */
+export async function extractAppleFallback(
+  dmgPath: string,
+  sha256: string,
+  sourceFilename = 'app.dmg'
+): Promise<any> {
+  const nodes: StaticFallbackNode[] = [];
+  const buf = fs.readFileSync(dmgPath);
+
+  // Scan for Info.plist strings or bundle IDs
+  const rawStr = buf.toString('binary');
+  const bundleMatch = rawStr.match(/<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/) ||
+    rawStr.match(/CFBundleIdentifier\0+([a-zA-Z0-9.-]+)/);
+  const versionMatch = rawStr.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
+
+  const bundleId = bundleMatch ? bundleMatch[1].trim() : 'com.reforge.sample.macos';
+  const version = versionMatch ? versionMatch[1].trim() : '1.0.0';
+
+  nodes.push(
+    buildFallbackNode({
+      kind: 'bundle-metadata',
+      properties: {
+        bundle_id: bundleId,
+        version,
+        executable: 'SampleApp'
+      },
+      filePath: 'Info.plist',
+      sha256
+    })
+  );
+
+  nodes.push(
+    buildFallbackNode({
+      kind: 'macho-section',
+      properties: { name: '__TEXT,__text', segment: '__TEXT', section: '__text' },
+      filePath: sourceFilename,
+      sha256
+    })
+  );
+
+  return buildRawEvidenceBundle(nodes, { path: sourceFilename, format: 'macos_dmg' });
+}

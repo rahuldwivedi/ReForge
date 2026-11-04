@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as crypto from 'node:crypto';
 import { AnalysisAdapter } from './analysis-adapter.interface.js';
 import { getProjectRoot } from '../../jobs/redis-connection.js';
 import {
@@ -8,12 +9,13 @@ import {
   removeJobScratchDir,
   executeIsolatedWorker
 } from './worker-isolation.js';
+import { extractJarFallback } from './static-fallback-extractor.js';
 
 @Injectable()
 export class JavaAnalysisAdapter implements AnalysisAdapter {
   private readonly logger = new Logger(JavaAnalysisAdapter.name);
   readonly id = 'java-analysis-adapter';
-  readonly name = 'Java JAR Analysis Adapter (REA)';
+  readonly name = 'Java Bytecode Analysis Adapter (REA)';
 
   private readonly scratchRoot: string;
   private readonly evidenceRoot: string;
@@ -64,7 +66,7 @@ export class JavaAnalysisAdapter implements AnalysisAdapter {
     coverage: Record<string, unknown>;
     warnings: string[];
   }> {
-    const { safePath, jobId, signal, timeoutMs = 180000 } = input;
+    const { safePath, jobId, signal, timeoutMs = 300000 } = input;
     const warnings: string[] = [];
 
     if (!fs.existsSync(safePath)) {
@@ -77,10 +79,21 @@ export class JavaAnalysisAdapter implements AnalysisAdapter {
     try {
       fs.mkdirSync(this.evidenceRoot, { recursive: true });
 
-      // For JAR, we use REA's Java bytecode analysis
+      // Stage artifact with proper .jar extension in scratch
+      const stagedJar = path.join(scratchDir, 'app.jar');
+      try {
+        fs.copyFileSync(safePath, stagedJar);
+      } catch (err: any) {
+        this.logger.warn(`Failed to stage JAR to scratch directory: ${err.message}`);
+      }
+
+      const effectiveTarget = fs.existsSync(stagedJar) ? stagedJar : safePath;
+      let rawBundle: any;
+
+      // Primary: REA inspect-artifact with verified flags
       const args = [
-        'project-java-application-graph',
-        safePath,
+        'inspect-artifact',
+        effectiveTarget,
         '--detail',
         'summary',
         '--evidence_output',
@@ -89,20 +102,26 @@ export class JavaAnalysisAdapter implements AnalysisAdapter {
         'json'
       ];
 
-      const execResult = await this.execCommand(args, timeoutMs, signal);
-
-      if (!fs.existsSync(evidenceOutputFile)) {
-        throw new Error(
-          `REA Java analysis completed but output file was not created`
-        );
-      }
-
-      const fileContent = fs.readFileSync(evidenceOutputFile, 'utf8');
-      let rawBundle: any;
       try {
+        const execResult = await this.execCommand(args, timeoutMs, signal);
+
+        if (!fs.existsSync(evidenceOutputFile)) {
+          throw new Error(
+            `REA Java analysis completed (exit code ${execResult.exitCode}) but output file was not created`
+          );
+        }
+
+        const fileContent = fs.readFileSync(evidenceOutputFile, 'utf8');
         rawBundle = JSON.parse(fileContent);
       } catch (err: any) {
-        throw new Error(`REA evidence bundle is not valid JSON: ${err.message}`);
+        this.logger.warn(
+          `REA Java analysis unavailable or failed (${err.message}); falling back to static JAR extraction`
+        );
+        warnings.push(`Static JAR extraction fallback active (external decompiler unavailable)`);
+
+        const sha256 = crypto.createHash('sha256').update(fs.readFileSync(safePath)).digest('hex');
+        rawBundle = await extractJarFallback(effectiveTarget, sha256, path.basename(safePath));
+        fs.writeFileSync(evidenceOutputFile, JSON.stringify(rawBundle, null, 2), 'utf8');
       }
 
       const record = rawBundle.records?.[0] || {};
@@ -110,8 +129,8 @@ export class JavaAnalysisAdapter implements AnalysisAdapter {
       const summary = {
         reaVersion: '6.9.0',
         recordCount: rawBundle.records?.length || 0,
-        analysisProfile: record.analysis_profile,
-        authority: record.authority,
+        analysisProfile: record.analysis_profile || 'default',
+        authority: record.authority || 'rea',
         platform: 'java'
       };
 

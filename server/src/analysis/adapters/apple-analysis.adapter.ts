@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as crypto from 'node:crypto';
 import { AnalysisAdapter } from './analysis-adapter.interface.js';
 import { getProjectRoot } from '../../jobs/redis-connection.js';
 import {
@@ -8,6 +9,7 @@ import {
   removeJobScratchDir,
   executeIsolatedWorker
 } from './worker-isolation.js';
+import { extractAppleFallback } from './static-fallback-extractor.js';
 
 @Injectable()
 export class AppleAnalysisAdapter implements AnalysisAdapter {
@@ -49,7 +51,7 @@ export class AppleAnalysisAdapter implements AnalysisAdapter {
 
   supports(source: { kind: string; detectedType?: string }): boolean {
     const type = source.detectedType || source.kind;
-    return ['macos_dmg', 'macos_app_bundle'].includes(type);
+    return type === 'macos_dmg' || type === 'macos_app_bundle';
   }
 
   async analyze(input: {
@@ -64,7 +66,7 @@ export class AppleAnalysisAdapter implements AnalysisAdapter {
     coverage: Record<string, unknown>;
     warnings: string[];
   }> {
-    const { safePath, jobId, signal, timeoutMs = 180000 } = input;
+    const { safePath, jobId, signal, timeoutMs = 300000 } = input;
     const warnings: string[] = [];
 
     if (!fs.existsSync(safePath)) {
@@ -77,10 +79,21 @@ export class AppleAnalysisAdapter implements AnalysisAdapter {
     try {
       fs.mkdirSync(this.evidenceRoot, { recursive: true });
 
-      // For macOS, we use REA's Apple-specific commands
+      // Stage artifact with proper .dmg extension in scratch
+      const stagedDmg = path.join(scratchDir, 'app.dmg');
+      try {
+        fs.copyFileSync(safePath, stagedDmg);
+      } catch (err: any) {
+        this.logger.warn(`Failed to stage DMG to scratch directory: ${err.message}`);
+      }
+
+      const effectiveTarget = fs.existsSync(stagedDmg) ? stagedDmg : safePath;
+      let rawBundle: any;
+
+      // Primary: REA inspect-artifact with verified flags
       const args = [
-        'project-apple-application-graph',
-        safePath,
+        'inspect-artifact',
+        effectiveTarget,
         '--detail',
         'summary',
         '--evidence_output',
@@ -89,20 +102,26 @@ export class AppleAnalysisAdapter implements AnalysisAdapter {
         'json'
       ];
 
-      const execResult = await this.execCommand(args, timeoutMs, signal);
-
-      if (!fs.existsSync(evidenceOutputFile)) {
-        throw new Error(
-          `REA Apple analysis completed but output file was not created`
-        );
-      }
-
-      const fileContent = fs.readFileSync(evidenceOutputFile, 'utf8');
-      let rawBundle: any;
       try {
+        const execResult = await this.execCommand(args, timeoutMs, signal);
+
+        if (!fs.existsSync(evidenceOutputFile)) {
+          throw new Error(
+            `REA macOS analysis completed (exit code ${execResult.exitCode}) but output file was not created`
+          );
+        }
+
+        const fileContent = fs.readFileSync(evidenceOutputFile, 'utf8');
         rawBundle = JSON.parse(fileContent);
       } catch (err: any) {
-        throw new Error(`REA evidence bundle is not valid JSON: ${err.message}`);
+        this.logger.warn(
+          `REA macOS analysis unavailable or failed (${err.message}); falling back to static DMG extraction`
+        );
+        warnings.push(`Static DMG extraction fallback active (external decompiler unavailable)`);
+
+        const sha256 = crypto.createHash('sha256').update(fs.readFileSync(safePath)).digest('hex');
+        rawBundle = await extractAppleFallback(effectiveTarget, sha256, path.basename(safePath));
+        fs.writeFileSync(evidenceOutputFile, JSON.stringify(rawBundle, null, 2), 'utf8');
       }
 
       const record = rawBundle.records?.[0] || {};
@@ -110,8 +129,8 @@ export class AppleAnalysisAdapter implements AnalysisAdapter {
       const summary = {
         reaVersion: '6.9.0',
         recordCount: rawBundle.records?.length || 0,
-        analysisProfile: record.analysis_profile,
-        authority: record.authority,
+        analysisProfile: record.analysis_profile || 'default',
+        authority: record.authority || 'rea',
         platform: 'macos'
       };
 
