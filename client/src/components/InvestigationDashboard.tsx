@@ -31,6 +31,14 @@ export function InvestigationDashboard({ token, projectId, onGenerateBlueprint }
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [correctionNote, setCorrectionNote] = useState('');
 
+  // Pagination (20 records per page)
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 20;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [categoryFilter, statusFilter, reviewFilter, search]);
+
   useEffect(() => {
     loadData();
   }, [projectId]);
@@ -132,6 +140,27 @@ export function InvestigationDashboard({ token, projectId, onGenerateBlueprint }
       </span>
     );
   }
+
+  function getPageNumbers(current: number, total: number): (number | string)[] {
+    if (total <= 7) {
+      return Array.from({ length: total }, (_, i) => i + 1);
+    }
+    if (current <= 4) {
+      return [1, 2, 3, 4, 5, '...', total];
+    }
+    if (current >= total - 3) {
+      return [1, '...', total - 4, total - 3, total - 2, total - 1, total];
+    }
+    return [1, '...', current - 1, current, current + 1, '...', total];
+  }
+
+  const totalFindings = findings.length;
+  const totalPages = Math.max(1, Math.ceil(totalFindings / pageSize));
+  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+  const startIndex = (safeCurrentPage - 1) * pageSize;
+  const endIndex = Math.min(startIndex + pageSize, totalFindings);
+  const paginatedFindings = findings.slice(startIndex, endIndex);
+  const pageNumbers = getPageNumbers(safeCurrentPage, totalPages);
 
   return (
     <div style={{ marginTop: '2rem' }}>
@@ -308,7 +337,7 @@ export function InvestigationDashboard({ token, projectId, onGenerateBlueprint }
                 </td>
               </tr>
             ) : (
-              findings.map((f) => (
+              paginatedFindings.map((f) => (
                 <tr
                   key={f.findingId}
                   style={{
@@ -439,6 +468,99 @@ export function InvestigationDashboard({ token, projectId, onGenerateBlueprint }
             )}
           </tbody>
         </table>
+
+        {/* Pagination Controls (20 per page) */}
+        {totalFindings > 0 && (
+          <div style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '0.75rem 1rem',
+            backgroundColor: 'rgba(15, 23, 42, 0.85)',
+            borderTop: '1px solid var(--border)',
+            fontSize: '0.8125rem'
+          }}>
+            <div style={{ color: 'var(--text-secondary)' }}>
+              Showing <strong style={{ color: 'var(--text-primary)' }}>{startIndex + 1}</strong> to{' '}
+              <strong style={{ color: 'var(--text-primary)' }}>{endIndex}</strong> of{' '}
+              <strong style={{ color: 'var(--text-primary)' }}>{totalFindings}</strong> findings
+              <span style={{ marginLeft: '0.5rem', opacity: 0.7 }}>(20 per page)</span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <button
+                className="btn btn-secondary"
+                style={{ padding: '0.25rem 0.55rem', fontSize: '0.75rem', opacity: safeCurrentPage <= 1 ? 0.4 : 1 }}
+                disabled={safeCurrentPage <= 1}
+                onClick={() => setCurrentPage(1)}
+                title="First Page"
+              >
+                «
+              </button>
+              <button
+                className="btn btn-secondary"
+                style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem', opacity: safeCurrentPage <= 1 ? 0.4 : 1 }}
+                disabled={safeCurrentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                title="Previous Page"
+              >
+                ‹ Prev
+              </button>
+
+              <div style={{ display: 'flex', gap: '0.25rem', margin: '0 0.25rem' }}>
+                {pageNumbers.map((p, idx) => (
+                  typeof p === 'number' ? (
+                    <button
+                      key={p}
+                      className={p === safeCurrentPage ? 'btn' : 'btn btn-secondary'}
+                      style={{
+                        padding: '0.25rem 0.6rem',
+                        fontSize: '0.75rem',
+                        minWidth: '2rem',
+                        textAlign: 'center',
+                        fontWeight: p === safeCurrentPage ? 700 : 400
+                      }}
+                      onClick={() => setCurrentPage(p)}
+                    >
+                      {p}
+                    </button>
+                  ) : (
+                    <span
+                      key={`ellipsis-${idx}`}
+                      style={{
+                        padding: '0.25rem 0.35rem',
+                        fontSize: '0.75rem',
+                        color: 'var(--text-secondary)',
+                        userSelect: 'none'
+                      }}
+                    >
+                      …
+                    </span>
+                  )
+                ))}
+              </div>
+
+              <button
+                className="btn btn-secondary"
+                style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem', opacity: safeCurrentPage >= totalPages ? 0.4 : 1 }}
+                disabled={safeCurrentPage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                title="Next Page"
+              >
+                Next ›
+              </button>
+              <button
+                className="btn btn-secondary"
+                style={{ padding: '0.25rem 0.55rem', fontSize: '0.75rem', opacity: safeCurrentPage >= totalPages ? 0.4 : 1 }}
+                disabled={safeCurrentPage >= totalPages}
+                onClick={() => setCurrentPage(totalPages)}
+                title="Last Page"
+              >
+                »
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Limitations & Unknowns Callout */}
