@@ -31,9 +31,9 @@ export function InvestigationDashboard({ token, projectId, onGenerateBlueprint }
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [correctionNote, setCorrectionNote] = useState('');
 
-  // Pagination (20 records per page)
+  // Pagination (5 records per page by default)
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState(5);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -480,11 +480,34 @@ export function InvestigationDashboard({ token, projectId, onGenerateBlueprint }
             borderTop: '1px solid var(--border)',
             fontSize: '0.8125rem'
           }}>
-            <div style={{ color: 'var(--text-secondary)' }}>
-              Showing <strong style={{ color: 'var(--text-primary)' }}>{startIndex + 1}</strong> to{' '}
-              <strong style={{ color: 'var(--text-primary)' }}>{endIndex}</strong> of{' '}
-              <strong style={{ color: 'var(--text-primary)' }}>{totalFindings}</strong> findings
-              <span style={{ marginLeft: '0.5rem', opacity: 0.7 }}>(20 per page)</span>
+            <div style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center' }}>
+              <span>
+                Showing <strong style={{ color: 'var(--text-primary)' }}>{startIndex + 1}</strong> to{' '}
+                <strong style={{ color: 'var(--text-primary)' }}>{endIndex}</strong> of{' '}
+                <strong style={{ color: 'var(--text-primary)' }}>{totalFindings}</strong> findings
+              </span>
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border)',
+                  borderRadius: '4px',
+                  padding: '2px 6px',
+                  fontSize: '0.75rem',
+                  marginLeft: '0.65rem',
+                  cursor: 'pointer'
+                }}
+              >
+                <option value={5}>5 per page</option>
+                <option value={10}>10 per page</option>
+                <option value={20}>20 per page</option>
+                <option value={50}>50 per page</option>
+              </select>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
