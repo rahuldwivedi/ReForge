@@ -5,9 +5,10 @@ interface ArtifactUploadFormProps {
   token: string;
   projectId: string;
   onUploadSuccess: (artifact: SourceArtifact) => void;
+  onCancel?: () => void;
 }
 
-export function ArtifactUploadForm({ token, projectId, onUploadSuccess }: ArtifactUploadFormProps) {
+export function ArtifactUploadForm({ token, projectId, onUploadSuccess, onCancel }: ArtifactUploadFormProps) {
   const [file, setFile] = useState<File | null>(null);
   const [intendedPurpose, setIntendedPurpose] = useState('authorized_modernization');
   const [lawfulUseAck, setLawfulUseAck] = useState(false);
@@ -52,10 +53,29 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess }: Artifa
   }
 
   return (
-    <div className="card" style={{ marginTop: '1.5rem' }}>
-      <h3 style={{ fontSize: '1.125rem', fontWeight: 600, marginBottom: '0.75rem' }}>
-        Submit Application Artifact
-      </h3>
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+        <h3 style={{ fontSize: '1.25rem', fontWeight: 600 }}>
+          📤 Submit Application Artifact
+        </h3>
+        {onCancel && (
+          <button
+            type="button"
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+              fontSize: '1.25rem',
+              lineHeight: 1
+            }}
+            onClick={onCancel}
+            title="Close"
+          >
+            ✕
+          </button>
+        )}
+      </div>
       <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
         Upload a supported application artifact (.js bundle, .asar package, .zip, .tar, .apk, .jar, .exe, .deb, or .dmg) for static reverse engineering analysis.
       </p>
@@ -174,14 +194,26 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess }: Artifa
           </div>
         )}
 
-        <button
-          type="submit"
-          className="btn"
-          disabled={!isFormValid || uploading}
-          style={{ opacity: isFormValid && !uploading ? 1 : 0.6 }}
-        >
-          {uploading ? 'Processing Intake...' : 'Submit & Verify Artifact'}
-        </button>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
+          {onCancel && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onCancel}
+              disabled={uploading}
+            >
+              Cancel
+            </button>
+          )}
+          <button
+            type="submit"
+            className="btn"
+            disabled={!isFormValid || uploading}
+            style={{ opacity: isFormValid && !uploading ? 1 : 0.6 }}
+          >
+            {uploading ? 'Processing Intake...' : 'Submit & Verify Artifact'}
+          </button>
+        </div>
       </form>
     </div>
   );

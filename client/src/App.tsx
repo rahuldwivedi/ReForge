@@ -31,6 +31,7 @@ export function App() {
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [artifacts, setArtifacts] = useState<SourceArtifact[]>([]);
   const [selectedBlueprint, setSelectedBlueprint] = useState<{ blueprintId: string } | null>(null);
+  const [showUploadModal, setShowUploadModal] = useState(false);
 
   useEffect(() => {
     if (token) {
@@ -40,10 +41,12 @@ export function App() {
       setUser(null);
       setProjects([]);
       setArtifacts([]);
+      setShowUploadModal(false);
     }
   }, [token]);
 
   useEffect(() => {
+    setShowUploadModal(false);
     if (token && selectedProject) {
       loadArtifacts(token, selectedProject._id);
     } else {
@@ -276,9 +279,18 @@ export function App() {
                     {selectedProject.description || 'No description provided.'}
                   </p>
                 </div>
-                <button className="btn btn-danger" onClick={() => handleDeleteProject(selectedProject._id)}>
-                  Delete Project
-                </button>
+                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                  <button
+                    className="btn"
+                    onClick={() => setShowUploadModal(true)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.375rem' }}
+                  >
+                    <span>📤</span> Submit Artifact
+                  </button>
+                  <button className="btn btn-danger" onClick={() => handleDeleteProject(selectedProject._id)}>
+                    Delete Project
+                  </button>
+                </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginTop: '1rem', borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
@@ -305,11 +317,25 @@ export function App() {
               </div>
             </div>
 
-            <ArtifactUploadForm
-              token={token!}
-              projectId={selectedProject._id}
-              onUploadSuccess={(newArt) => setArtifacts((prev) => [newArt, ...prev])}
-            />
+            {showUploadModal && (
+              <div className="modal-backdrop" onClick={() => setShowUploadModal(false)}>
+                <div
+                  className="modal"
+                  style={{ maxWidth: '640px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <ArtifactUploadForm
+                    token={token!}
+                    projectId={selectedProject._id}
+                    onUploadSuccess={(newArt) => {
+                      setArtifacts((prev) => [newArt, ...prev]);
+                      setShowUploadModal(false);
+                    }}
+                    onCancel={() => setShowUploadModal(false)}
+                  />
+                </div>
+              </div>
+            )}
 
             <JobProgressDashboard
               token={token!}
