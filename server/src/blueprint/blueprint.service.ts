@@ -12,6 +12,11 @@ import { createProviderManager, ModelConsentSchema, type AIProviderManager, type
 export interface GenerateBlueprintDto {
   sourceArtifactId: string;
   reviewedFindingIds: string[];
+  targetStack?: {
+    frontend?: string;
+    backend?: string;
+    database?: string;
+  };
   generationOptions?: {
     deterministic?: boolean;
     aiProvider?: string | null;
@@ -118,12 +123,23 @@ export class BlueprintService {
       limitations: e.limitations
     }));
 
+    // Resolve target stack: prefer blueprint DTO override if provided, then project stack, then standard defaults
+    const resolvedStack = {
+      frontend: dto.targetStack?.frontend?.trim() || project.targetStack?.frontend || 'React',
+      backend: dto.targetStack?.backend?.trim() || project.targetStack?.backend || 'NestJS',
+      database: dto.targetStack?.database?.trim() || project.targetStack?.database || 'MongoDB'
+    };
+
+    if (dto.targetStack?.frontend || dto.targetStack?.backend || dto.targetStack?.database) {
+      await this.projectsService.update(ownerId, projectId, { targetStack: resolvedStack }).catch(() => {});
+    }
+
     // Prepare assembly input
     const input: BlueprintAssemblyInput = {
       projectId,
       projectName: project.name,
       projectDescription: project.description,
-      targetStack: project.targetStack,
+      targetStack: resolvedStack,
       intendedUse: project.intendedUse,
       sourceArtifact: {
         kind: artifact.detectedFormat || 'javascript-electron',

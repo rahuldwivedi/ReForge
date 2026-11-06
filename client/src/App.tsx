@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { api, type Project, type User, type SourceArtifact } from './services/api.ts';
+import { api, type Project, type User, type SourceArtifact, type AnalysisJob } from './services/api.ts';
 import { CapabilityBadge } from './components/CapabilityBadge.tsx';
 import { ArtifactUploadForm } from './components/ArtifactUploadForm.tsx';
 import { JobProgressDashboard } from './components/JobProgressDashboard.tsx';
 import { InvestigationDashboard } from './components/InvestigationDashboard.tsx';
 import { BlueprintDashboard } from './components/BlueprintDashboard.tsx';
+import { NotificationCenter } from './components/NotificationCenter.tsx';
 
 export function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem('reforge_token'));
@@ -23,15 +24,14 @@ export function App() {
   const [newProjectName, setNewProjectName] = useState('');
   const [newProjectDesc, setNewProjectDesc] = useState('');
   const [newProjectIntent, setNewProjectIntent] = useState('authorized study');
-  const [targetFrontend, setTargetFrontend] = useState('React');
-  const [targetBackend, setTargetBackend] = useState('NestJS');
-  const [targetDatabase, setTargetDatabase] = useState('MongoDB');
 
   // Selected project state
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [artifacts, setArtifacts] = useState<SourceArtifact[]>([]);
-  const [selectedBlueprint, setSelectedBlueprint] = useState<{ blueprintId: string } | null>(null);
+  const [jobs, setJobs] = useState<AnalysisJob[]>([]);
   const [showUploadModal, setShowUploadModal] = useState(false);
+  const [activeNavTab, setActiveNavTab] = useState<'projects' | 'blueprints'>('projects');
+  const [openBlueprintModal, setOpenBlueprintModal] = useState(false);
 
   useEffect(() => {
     if (token) {
@@ -41,6 +41,7 @@ export function App() {
       setUser(null);
       setProjects([]);
       setArtifacts([]);
+      setJobs([]);
       setShowUploadModal(false);
     }
   }, [token]);
@@ -49,10 +50,36 @@ export function App() {
     setShowUploadModal(false);
     if (token && selectedProject) {
       loadArtifacts(token, selectedProject._id);
+      loadJobs(selectedProject._id);
+      const interval = setInterval(() => {
+        loadJobs(selectedProject._id);
+      }, 2500);
+      return () => clearInterval(interval);
     } else {
       setArtifacts([]);
+      setJobs([]);
     }
   }, [token, selectedProject]);
+
+  async function loadJobs(projId: string) {
+    if (!token) return;
+    try {
+      const res = await api.listJobs(token, projId);
+      setJobs(res.jobs);
+    } catch (err: any) {
+      console.warn('Could not poll jobs:', err.message);
+    }
+  }
+
+  async function handleCancelJob(jobId: string) {
+    if (!token || !selectedProject) return;
+    try {
+      await api.cancelJob(token, selectedProject._id, jobId);
+      await loadJobs(selectedProject._id);
+    } catch (err: any) {
+      console.error('Failed to cancel job:', err.message);
+    }
+  }
 
   async function loadUserData(tok: string) {
     try {
@@ -124,12 +151,7 @@ export function App() {
       const res = await api.createProject(token, {
         name: newProjectName,
         description: newProjectDesc,
-        intendedUse: newProjectIntent,
-        targetStack: {
-          frontend: targetFrontend,
-          backend: targetBackend,
-          database: targetDatabase
-        }
+        intendedUse: newProjectIntent
       });
       setShowCreateModal(false);
       setNewProjectName('');
@@ -157,13 +179,48 @@ export function App() {
   return (
     <div>
       <header className="header">
-        <div className="logo">
-          <img src="/reforge-logo.svg" alt="ReForge Logo" style={{ width: '28px', height: '28px', borderRadius: '6px' }} />
-          <span>ReForge</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '2rem' }}>
+          <div
+            className="logo"
+            onClick={() => {
+              setSelectedProject(null);
+              setActiveNavTab('projects');
+            }}
+            style={{ cursor: 'pointer' }}
+          >
+            <img src="/reforge-logo.svg" alt="ReForge Logo" style={{ width: '28px', height: '28px', borderRadius: '6px' }} />
+            <span>ReForge</span>
+          </div>
+
+          {user && (
+            <nav style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
+              <button
+                type="button"
+                className={`nav-tab ${activeNavTab === 'projects' ? 'active' : ''}`}
+                onClick={() => setActiveNavTab('projects')}
+              >
+                Projects
+              </button>
+              <button
+                type="button"
+                className={`nav-tab ${activeNavTab === 'blueprints' ? 'active' : ''}`}
+                onClick={() => {
+                  setOpenBlueprintModal(false);
+                  if (!selectedProject && projects.length > 0) {
+                    setSelectedProject(projects[0]);
+                  }
+                  setActiveNavTab('blueprints');
+                }}
+              >
+                Blueprints
+              </button>
+            </nav>
+          )}
         </div>
         <div>
           {user ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+              <NotificationCenter jobs={jobs} onCancelJob={handleCancelJob} />
               <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                 {user.email}
               </span>
@@ -255,12 +312,50 @@ export function App() {
               )}
             </div>
           </div>
-        ) : selectedBlueprint && selectedProject ? (
-          <BlueprintDashboard
-            projectId={selectedProject._id}
-            token={token!}
-            onBack={() => setSelectedBlueprint(null)}
-          />
+        ) : activeNavTab === 'blueprints' ? (
+          selectedProject ? (
+            <div>
+              {projects.length > 1 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.25rem' }}>
+                  <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Current Project:</span>
+                  <select
+                    className="form-control"
+                    style={{ width: 'auto', minWidth: '220px' }}
+                    value={selectedProject._id}
+                    onChange={(e) => {
+                      const p = projects.find((proj) => proj._id === e.target.value);
+                      if (p) setSelectedProject(p);
+                    }}
+                  >
+                    {projects.map((p) => (
+                      <option key={p._id} value={p._id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <BlueprintDashboard
+                projectId={selectedProject._id}
+                token={token!}
+                initialShowGenerateModal={openBlueprintModal}
+                onCloseGenerateModal={() => setOpenBlueprintModal(false)}
+                onBack={() => {
+                  setOpenBlueprintModal(false);
+                  setActiveNavTab('projects');
+                }}
+              />
+            </div>
+          ) : (
+            <div className="card" style={{ textAlign: 'center', padding: '3.5rem 1rem' }}>
+              <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>📐</div>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 600 }}>No Project Selected</h3>
+              <p style={{ color: 'var(--text-secondary)', marginTop: '0.5rem', marginBottom: '1.5rem', maxWidth: '420px', margin: '0.5rem auto 1.5rem auto' }}>
+                Select a project from the Projects tab to inspect and generate its development blueprints and implementation trackers.
+              </p>
+              <button className="btn btn-primary" onClick={() => setActiveNavTab('projects')}>
+                Go to Projects
+              </button>
+            </div>
+          )
         ) : selectedProject ? (
           <div>
             <button className="btn btn-secondary" style={{ marginBottom: '1.5rem' }} onClick={() => setSelectedProject(null)}>
@@ -299,7 +394,9 @@ export function App() {
                     Proposed Stack
                   </div>
                   <div style={{ marginTop: '0.25rem' }}>
-                    {selectedProject.targetStack.frontend || 'React'} + {selectedProject.targetStack.backend || 'NestJS'} + {selectedProject.targetStack.database || 'MongoDB'}
+                    {selectedProject.targetStack?.frontend
+                      ? `${selectedProject.targetStack.frontend} + ${selectedProject.targetStack.backend} + ${selectedProject.targetStack.database}`
+                      : 'To be recommended in Blueprint'}
                   </div>
                 </div>
                 <div>
@@ -341,13 +438,18 @@ export function App() {
               token={token!}
               projectId={selectedProject._id}
               artifacts={artifacts}
+              jobs={jobs}
+              onRefreshJobs={() => loadJobs(selectedProject._id)}
               onRefreshArtifacts={() => loadArtifacts(token!, selectedProject._id)}
             />
 
             <InvestigationDashboard
               token={token!}
               projectId={selectedProject._id}
-              onGenerateBlueprint={() => setSelectedBlueprint({ blueprintId: '' })}
+              onGenerateBlueprint={() => {
+                setOpenBlueprintModal(true);
+                setActiveNavTab('blueprints');
+              }}
             />
           </div>
         ) : (
@@ -393,7 +495,7 @@ export function App() {
                       {p.description || 'No description provided.'}
                     </p>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between' }}>
-                      <span>{p.targetStack?.frontend} / {p.targetStack?.backend}</span>
+                      <span>{p.targetStack?.frontend ? `${p.targetStack.frontend} / ${p.targetStack.backend}` : 'Stack: Recommended in Blueprint'}</span>
                       <span>{new Date(p.createdAt).toLocaleDateString()}</span>
                     </div>
                   </div>
@@ -404,9 +506,18 @@ export function App() {
         )}
 
         {showCreateModal && (
-          <div className="modal-backdrop">
-            <div className="modal">
-              <h2 style={{ marginBottom: '1rem' }}>Create New Project</h2>
+          <div className="modal-backdrop" onClick={() => setShowCreateModal(false)}>
+            <div className="modal" onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                <h2 style={{ fontSize: '1.25rem', fontWeight: 600 }}>Create New Project</h2>
+                <button
+                  type="button"
+                  style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '1.25rem', lineHeight: 1 }}
+                  onClick={() => setShowCreateModal(false)}
+                >
+                  ✕
+                </button>
+              </div>
               <form onSubmit={handleCreateProject}>
                 <div className="form-group">
                   <label>Project Name</label>
@@ -441,35 +552,6 @@ export function App() {
                     <option value="security audit">Security Audit</option>
                     <option value="educational study">Educational Study</option>
                   </select>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem' }}>
-                  <div className="form-group">
-                    <label>Target Frontend</label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      value={targetFrontend}
-                      onChange={(e) => setTargetFrontend(e.target.value)}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Target Backend</label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      value={targetBackend}
-                      onChange={(e) => setTargetBackend(e.target.value)}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Target DB</label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      value={targetDatabase}
-                      onChange={(e) => setTargetDatabase(e.target.value)}
-                    />
-                  </div>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }}>
                   <button

@@ -5,6 +5,8 @@ interface BlueprintDashboardProps {
   projectId: string;
   token: string;
   onBack: () => void;
+  initialShowGenerateModal?: boolean;
+  onCloseGenerateModal?: () => void;
 }
 
 type ViewMode = 'documents' | 'exports' | 'progress';
@@ -25,7 +27,13 @@ const STATUS_LABELS: Record<string, string> = {
   blocked: 'Blocked'
 };
 
-export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectId, token, onBack }) => {
+export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
+  projectId,
+  token,
+  onBack,
+  initialShowGenerateModal,
+  onCloseGenerateModal,
+}) => {
   const [blueprints, setBlueprints] = useState<BlueprintSummary[]>([]);
   const [selectedBlueprint, setSelectedBlueprint] = useState<BlueprintDetail | null>(null);
   const [selectedDocument, setSelectedDocument] = useState<{ path: string; content: string } | null>(null);
@@ -39,8 +47,21 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectI
   });
   const [sourceArtifacts, setSourceArtifacts] = useState<Array<{ _id: string; originalFilename: string }>>([]);
   const [findings, setFindings] = useState<Array<{ findingId: string; title: string; reviewStatus: string }>>([]);
-  const [showGenerateModal, setShowGenerateModal] = useState(false);
+  const [showGenerateModal, setShowGenerateModal] = useState(initialShowGenerateModal ?? false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialShowGenerateModal) {
+      setShowGenerateModal(true);
+    }
+  }, [initialShowGenerateModal]);
+
+  const handleCloseModal = () => {
+    setShowGenerateModal(false);
+    if (onCloseGenerateModal) {
+      onCloseGenerateModal();
+    }
+  };
   
   // Export state
   const [exports, setExports] = useState<BlueprintExport[]>([]);
@@ -81,6 +102,12 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectI
     try {
       const res = await api.listArtifacts(token, projectId);
       setSourceArtifacts(res.artifacts);
+      if (res.artifacts.length > 0) {
+        setGenerateForm(prev => ({
+          ...prev,
+          sourceArtifactId: prev.sourceArtifactId || res.artifacts[0]._id
+        }));
+      }
     } catch (err) {
       // Ignore
     }
@@ -90,6 +117,14 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectI
     try {
       const res = await api.listFindings(token, projectId);
       setFindings(res.findings);
+      if (res.findings.length > 0) {
+        setGenerateForm(prev => ({
+          ...prev,
+          reviewedFindingIds: prev.reviewedFindingIds.length > 0
+            ? prev.reviewedFindingIds
+            : res.findings.map(f => f.findingId)
+        }));
+      }
     } catch (err) {
       // Ignore
     }
@@ -102,7 +137,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectI
     try {
       await api.generateBlueprint(token, projectId, generateForm);
       setGenerating(false);
-      setShowGenerateModal(false);
+      handleCloseModal();
       setGenerateForm({ sourceArtifactId: '', reviewedFindingIds: [], generationOptions: { deterministic: true } });
       await loadBlueprints();
     } catch (err) {
@@ -288,14 +323,15 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectI
   if (!selectedBlueprint) {
     return (
       <div className="blueprint-dashboard">
-        <div className="dashboard-header">
-          <button onClick={onBack} className="btn-back">← Back to Project</button>
-          <h1>Development Blueprints</h1>
-        </div>
-
-        <div className="dashboard-toolbar">
-          <button onClick={() => setShowGenerateModal(true)} className="btn-primary" disabled={generating}>
-            {generating ? 'Generating...' : 'Generate Blueprint'}
+        <div className="dashboard-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+          <div>
+            <button onClick={onBack} className="btn btn-secondary btn-back" style={{ marginBottom: '0.75rem' }}>
+              ← Back to Project
+            </button>
+            <h1 style={{ fontSize: '1.75rem', fontWeight: 700 }}>Development Blueprints</h1>
+          </div>
+          <button onClick={() => setShowGenerateModal(true)} className="btn btn-primary" disabled={generating}>
+            {generating ? 'Generating...' : '+ Generate Blueprint'}
           </button>
         </div>
 
@@ -338,13 +374,23 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectI
         </div>
 
         {showGenerateModal && (
-          <div className="modal-overlay" onClick={() => setShowGenerateModal(false)}>
-            <div className="modal" onClick={e => e.stopPropagation()}>
-              <h2>Generate Blueprint</h2>
+          <div className="modal-backdrop" onClick={handleCloseModal}>
+            <div className="modal" style={{ maxWidth: '640px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                <h2 style={{ fontSize: '1.25rem', fontWeight: 600 }}>Generate Blueprint</h2>
+                <button
+                  type="button"
+                  style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '1.25rem', lineHeight: 1 }}
+                  onClick={handleCloseModal}
+                >
+                  ✕
+                </button>
+              </div>
               <form onSubmit={handleGenerate}>
                 <div className="form-group">
                   <label>Source Artifact</label>
                   <select
+                    className="form-control"
                     value={generateForm.sourceArtifactId}
                     onChange={e => setGenerateForm({ ...generateForm, sourceArtifactId: e.target.value })}
                     required
@@ -356,38 +402,102 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectI
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Reviewed Findings to Include</label>
-                  <div className="checkbox-group">
-                    {findings.map(f => (
-                      <label key={f.findingId}>
-                        <input
-                          type="checkbox"
-                          checked={generateForm.reviewedFindingIds.includes(f.findingId)}
-                          onChange={e => {
-                            const ids = [...generateForm.reviewedFindingIds];
-                            if (e.target.checked) ids.push(f.findingId);
-                            else ids.splice(ids.indexOf(f.findingId), 1);
-                            setGenerateForm({ ...generateForm, reviewedFindingIds: ids });
-                          }}
-                        />
-                        <span>[{f.reviewStatus}] {f.findingId}: {f.title}</span>
-                      </label>
-                    ))}
+                  <label>Reviewed Findings to Include ({findings.length} available)</label>
+                  <div
+                    className="checkbox-group"
+                    style={{
+                      maxHeight: '220px',
+                      overflowY: 'auto',
+                      border: '1px solid var(--border)',
+                      borderRadius: '0.375rem',
+                      padding: '0.75rem',
+                      backgroundColor: 'var(--bg-primary)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.5rem',
+                    }}
+                  >
+                    {findings.length === 0 ? (
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>No findings available.</span>
+                    ) : (
+                      findings.map(f => (
+                        <label key={f.findingId} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', cursor: 'pointer', fontSize: '0.8125rem' }}>
+                          <input
+                            type="checkbox"
+                            checked={generateForm.reviewedFindingIds.includes(f.findingId)}
+                            onChange={e => {
+                              const ids = [...generateForm.reviewedFindingIds];
+                              if (e.target.checked) ids.push(f.findingId);
+                              else ids.splice(ids.indexOf(f.findingId), 1);
+                              setGenerateForm({ ...generateForm, reviewedFindingIds: ids });
+                            }}
+                            style={{ marginTop: '3px' }}
+                          />
+                          <span><code style={{ color: 'var(--accent)' }}>[{f.reviewStatus}]</code> <strong>{f.findingId}</strong>: {f.title}</span>
+                        </label>
+                      ))
+                    )}
+                  </div>
+                </div>
+                <div className="form-group" style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem', marginTop: '0.75rem' }}>
+                  <label style={{ fontSize: '0.875rem', fontWeight: 600, display: 'block', marginBottom: '0.25rem' }}>
+                    Preferred Tech Stack <span style={{ fontWeight: 400, color: 'var(--text-secondary)', fontSize: '0.75rem' }}>(Optional — ReForge auto-recommends if omitted)</span>
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', marginTop: '0.375rem' }}>
+                    <div>
+                      <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Frontend</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. React / Next.js"
+                        value={generateForm.targetStack?.frontend || ''}
+                        onChange={e => setGenerateForm({
+                          ...generateForm,
+                          targetStack: { ...generateForm.targetStack, frontend: e.target.value }
+                        })}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Backend</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. NestJS / FastAPI"
+                        value={generateForm.targetStack?.backend || ''}
+                        onChange={e => setGenerateForm({
+                          ...generateForm,
+                          targetStack: { ...generateForm.targetStack, backend: e.target.value }
+                        })}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Database</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. PostgreSQL / MongoDB"
+                        value={generateForm.targetStack?.database || ''}
+                        onChange={e => setGenerateForm({
+                          ...generateForm,
+                          targetStack: { ...generateForm.targetStack, database: e.target.value }
+                        })}
+                      />
+                    </div>
                   </div>
                 </div>
                 <div className="form-group">
-                  <label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem' }}>
                     <input
                       type="checkbox"
                       checked={generateForm.generationOptions?.deterministic}
                       onChange={e => setGenerateForm({ ...generateForm, generationOptions: { ...generateForm.generationOptions, deterministic: e.target.checked } })}
                     />
-                    Deterministic generation (no AI)
+                    <span>Deterministic generation (no external AI required)</span>
                   </label>
                 </div>
-                <div className="modal-actions">
-                  <button type="button" className="btn-secondary" onClick={() => setShowGenerateModal(false)}>Cancel</button>
-                  <button type="submit" className="btn-primary" disabled={generating || !generateForm.sourceArtifactId}>
+                <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
+                  <button type="button" className="btn btn-secondary" onClick={handleCloseModal}>Cancel</button>
+                  <button type="submit" className="btn btn-primary" disabled={generating || !generateForm.sourceArtifactId}>
                     {generating ? 'Generating...' : 'Generate'}
                   </button>
                 </div>
@@ -700,13 +810,23 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectI
       )}
 
       {showGenerateModal && (
-        <div className="modal-overlay" onClick={() => setShowGenerateModal(false)}>
-          <div className="modal" onClick={e => e.stopPropagation()}>
-            <h2>Generate Blueprint</h2>
+        <div className="modal-backdrop" onClick={handleCloseModal}>
+          <div className="modal" style={{ maxWidth: '640px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 600 }}>Generate Blueprint</h2>
+              <button
+                type="button"
+                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '1.25rem', lineHeight: 1 }}
+                onClick={handleCloseModal}
+              >
+                ✕
+              </button>
+            </div>
             <form onSubmit={handleGenerate}>
               <div className="form-group">
                 <label>Source Artifact</label>
                 <select
+                  className="form-control"
                   value={generateForm.sourceArtifactId}
                   onChange={e => setGenerateForm({ ...generateForm, sourceArtifactId: e.target.value })}
                   required
@@ -718,38 +838,102 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({ projectI
                 </select>
               </div>
               <div className="form-group">
-                <label>Reviewed Findings to Include</label>
-                <div className="checkbox-group">
-                  {findings.map(f => (
-                    <label key={f.findingId}>
-                      <input
-                        type="checkbox"
-                        checked={generateForm.reviewedFindingIds.includes(f.findingId)}
-                        onChange={e => {
-                          const ids = [...generateForm.reviewedFindingIds];
-                          if (e.target.checked) ids.push(f.findingId);
-                          else ids.splice(ids.indexOf(f.findingId), 1);
-                          setGenerateForm({ ...generateForm, reviewedFindingIds: ids });
-                        }}
-                      />
-                      <span>[{f.reviewStatus}] {f.findingId}: {f.title}</span>
-                    </label>
-                  ))}
+                <label>Reviewed Findings to Include ({findings.length} available)</label>
+                <div
+                  className="checkbox-group"
+                  style={{
+                    maxHeight: '220px',
+                    overflowY: 'auto',
+                    border: '1px solid var(--border)',
+                    borderRadius: '0.375rem',
+                    padding: '0.75rem',
+                    backgroundColor: 'var(--bg-primary)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.5rem',
+                  }}
+                >
+                  {findings.length === 0 ? (
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>No findings available.</span>
+                  ) : (
+                    findings.map(f => (
+                      <label key={f.findingId} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', cursor: 'pointer', fontSize: '0.8125rem' }}>
+                        <input
+                          type="checkbox"
+                          checked={generateForm.reviewedFindingIds.includes(f.findingId)}
+                          onChange={e => {
+                            const ids = [...generateForm.reviewedFindingIds];
+                            if (e.target.checked) ids.push(f.findingId);
+                            else ids.splice(ids.indexOf(f.findingId), 1);
+                            setGenerateForm({ ...generateForm, reviewedFindingIds: ids });
+                          }}
+                          style={{ marginTop: '3px' }}
+                        />
+                        <span><code style={{ color: 'var(--accent)' }}>[{f.reviewStatus}]</code> <strong>{f.findingId}</strong>: {f.title}</span>
+                      </label>
+                    ))
+                  )}
+                </div>
+              </div>
+              <div className="form-group" style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem', marginTop: '0.75rem' }}>
+                <label style={{ fontSize: '0.875rem', fontWeight: 600, display: 'block', marginBottom: '0.25rem' }}>
+                  Preferred Tech Stack <span style={{ fontWeight: 400, color: 'var(--text-secondary)', fontSize: '0.75rem' }}>(Optional — ReForge auto-recommends if omitted)</span>
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', marginTop: '0.375rem' }}>
+                  <div>
+                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Frontend</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="e.g. React / Next.js"
+                      value={generateForm.targetStack?.frontend || ''}
+                      onChange={e => setGenerateForm({
+                        ...generateForm,
+                        targetStack: { ...generateForm.targetStack, frontend: e.target.value }
+                      })}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Backend</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="e.g. NestJS / FastAPI"
+                      value={generateForm.targetStack?.backend || ''}
+                      onChange={e => setGenerateForm({
+                        ...generateForm,
+                        targetStack: { ...generateForm.targetStack, backend: e.target.value }
+                      })}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Database</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="e.g. PostgreSQL / MongoDB"
+                      value={generateForm.targetStack?.database || ''}
+                      onChange={e => setGenerateForm({
+                        ...generateForm,
+                        targetStack: { ...generateForm.targetStack, database: e.target.value }
+                      })}
+                    />
+                  </div>
                 </div>
               </div>
               <div className="form-group">
-                <label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem' }}>
                   <input
                     type="checkbox"
                     checked={generateForm.generationOptions?.deterministic}
                     onChange={e => setGenerateForm({ ...generateForm, generationOptions: { ...generateForm.generationOptions, deterministic: e.target.checked } })}
                   />
-                  Deterministic generation (no AI)
+                  <span>Deterministic generation (no external AI required)</span>
                 </label>
               </div>
-              <div className="modal-actions">
-                <button type="button" className="btn-secondary" onClick={() => setShowGenerateModal(false)}>Cancel</button>
-                <button type="submit" className="btn-primary" disabled={generating || !generateForm.sourceArtifactId}>
+              <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={handleCloseModal}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={generating || !generateForm.sourceArtifactId}>
                   {generating ? 'Generating...' : 'Generate'}
                 </button>
               </div>

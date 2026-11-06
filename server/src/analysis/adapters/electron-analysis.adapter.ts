@@ -33,7 +33,7 @@ export class ElectronAnalysisAdapter implements AnalysisAdapter {
     let version = 'unknown';
 
     try {
-      const res = await this.execCommand(['--version'], 5000);
+      const res = await this.execCommand(['--version'], 15000);
       const match = res.stdout.trim().match(/(\d+\.\d+\.\d+)/);
       if (match) {
         version = match[1];

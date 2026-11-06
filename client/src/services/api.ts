@@ -279,6 +279,11 @@ export interface ProgressTracker {
 export interface GenerateBlueprintDto {
   sourceArtifactId: string;
   reviewedFindingIds: string[];
+  targetStack?: {
+    frontend?: string;
+    backend?: string;
+    database?: string;
+  };
   generationOptions?: {
     deterministic?: boolean;
     aiProvider?: string | null;
@@ -341,7 +346,7 @@ export const api = {
     name: string;
     description: string;
     intendedUse: string;
-    targetStack: { frontend: string; backend: string; database: string };
+    targetStack?: { frontend?: string; backend?: string; database?: string };
   }): Promise<{ project: Project }> {
     const res = await fetch(`${API_BASE}/projects`, {
       method: 'POST',
