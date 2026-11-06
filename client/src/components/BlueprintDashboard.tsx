@@ -48,6 +48,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const [sourceArtifacts, setSourceArtifacts] = useState<Array<{ _id: string; originalFilename: string }>>([]);
   const [findings, setFindings] = useState<Array<{ findingId: string; title: string; reviewStatus: string }>>([]);
   const [showGenerateModal, setShowGenerateModal] = useState(initialShowGenerateModal ?? false);
+  const [acceptingAll, setAcceptingAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -117,16 +118,37 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     try {
       const res = await api.listFindings(token, projectId);
       setFindings(res.findings);
-      if (res.findings.length > 0) {
-        setGenerateForm(prev => ({
-          ...prev,
-          reviewedFindingIds: prev.reviewedFindingIds.length > 0
-            ? prev.reviewedFindingIds
-            : res.findings.map(f => f.findingId)
-        }));
-      }
+      // Only include findings that have been reviewed and accepted
+      const acceptedIds = res.findings.filter(f => f.reviewStatus === 'accepted').map(f => f.findingId);
+      setGenerateForm(prev => ({
+        ...prev,
+        reviewedFindingIds: prev.reviewedFindingIds.length > 0 ? prev.reviewedFindingIds : acceptedIds
+      }));
     } catch (err) {
       // Ignore
+    }
+  };
+
+  const handleAcceptAllFindings = async () => {
+    setAcceptingAll(true);
+    setError(null);
+    try {
+      const unaccepted = findings.filter(f => f.reviewStatus !== 'accepted');
+      await Promise.all(
+        unaccepted.map(f =>
+          api.reviewFinding(token, projectId, f.findingId, { reviewStatus: 'accepted' })
+        )
+      );
+      const res = await api.listFindings(token, projectId);
+      setFindings(res.findings);
+      setGenerateForm(prev => ({
+        ...prev,
+        reviewedFindingIds: res.findings.map(f => f.findingId)
+      }));
+    } catch (err: any) {
+      setError(err.message || 'Failed to accept findings');
+    } finally {
+      setAcceptingAll(false);
     }
   };
 
@@ -402,7 +424,22 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Reviewed Findings to Include ({findings.length} available)</label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.375rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <label style={{ margin: 0, fontWeight: 600 }}>
+                      Reviewed Findings to Include ({generateForm.reviewedFindingIds.length} accepted selected)
+                    </label>
+                    {findings.some(f => f.reviewStatus !== 'accepted') && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={handleAcceptAllFindings}
+                        disabled={acceptingAll}
+                        title="Mark all pending findings as accepted so they can be compiled into the blueprint"
+                      >
+                        {acceptingAll ? 'Accepting...' : '✓ Accept All Findings'}
+                      </button>
+                    )}
+                  </div>
                   <div
                     className="checkbox-group"
                     style={{
@@ -420,22 +457,39 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     {findings.length === 0 ? (
                       <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>No findings available.</span>
                     ) : (
-                      findings.map(f => (
-                        <label key={f.findingId} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', cursor: 'pointer', fontSize: '0.8125rem' }}>
-                          <input
-                            type="checkbox"
-                            checked={generateForm.reviewedFindingIds.includes(f.findingId)}
-                            onChange={e => {
-                              const ids = [...generateForm.reviewedFindingIds];
-                              if (e.target.checked) ids.push(f.findingId);
-                              else ids.splice(ids.indexOf(f.findingId), 1);
-                              setGenerateForm({ ...generateForm, reviewedFindingIds: ids });
+                      findings.map(f => {
+                        const isAccepted = f.reviewStatus === 'accepted';
+                        return (
+                          <label
+                            key={f.findingId}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'flex-start',
+                              gap: '0.5rem',
+                              cursor: isAccepted ? 'pointer' : 'not-allowed',
+                              fontSize: '0.8125rem',
+                              opacity: isAccepted ? 1 : 0.65
                             }}
-                            style={{ marginTop: '3px' }}
-                          />
-                          <span><code style={{ color: 'var(--accent)' }}>[{f.reviewStatus}]</code> <strong>{f.findingId}</strong>: {f.title}</span>
-                        </label>
-                      ))
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={!isAccepted}
+                              checked={generateForm.reviewedFindingIds.includes(f.findingId)}
+                              onChange={e => {
+                                const ids = [...generateForm.reviewedFindingIds];
+                                if (e.target.checked) ids.push(f.findingId);
+                                else ids.splice(ids.indexOf(f.findingId), 1);
+                                setGenerateForm({ ...generateForm, reviewedFindingIds: ids });
+                              }}
+                              style={{ marginTop: '3px' }}
+                            />
+                            <span>
+                              <code style={{ color: isAccepted ? '#10b981' : '#facc15' }}>[{f.reviewStatus}]</code> <strong>{f.findingId}</strong>: {f.title}
+                              {!isAccepted && <span style={{ color: 'var(--text-secondary)', marginLeft: '0.5rem', fontSize: '0.75rem' }}>(must be accepted)</span>}
+                            </span>
+                          </label>
+                        );
+                      })
                     )}
                   </div>
                 </div>
@@ -495,6 +549,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     <span>Deterministic generation (no external AI required)</span>
                   </label>
                 </div>
+                {error && <div className="alert alert-error" style={{ marginBottom: '1rem' }}>{error}</div>}
                 <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
                   <button type="button" className="btn btn-secondary" onClick={handleCloseModal}>Cancel</button>
                   <button type="submit" className="btn btn-primary" disabled={generating || !generateForm.sourceArtifactId}>
@@ -838,7 +893,22 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                 </select>
               </div>
               <div className="form-group">
-                <label>Reviewed Findings to Include ({findings.length} available)</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.375rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <label style={{ margin: 0, fontWeight: 600 }}>
+                    Reviewed Findings to Include ({generateForm.reviewedFindingIds.length} accepted selected)
+                  </label>
+                  {findings.some(f => f.reviewStatus !== 'accepted') && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleAcceptAllFindings}
+                      disabled={acceptingAll}
+                      title="Mark all pending findings as accepted so they can be compiled into the blueprint"
+                    >
+                      {acceptingAll ? 'Accepting...' : '✓ Accept All Findings'}
+                    </button>
+                  )}
+                </div>
                 <div
                   className="checkbox-group"
                   style={{
@@ -856,22 +926,39 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                   {findings.length === 0 ? (
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>No findings available.</span>
                   ) : (
-                    findings.map(f => (
-                      <label key={f.findingId} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', cursor: 'pointer', fontSize: '0.8125rem' }}>
-                        <input
-                          type="checkbox"
-                          checked={generateForm.reviewedFindingIds.includes(f.findingId)}
-                          onChange={e => {
-                            const ids = [...generateForm.reviewedFindingIds];
-                            if (e.target.checked) ids.push(f.findingId);
-                            else ids.splice(ids.indexOf(f.findingId), 1);
-                            setGenerateForm({ ...generateForm, reviewedFindingIds: ids });
+                    findings.map(f => {
+                      const isAccepted = f.reviewStatus === 'accepted';
+                      return (
+                        <label
+                          key={f.findingId}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: '0.5rem',
+                            cursor: isAccepted ? 'pointer' : 'not-allowed',
+                            fontSize: '0.8125rem',
+                            opacity: isAccepted ? 1 : 0.65
                           }}
-                          style={{ marginTop: '3px' }}
-                        />
-                        <span><code style={{ color: 'var(--accent)' }}>[{f.reviewStatus}]</code> <strong>{f.findingId}</strong>: {f.title}</span>
-                      </label>
-                    ))
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={!isAccepted}
+                            checked={generateForm.reviewedFindingIds.includes(f.findingId)}
+                            onChange={e => {
+                              const ids = [...generateForm.reviewedFindingIds];
+                              if (e.target.checked) ids.push(f.findingId);
+                              else ids.splice(ids.indexOf(f.findingId), 1);
+                              setGenerateForm({ ...generateForm, reviewedFindingIds: ids });
+                            }}
+                            style={{ marginTop: '3px' }}
+                          />
+                          <span>
+                            <code style={{ color: isAccepted ? '#10b981' : '#facc15' }}>[{f.reviewStatus}]</code> <strong>{f.findingId}</strong>: {f.title}
+                            {!isAccepted && <span style={{ color: 'var(--text-secondary)', marginLeft: '0.5rem', fontSize: '0.75rem' }}>(must be accepted)</span>}
+                          </span>
+                        </label>
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -931,6 +1018,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                   <span>Deterministic generation (no external AI required)</span>
                 </label>
               </div>
+              {error && <div className="alert alert-error" style={{ marginBottom: '1rem' }}>{error}</div>}
               <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
                 <button type="button" className="btn btn-secondary" onClick={handleCloseModal}>Cancel</button>
                 <button type="submit" className="btn btn-primary" disabled={generating || !generateForm.sourceArtifactId}>
