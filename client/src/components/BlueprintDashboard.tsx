@@ -557,25 +557,24 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
 
   return (
     <div className="blueprint-dashboard">
-      <div className="dashboard-header" style={{ marginBottom: '1.5rem' }}>
+      <div className="dashboard-header" style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
         <button
+          type="button"
           onClick={() => setSelectedBlueprint(null)}
           className="btn btn-secondary btn-sm"
-          style={{ marginBottom: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}
         >
           ← Back to All Blueprints
         </button>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-          <div>
-            <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: '0 0 0.5rem 0' }}>{selectedBlueprint.project.name}</h1>
-            <div className="blueprint-meta" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span className={`status-badge status-${selectedBlueprint.status}`}>{selectedBlueprint.status}</span>
-              <span className={`quality-badge quality-${selectedBlueprint.quality.status}`}>{selectedBlueprint.quality.status}</span>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', background: 'var(--bg-card)', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', border: '1px solid var(--border)' }}>
-                Revision {selectedBlueprint.revision}
-              </span>
-            </div>
-          </div>
+        <h1 style={{ fontSize: '1.5rem', fontWeight: 700, margin: 0, lineHeight: 1.2 }}>
+          {selectedBlueprint.project.name}
+        </h1>
+        <div className="blueprint-meta" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+          <span className={`status-badge status-${selectedBlueprint.status}`}>{selectedBlueprint.status}</span>
+          <span className={`quality-badge quality-${selectedBlueprint.quality.status}`}>{selectedBlueprint.quality.status}</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', background: 'var(--bg-card)', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', border: '1px solid var(--border)', whiteSpace: 'nowrap' }}>
+            Revision {selectedBlueprint.revision}
+          </span>
         </div>
       </div>
 
