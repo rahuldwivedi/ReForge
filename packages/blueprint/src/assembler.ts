@@ -778,7 +778,7 @@ function deriveTasks(
     tasks.push({
       taskId: generateId('T', seq++),
       phaseId: 'P2',
-      title: `Implement ${req.title}`,
+      title: req.title.startsWith('Implement ') ? req.title : `Implement ${req.title}`,
       description: req.statement,
       requirementIds: [req.requirementId],
       dependsOn: [],
@@ -794,7 +794,7 @@ function deriveTasks(
     tasks.push({
       taskId: generateId('T', seq++),
       phaseId: 'P3',
-      title: `Implement ${req.title}`,
+      title: req.title.startsWith('Implement ') ? req.title : `Implement ${req.title}`,
       description: req.statement,
       requirementIds: [req.requirementId],
       dependsOn: [],

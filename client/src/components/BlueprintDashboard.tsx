@@ -74,6 +74,8 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const [tracker, setTracker] = useState<ProgressTracker | null>(null);
   const [trackerLoading, setTrackerLoading] = useState(false);
   const [updatingTask, setUpdatingTask] = useState<string | null>(null);
+  const [taskPage, setTaskPage] = useState(1);
+  const [taskPageSize, setTaskPageSize] = useState(5);
   
   // View mode
   const [viewMode, setViewMode] = useState<ViewMode>('documents');
@@ -179,6 +181,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
       setSelectedBlueprint(detailRes.blueprint);
       setValidation(valRes);
       setSelectedDocument(null);
+      setTaskPage(1);
     } catch (err) {
       setError('Failed to load blueprint details');
     } finally {
@@ -305,6 +308,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     try {
       const res = await api.generateProgressTracker(token, projectId, selectedBlueprint.blueprintId);
       setTracker(res.tracker);
+      setTaskPage(1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Tracker generation failed');
     } finally {
@@ -553,18 +557,24 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
 
   return (
     <div className="blueprint-dashboard">
-      <div className="dashboard-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-          <button onClick={() => setSelectedBlueprint(null)} className="btn btn-secondary btn-sm">
-            ← Back to Blueprints
-          </button>
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 700, margin: 0 }}>{selectedBlueprint.project.name}</h1>
-          <div className="blueprint-meta" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <span className={`status-badge status-${selectedBlueprint.status}`}>{selectedBlueprint.status}</span>
-            <span className={`quality-badge quality-${selectedBlueprint.quality.status}`}>{selectedBlueprint.quality.status}</span>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', background: 'var(--bg-card)', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', border: '1px solid var(--border)' }}>
-              Revision {selectedBlueprint.revision}
-            </span>
+      <div className="dashboard-header" style={{ marginBottom: '1.5rem' }}>
+        <button
+          onClick={() => setSelectedBlueprint(null)}
+          className="btn btn-secondary btn-sm"
+          style={{ marginBottom: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+        >
+          ← Back to All Blueprints
+        </button>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+          <div>
+            <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: '0 0 0.5rem 0' }}>{selectedBlueprint.project.name}</h1>
+            <div className="blueprint-meta" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span className={`status-badge status-${selectedBlueprint.status}`}>{selectedBlueprint.status}</span>
+              <span className={`quality-badge quality-${selectedBlueprint.quality.status}`}>{selectedBlueprint.quality.status}</span>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', background: 'var(--bg-card)', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', border: '1px solid var(--border)' }}>
+                Revision {selectedBlueprint.revision}
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -809,61 +819,205 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
               </div>
 
               <div className="progress-tasks">
-                <h3>Tasks</h3>
-                {trackerLoading ? (
-                  <div className="loading">Loading tracker...</div>
-                ) : (
-                  <table className="progress-table">
-                    <thead>
-                      <tr>
-                        <th>Task ID</th>
-                        <th>Phase</th>
-                        <th>Title</th>
-                        <th>Dependencies</th>
-                        <th>Status</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {tracker.tasks.map(task => (
-                        <tr key={task.taskId}>
-                          <td><code>{task.taskId}</code></td>
-                          <td>{task.phaseId}</td>
-                          <td>{task.title}</td>
-                          <td>
-                            {task.dependsOn.length > 0 ? (
-                              <span className="deps-badge">{task.dependsOn.join(', ')}</span>
-                            ) : (
-                              <span className="text-muted">—</span>
-                            )}
-                          </td>
-                          <td>
-                            <span 
-                              className="task-status-badge"
-                              style={{ backgroundColor: getStatusColor(task.status) }}
-                            >
-                              {getStatusLabel(task.status)}
-                            </span>
-                          </td>
-                          <td>
+                {(() => {
+                  const tasks = tracker.tasks;
+                  const totalTasks = tasks.length;
+                  const totalTaskPages = Math.max(1, Math.ceil(totalTasks / taskPageSize));
+                  const safeTaskPage = Math.min(Math.max(1, taskPage), totalTaskPages);
+                  const startTaskIndex = (safeTaskPage - 1) * taskPageSize;
+                  const endTaskIndex = Math.min(startTaskIndex + taskPageSize, totalTasks);
+                  const paginatedTasks = tasks.slice(startTaskIndex, endTaskIndex);
+
+                  const getTaskPageNumbers = (current: number, total: number): (number | string)[] => {
+                    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+                    if (current <= 4) return [1, 2, 3, 4, 5, '...', total];
+                    if (current >= total - 3) return [1, '...', total - 4, total - 3, total - 2, total - 1, total];
+                    return [1, '...', current - 1, current, current + 1, '...', total];
+                  };
+                  const taskPageNumbers = getTaskPageNumbers(safeTaskPage, totalTaskPages);
+
+                  return (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <h3 style={{ margin: 0 }}>Tasks ({totalTasks})</h3>
+                        {totalTasks > 0 && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                            <span>Rows per page:</span>
                             <select
-                              value={task.status}
-                              onChange={(e) => handleUpdateTaskStatus(task.taskId, e.target.value as any)}
-                              disabled={updatingTask === task.taskId}
-                              className="status-select"
+                              value={taskPageSize}
+                              onChange={(e) => {
+                                setTaskPageSize(Number(e.target.value));
+                                setTaskPage(1);
+                              }}
+                              style={{
+                                backgroundColor: 'var(--bg-card)',
+                                color: 'var(--text-primary)',
+                                border: '1px solid var(--border)',
+                                borderRadius: '4px',
+                                padding: '2px 6px',
+                                fontSize: '0.75rem',
+                                cursor: 'pointer'
+                              }}
                             >
-                              <option value="not_started">Not Started</option>
-                              <option value="in_progress">In Progress</option>
-                              <option value="in_review">In Review</option>
-                              <option value="done">Done</option>
-                              <option value="blocked">Blocked</option>
+                              <option value={5}>5 per page</option>
+                              <option value={10}>10 per page</option>
+                              <option value={20}>20 per page</option>
+                              <option value={50}>50 per page</option>
                             </select>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
+                          </div>
+                        )}
+                      </div>
+
+                      {trackerLoading ? (
+                        <div className="loading">Loading tracker...</div>
+                      ) : (
+                        <>
+                          <table className="progress-table">
+                            <thead>
+                              <tr>
+                                <th>Task ID</th>
+                                <th>Phase</th>
+                                <th>Title</th>
+                                <th>Dependencies</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {paginatedTasks.map(task => (
+                                <tr key={task.taskId}>
+                                  <td><code>{task.taskId}</code></td>
+                                  <td>{task.phaseId}</td>
+                                  <td>{task.title}</td>
+                                  <td>
+                                    {task.dependsOn.length > 0 ? (
+                                      <span className="deps-badge">{task.dependsOn.join(', ')}</span>
+                                    ) : (
+                                      <span className="text-muted">—</span>
+                                    )}
+                                  </td>
+                                  <td>
+                                    <span 
+                                      className="task-status-badge"
+                                      style={{ backgroundColor: getStatusColor(task.status) }}
+                                    >
+                                      {getStatusLabel(task.status)}
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <select
+                                      value={task.status}
+                                      onChange={(e) => handleUpdateTaskStatus(task.taskId, e.target.value as any)}
+                                      disabled={updatingTask === task.taskId}
+                                      className="status-select"
+                                    >
+                                      <option value="not_started">Not Started</option>
+                                      <option value="in_progress">In Progress</option>
+                                      <option value="in_review">In Review</option>
+                                      <option value="done">Done</option>
+                                      <option value="blocked">Blocked</option>
+                                    </select>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+
+                          {/* Pagination Footer */}
+                          {totalTasks > 0 && (
+                            <div style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              padding: '0.75rem 1rem',
+                              backgroundColor: 'rgba(15, 23, 42, 0.75)',
+                              borderTop: '1px solid var(--border)',
+                              fontSize: '0.8125rem',
+                              flexWrap: 'wrap',
+                              gap: '0.75rem',
+                              marginTop: '0.25rem'
+                            }}>
+                              <div style={{ color: 'var(--text-secondary)' }}>
+                                Showing <strong style={{ color: 'var(--text-primary)' }}>{startTaskIndex + 1}</strong> to{' '}
+                                <strong style={{ color: 'var(--text-primary)' }}>{endTaskIndex}</strong> of{' '}
+                                <strong style={{ color: 'var(--text-primary)' }}>{totalTasks}</strong> tasks
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  style={{ padding: '0.25rem 0.55rem', fontSize: '0.75rem', opacity: safeTaskPage <= 1 ? 0.4 : 1 }}
+                                  disabled={safeTaskPage <= 1}
+                                  onClick={() => setTaskPage(1)}
+                                  title="First Page"
+                                >
+                                  «
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem', opacity: safeTaskPage <= 1 ? 0.4 : 1 }}
+                                  disabled={safeTaskPage <= 1}
+                                  onClick={() => setTaskPage(p => Math.max(1, p - 1))}
+                                  title="Previous Page"
+                                >
+                                  ‹ Prev
+                                </button>
+
+                                <div style={{ display: 'flex', gap: '0.25rem', margin: '0 0.25rem' }}>
+                                  {taskPageNumbers.map((p, idx) => (
+                                    typeof p === 'number' ? (
+                                      <button
+                                        type="button"
+                                        key={idx}
+                                        className={`btn ${safeTaskPage === p ? 'btn-primary' : 'btn-secondary'}`}
+                                        style={{
+                                          padding: '0.25rem 0.55rem',
+                                          fontSize: '0.75rem',
+                                          minWidth: '28px',
+                                          fontWeight: safeTaskPage === p ? 700 : 400
+                                        }}
+                                        onClick={() => setTaskPage(p)}
+                                      >
+                                        {p}
+                                      </button>
+                                    ) : (
+                                      <span key={idx} style={{ padding: '0.25rem', color: 'var(--text-secondary)' }}>
+                                        {p}
+                                      </span>
+                                    )
+                                  ))}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem', opacity: safeTaskPage >= totalTaskPages ? 0.4 : 1 }}
+                                  disabled={safeTaskPage >= totalTaskPages}
+                                  onClick={() => setTaskPage(p => Math.min(totalTaskPages, p + 1))}
+                                  title="Next Page"
+                                >
+                                  Next ›
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  style={{ padding: '0.25rem 0.55rem', fontSize: '0.75rem', opacity: safeTaskPage >= totalTaskPages ? 0.4 : 1 }}
+                                  disabled={safeTaskPage >= totalTaskPages}
+                                  onClick={() => setTaskPage(totalTaskPages)}
+                                  title="Last Page"
+                                >
+                                  »
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </div>
           )}

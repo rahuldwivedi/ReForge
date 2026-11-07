@@ -463,6 +463,12 @@ body {
   text-align: center;
 }
 
+.stat-card.completed .stat-value { color: var(--success); }
+.stat-card.in-progress .stat-value { color: var(--accent); }
+.stat-card.in-review .stat-value { color: #f59e0b; }
+.stat-card.blocked .stat-value { color: var(--danger); }
+.stat-card.not-started .stat-value { color: var(--text-secondary); }
+
 .stat-value {
   display: block;
   font-size: 1.5rem;
@@ -473,6 +479,42 @@ body {
 .stat-label {
   font-size: 0.75rem;
   color: var(--text-secondary);
+}
+
+.progress-table td code {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.progress-table th:nth-child(1),
+.progress-table td:nth-child(1) {
+  white-space: nowrap;
+  width: 100px;
+}
+
+.progress-table th:nth-child(2),
+.progress-table td:nth-child(2) {
+  white-space: nowrap;
+  width: 75px;
+}
+
+.progress-table th:nth-child(4),
+.progress-table td:nth-child(4) {
+  width: 140px;
+}
+
+.progress-table th:nth-child(5),
+.progress-table td:nth-child(5) {
+  white-space: nowrap;
+  width: 120px;
+}
+
+.progress-table th:nth-child(6),
+.progress-table td:nth-child(6) {
+  white-space: nowrap;
+  width: 130px;
 }
 
 .progress-bar {
