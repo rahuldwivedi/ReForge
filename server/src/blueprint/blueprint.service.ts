@@ -374,7 +374,11 @@ export class BlueprintService {
     // Handle leading slash from wildcard route parameter
     const pathStr = Array.isArray(documentPath) ? documentPath[0] : documentPath;
     const normalizedPath = typeof pathStr === 'string' && pathStr.startsWith('/') ? pathStr.slice(1) : pathStr;
-    const doc = docs.find(d => d.path === normalizedPath);
+    const doc = docs.find(d => 
+      d.path === normalizedPath ||
+      (normalizedPath === '00-START-HERE/README.md' && d.path === 'README.md') ||
+      (normalizedPath === 'README.md' && (d.path === '00-START-HERE/README.md' || d.path === 'README.md'))
+    );
     if (!doc) {
       throw new NotFoundException(`Document ${normalizedPath} not found in blueprint`);
     }

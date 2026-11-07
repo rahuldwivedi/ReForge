@@ -189,6 +189,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const handleSelectDocument = async (docPath: string) => {
     if (!selectedBlueprint) return;
     try {
+      setError(null);
       const res = await api.getBlueprintDocument(token, projectId, selectedBlueprint.blueprintId, docPath);
       setSelectedDocument({ path: docPath, content: res.content });
     } catch (err) {
@@ -552,13 +553,19 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
 
   return (
     <div className="blueprint-dashboard">
-      <div className="dashboard-header">
-        <button onClick={() => setSelectedBlueprint(null)} className="btn-back">← Back to Blueprints</button>
-        <h1>{selectedBlueprint.project.name}</h1>
-        <div className="blueprint-meta">
-          <span className={`status-badge status-${selectedBlueprint.status}`}>{selectedBlueprint.status}</span>
-          <span className={`quality-badge quality-${selectedBlueprint.quality.status}`}>{selectedBlueprint.quality.status}</span>
-          <span>Revision {selectedBlueprint.revision}</span>
+      <div className="dashboard-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+          <button onClick={() => setSelectedBlueprint(null)} className="btn btn-secondary btn-sm">
+            ← Back to Blueprints
+          </button>
+          <h1 style={{ fontSize: '1.5rem', fontWeight: 700, margin: 0 }}>{selectedBlueprint.project.name}</h1>
+          <div className="blueprint-meta" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <span className={`status-badge status-${selectedBlueprint.status}`}>{selectedBlueprint.status}</span>
+            <span className={`quality-badge quality-${selectedBlueprint.quality.status}`}>{selectedBlueprint.quality.status}</span>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', background: 'var(--bg-card)', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', border: '1px solid var(--border)' }}>
+              Revision {selectedBlueprint.revision}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -566,27 +573,38 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
         <div className="toolbar-tabs">
           <button 
             className={`tab-btn ${viewMode === 'documents' ? 'active' : ''}`}
-            onClick={() => setViewMode('documents')}
+            onClick={() => { setViewMode('documents'); setError(null); }}
           >
             📄 Documents
           </button>
           <button 
             className={`tab-btn ${viewMode === 'exports' ? 'active' : ''}`}
-            onClick={() => setViewMode('exports')}
+            onClick={() => { setViewMode('exports'); setError(null); }}
           >
             📦 Exports
           </button>
           <button 
             className={`tab-btn ${viewMode === 'progress' ? 'active' : ''}`}
-            onClick={() => setViewMode('progress')}
+            onClick={() => { setViewMode('progress'); setError(null); }}
           >
             📊 Progress
           </button>
         </div>
-        <button onClick={() => setSelectedBlueprint(null)} className="btn-secondary">Close</button>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
+      {error && (
+        <div className="alert alert-error" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontSize: '1.1rem', lineHeight: 1 }}
+            title="Dismiss error"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {viewMode === 'documents' && (
         <div className="blueprint-content">
@@ -607,16 +625,20 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                 <li key={group.section} className="doc-section">
                   <strong>{group.section}</strong>
                   <ul>
-                    {group.docs.map(doc => (
-                      <li key={doc}>
-                        <button
-                          className={`doc-link ${selectedDocument?.path === `${group.section}/${doc}` ? 'active' : ''}`}
-                          onClick={() => handleSelectDocument(`${group.section}/${doc}`)}
-                        >
-                          {doc}
-                        </button>
-                      </li>
-                    ))}
+                    {group.docs.map(doc => {
+                      const docPath = doc === 'README.md' ? 'README.md' : `${group.section}/${doc}`;
+                      const isActive = selectedDocument?.path === docPath || (doc === 'README.md' && (selectedDocument?.path === 'README.md' || selectedDocument?.path === '00-START-HERE/README.md'));
+                      return (
+                        <li key={doc}>
+                          <button
+                            className={`doc-link ${isActive ? 'active' : ''}`}
+                            onClick={() => handleSelectDocument(docPath)}
+                          >
+                            {doc}
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </li>
               ))}
