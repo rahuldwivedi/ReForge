@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api, BlueprintSummary, BlueprintDetail, BlueprintValidation, GenerateBlueprintDto, BlueprintExport, ProgressTracker, ProgressTask } from '../services/api';
+import { MarkdownViewer } from './MarkdownViewer';
 
 interface BlueprintDashboardProps {
   projectId: string;
@@ -327,21 +328,6 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const getStatusColor = (status: string) => STATUS_COLORS[status] || '#94a3b8';
   const getStatusLabel = (status: string) => STATUS_LABELS[status] || status;
 
-  const renderMarkdown = (content: string) => {
-    // Simple markdown rendering for preview
-    return content
-      .split('\n')
-      .map(line => {
-        if (line.startsWith('# ')) return <h1 key={line}>{line.slice(2)}</h1>;
-        if (line.startsWith('## ')) return <h2 key={line}>{line.slice(3)}</h2>;
-        if (line.startsWith('### ')) return <h3 key={line}>{line.slice(4)}</h3>;
-        if (line.startsWith('- ')) return <li key={line}>{line.slice(2)}</li>;
-        if (line.startsWith('  - ')) return <li key={line} style={{ marginLeft: '20px' }}>{line.slice(4)}</li>;
-        if (line.trim() === '') return <br key={line} />;
-        return <p key={line}>{line}</p>;
-      });
-  };
-
   if (!selectedBlueprint) {
     return (
       <div className="blueprint-dashboard">
@@ -641,9 +627,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
             {loading ? (
               <div className="loading">Loading document...</div>
             ) : selectedDocument ? (
-              <article className="markdown-content">
-                {renderMarkdown(selectedDocument.content)}
-              </article>
+              <MarkdownViewer content={selectedDocument.content} docPath={selectedDocument.path} />
             ) : (
               <div className="content-placeholder">
                 <h2>{selectedBlueprint.project.name}</h2>
