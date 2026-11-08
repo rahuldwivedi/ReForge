@@ -1,18 +1,25 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   api,
   type InvestigationSummary,
   type Finding,
-  type EvidenceRecord
+  type EvidenceRecord,
+  type AnalysisJob
 } from '../services/api.ts';
 
 interface InvestigationDashboardProps {
   token: string;
   projectId: string;
+  jobs?: AnalysisJob[];
   onGenerateBlueprint?: () => void;
 }
 
-export function InvestigationDashboard({ token, projectId, onGenerateBlueprint }: InvestigationDashboardProps) {
+export function InvestigationDashboard({
+  token,
+  projectId,
+  jobs = [],
+  onGenerateBlueprint
+}: InvestigationDashboardProps) {
   const [summary, setSummary] = useState<InvestigationSummary | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
   const [loading, setLoading] = useState(false);
@@ -35,17 +42,49 @@ export function InvestigationDashboard({ token, projectId, onGenerateBlueprint }
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
 
+  const activeJob = jobs.find((j) => j.status === 'running' || j.status === 'queued');
+
+  // Track completed jobs signature to detect when a job completes and findings should refresh
+  const completedJobsSignature = jobs
+    .filter((j) => j.status === 'completed')
+    .map((j) => `${j.jobId}:${j.currentMilestone || ''}`)
+    .sort()
+    .join('|');
+
+  const prevCompletedSignatureRef = useRef<string | null>(null);
+
   useEffect(() => {
     setCurrentPage(1);
   }, [categoryFilter, statusFilter, reviewFilter, search]);
 
   useEffect(() => {
+    prevCompletedSignatureRef.current = null;
     loadData();
   }, [projectId]);
 
   useEffect(() => {
     loadFindings();
   }, [projectId, categoryFilter, statusFilter, reviewFilter, search]);
+
+  // Auto-refresh summary and findings whenever an analysis job finishes (100% / completed)
+  useEffect(() => {
+    if (prevCompletedSignatureRef.current === null) {
+      prevCompletedSignatureRef.current = completedJobsSignature;
+      return;
+    }
+    if (prevCompletedSignatureRef.current !== completedJobsSignature) {
+      prevCompletedSignatureRef.current = completedJobsSignature;
+      loadData();
+      loadFindings();
+
+      // Follow-up reload after 1.5s to ensure full data consistency
+      const timer = setTimeout(() => {
+        loadData();
+        loadFindings();
+      }, 1500);
+      return () => clearTimeout(timer);
+    }
+  }, [completedJobsSignature]);
 
   async function loadData() {
     try {
@@ -79,7 +118,7 @@ export function InvestigationDashboard({ token, projectId, onGenerateBlueprint }
       const res = await api.getEvidence(token, projectId, evidenceId);
       setSelectedEvidence(res.evidence);
     } catch (err: any) {
-      alert(`Could not load evidence ${evidenceId}: ${err.message}`);
+      setError(`Could not load evidence ${evidenceId}: ${err.message}`);
     }
   }
 
@@ -94,7 +133,7 @@ export function InvestigationDashboard({ token, projectId, onGenerateBlueprint }
       setCorrectionNote('');
       await loadData();
     } catch (err: any) {
-      alert(`Failed to update review: ${err.message}`);
+      setError(`Failed to update review: ${err.message}`);
     }
   }
 
@@ -171,7 +210,25 @@ export function InvestigationDashboard({ token, projectId, onGenerateBlueprint }
             REA 6.9.0 static AST investigation findings, epistemic proofs, and confidence ratings.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          {activeJob && (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                backgroundColor: 'rgba(59, 130, 246, 0.15)',
+                color: '#60a5fa',
+                fontSize: '0.8125rem',
+                padding: '0.4rem 0.75rem',
+                borderRadius: '6px',
+                fontWeight: 600
+              }}
+            >
+              <span style={{ display: 'inline-block', animation: 'spin 1.5s linear infinite' }}>🔄</span>
+              {activeJob.status === 'queued' ? 'Analysis Queued...' : `Analyzing ${activeJob.progressPercent}%...`}
+            </span>
+          )}
           {onGenerateBlueprint && (
             <button className="btn btn-primary" onClick={onGenerateBlueprint}>
               📋 Generate Blueprint
@@ -332,8 +389,20 @@ export function InvestigationDashboard({ token, projectId, onGenerateBlueprint }
           <tbody>
             {findings.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                  No findings matching criteria. Run an investigation job above to discover features.
+                <td colSpan={7} style={{ padding: '2.5rem 1rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                  {activeJob ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem' }}>
+                      <div style={{ fontSize: '1.75rem', animation: 'spin 2s linear infinite', display: 'inline-block' }}>🔄</div>
+                      <div style={{ fontWeight: 600, color: '#60a5fa', fontSize: '0.95rem' }}>
+                        Analysis is currently running ({activeJob.status === 'queued' ? 'Queued' : `${activeJob.progressPercent}%`})...
+                      </div>
+                      <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                        REA 6.9.0 AST inspection in progress. Findings and evidence will appear automatically upon completion.
+                      </div>
+                    </div>
+                  ) : (
+                    'No findings matching criteria. Run an investigation job above to discover features.'
+                  )}
                 </td>
               </tr>
             ) : (

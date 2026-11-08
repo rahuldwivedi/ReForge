@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api, BlueprintSummary, BlueprintDetail, BlueprintValidation, GenerateBlueprintDto, BlueprintExport, ProgressTracker, ProgressTask } from '../services/api';
 import { MarkdownViewer } from './MarkdownViewer';
+import { ConfirmationModal } from './ConfirmationModal';
 
 interface BlueprintDashboardProps {
   projectId: string;
@@ -51,6 +52,13 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const [showGenerateModal, setShowGenerateModal] = useState(initialShowGenerateModal ?? false);
   const [acceptingAll, setAcceptingAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   useEffect(() => {
     if (initialShowGenerateModal) {
@@ -81,6 +89,17 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const [viewMode, setViewMode] = useState<ViewMode>('documents');
 
   useEffect(() => {
+    setSelectedBlueprint(null);
+    setSelectedDocument(null);
+    setValidation(null);
+    setTracker(null);
+    setExports([]);
+    setError(null);
+    setGenerateForm({
+      sourceArtifactId: '',
+      reviewedFindingIds: [],
+      generationOptions: { deterministic: true }
+    });
     loadBlueprints();
     loadSourceArtifacts();
     loadFindings();
@@ -200,18 +219,26 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     }
   };
 
-  const handleDeleteBlueprint = async (bpId: string) => {
-    if (!window.confirm('Are you sure you want to delete this blueprint?')) return;
-    try {
-      await api.deleteBlueprint(token, projectId, bpId);
-      await loadBlueprints();
-      if (selectedBlueprint?.blueprintId === bpId) {
-        setSelectedBlueprint(null);
-        setValidation(null);
+  const handleDeleteBlueprint = (bpId: string) => {
+    setConfirmDialog({
+      isOpen: true,
+      title: 'Delete Blueprint',
+      message: 'Are you sure you want to delete this blueprint? This action cannot be undone.',
+      confirmLabel: 'Delete Blueprint',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await api.deleteBlueprint(token, projectId, bpId);
+          await loadBlueprints();
+          if (selectedBlueprint?.blueprintId === bpId) {
+            setSelectedBlueprint(null);
+            setValidation(null);
+          }
+        } catch (err) {
+          setError('Failed to delete blueprint');
+        }
       }
-    } catch (err) {
-      setError('Failed to delete blueprint');
-    }
+    });
   };
 
   // Export handlers
@@ -280,14 +307,22 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     }
   };
 
-  const handleDeleteExport = async (exportId: string) => {
-    if (!window.confirm('Are you sure you want to delete this export?')) return;
-    try {
-      await api.deleteBlueprintExport(token, projectId, selectedBlueprint!.blueprintId, exportId);
-      await loadExports();
-    } catch (err) {
-      setError('Failed to delete export');
-    }
+  const handleDeleteExport = (exportId: string) => {
+    setConfirmDialog({
+      isOpen: true,
+      title: 'Delete Export',
+      message: 'Are you sure you want to delete this blueprint export archive?',
+      confirmLabel: 'Delete Export',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await api.deleteBlueprintExport(token, projectId, selectedBlueprint!.blueprintId, exportId);
+          await loadExports();
+        } catch (err) {
+          setError('Failed to delete export');
+        }
+      }
+    });
   };
 
   // Progress tracker handlers
@@ -555,6 +590,14 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
             </div>
           </div>
         )}
+        <ConfirmationModal
+          isOpen={!!confirmDialog?.isOpen}
+          title={confirmDialog?.title}
+          message={confirmDialog?.message || ''}
+          confirmLabel={confirmDialog?.confirmLabel}
+          onConfirm={confirmDialog?.onConfirm || (() => {})}
+          onCancel={() => setConfirmDialog(null)}
+        />
       </div>
     );
   }
@@ -1198,6 +1241,14 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
           </div>
         </div>
       )}
+      <ConfirmationModal
+        isOpen={!!confirmDialog?.isOpen}
+        title={confirmDialog?.title}
+        message={confirmDialog?.message || ''}
+        confirmLabel={confirmDialog?.confirmLabel}
+        onConfirm={confirmDialog?.onConfirm || (() => {})}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </div>
   );
 };

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, type AnalysisJob, type SourceArtifact } from '../services/api.ts';
+import { ConfirmationModal } from './ConfirmationModal.tsx';
 
 interface JobProgressDashboardProps {
   token: string;
@@ -19,6 +20,7 @@ export function JobProgressDashboard({
   onRefreshArtifacts
 }: JobProgressDashboardProps) {
   const [submittingForArtifact, setSubmittingForArtifact] = useState<string | null>(null);
+  const [artifactToDelete, setArtifactToDelete] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function handleStartJob(artifactId: string) {
@@ -40,8 +42,14 @@ export function JobProgressDashboard({
     }
   }
 
-  async function handleDeleteArtifact(artifactId: string) {
-    if (!confirm('Are you sure you want to delete this artifact?')) return;
+  function handleDeleteArtifact(artifactId: string) {
+    setArtifactToDelete(artifactId);
+  }
+
+  async function confirmDeleteArtifact() {
+    if (!artifactToDelete) return;
+    const artifactId = artifactToDelete;
+    setArtifactToDelete(null);
     try {
       await api.deleteArtifact(token, projectId, artifactId);
       onRefreshArtifacts();
@@ -170,6 +178,15 @@ export function JobProgressDashboard({
           </div>
         )}
       </div>
+
+      <ConfirmationModal
+        isOpen={!!artifactToDelete}
+        title="Delete Artifact"
+        message="Are you sure you want to delete this artifact? This will remove the uploaded file from the project."
+        confirmLabel="Delete Artifact"
+        onConfirm={confirmDeleteArtifact}
+        onCancel={() => setArtifactToDelete(null)}
+      />
     </div>
   );
 }

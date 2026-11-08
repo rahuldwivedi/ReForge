@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { api, type Project, type User, type SourceArtifact, type AnalysisJob } from './services/api.ts';
 import { CapabilityBadge } from './components/CapabilityBadge.tsx';
 import { ArtifactUploadForm } from './components/ArtifactUploadForm.tsx';
@@ -6,6 +6,7 @@ import { JobProgressDashboard } from './components/JobProgressDashboard.tsx';
 import { InvestigationDashboard } from './components/InvestigationDashboard.tsx';
 import { BlueprintDashboard } from './components/BlueprintDashboard.tsx';
 import { NotificationCenter } from './components/NotificationCenter.tsx';
+import { ConfirmationModal } from './components/ConfirmationModal.tsx';
 
 export function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem('reforge_token'));
@@ -46,20 +47,44 @@ export function App() {
     }
   }, [token]);
 
+  const prevJobsRef = useRef<AnalysisJob[]>([]);
+
+  const hasActiveJobs = jobs.some((j) => j.status === 'running' || j.status === 'queued');
+
   useEffect(() => {
     setShowUploadModal(false);
     if (token && selectedProject) {
       loadArtifacts(token, selectedProject._id);
       loadJobs(selectedProject._id);
+      // Fast polling (1000ms) during active analysis, 2500ms when idle
+      const pollInterval = hasActiveJobs ? 1000 : 2500;
       const interval = setInterval(() => {
         loadJobs(selectedProject._id);
-      }, 2500);
+      }, pollInterval);
       return () => clearInterval(interval);
     } else {
       setArtifacts([]);
       setJobs([]);
+      prevJobsRef.current = [];
     }
-  }, [token, selectedProject]);
+  }, [token, selectedProject, hasActiveJobs]);
+
+  // When analysis jobs transition to completed/failed, auto-refresh artifacts list
+  useEffect(() => {
+    if (!token || !selectedProject) return;
+    const prev = prevJobsRef.current;
+    prevJobsRef.current = jobs;
+
+    const hasNewCompletion = jobs.some((j) => {
+      if (j.status !== 'completed' && j.status !== 'failed') return false;
+      const old = prev.find((p) => p.jobId === j.jobId);
+      return !old || old.status === 'running' || old.status === 'queued';
+    });
+
+    if (hasNewCompletion && prev.length > 0) {
+      loadArtifacts(token, selectedProject._id);
+    }
+  }, [jobs, token, selectedProject]);
 
   async function loadJobs(projId: string) {
     if (!token) return;
@@ -162,9 +187,17 @@ export function App() {
     }
   }
 
-  async function handleDeleteProject(id: string) {
+  const [projectToDelete, setProjectToDelete] = useState<string | null>(null);
+
+  function handleDeleteProject(id: string) {
     if (!token) return;
-    if (!confirm('Are you sure you want to delete this project?')) return;
+    setProjectToDelete(id);
+  }
+
+  async function confirmDeleteProject() {
+    if (!token || !projectToDelete) return;
+    const id = projectToDelete;
+    setProjectToDelete(null);
     try {
       await api.deleteProject(token, id);
       setProjects((prev) => prev.filter((p) => p._id !== id));
@@ -220,7 +253,7 @@ export function App() {
         <div>
           {user ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-              <NotificationCenter jobs={jobs} onCancelJob={handleCancelJob} />
+              <NotificationCenter jobs={jobs} artifacts={artifacts} onCancelJob={handleCancelJob} />
               <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                 {user.email}
               </span>
@@ -334,6 +367,7 @@ export function App() {
                 </div>
               )}
               <BlueprintDashboard
+                key={selectedProject._id}
                 projectId={selectedProject._id}
                 token={token!}
                 initialShowGenerateModal={openBlueprintModal}
@@ -446,6 +480,7 @@ export function App() {
             <InvestigationDashboard
               token={token!}
               projectId={selectedProject._id}
+              jobs={jobs}
               onGenerateBlueprint={() => {
                 setOpenBlueprintModal(true);
                 setActiveNavTab('blueprints');
@@ -569,6 +604,15 @@ export function App() {
             </div>
           </div>
         )}
+
+        <ConfirmationModal
+          isOpen={!!projectToDelete}
+          title="Delete Project"
+          message="Are you sure you want to delete this project? All associated artifacts, investigation evidence, and blueprints will be permanently removed."
+          confirmLabel="Delete Project"
+          onConfirm={confirmDeleteProject}
+          onCancel={() => setProjectToDelete(null)}
+        />
       </main>
     </div>
   );
