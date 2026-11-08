@@ -266,7 +266,11 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${selectedBlueprint!.blueprintId}-export-${exportId}.zip`;
+      const projectName = selectedBlueprint?.project?.name;
+      const safeProjectName = projectName
+        ? projectName.replace(/[/\\?%*:|"<>]/g, '-').trim()
+        : `${selectedBlueprint!.blueprintId}-export-${exportId}`;
+      a.download = `${safeProjectName}.zip`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
