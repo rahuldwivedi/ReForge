@@ -377,7 +377,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     <td><span className={`quality-badge quality-${bp.quality.status}`}>{bp.quality.status}</span></td>
                     <td>{bp.generatedAt ? new Date(bp.generatedAt).toLocaleString() : bp.createdAt}</td>
                     <td>
-                      <button onClick={(e) => { e.stopPropagation(); handleDeleteBlueprint(bp.blueprintId); }} className="btn-danger btn-sm">Delete</button>
+                      <button onClick={(e) => { e.stopPropagation(); handleDeleteBlueprint(bp.blueprintId); }} className="btn btn-danger btn-sm">Delete</button>
                     </td>
                   </tr>
                 ))}
@@ -705,7 +705,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
           <div className="exports-header">
             <h2>Blueprint Exports</h2>
             <button 
-              className="btn-primary" 
+              className="btn btn-primary" 
               onClick={handleGenerateExport}
               disabled={generatingExport || !selectedBlueprint}
             >
@@ -748,14 +748,14 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                       <div className="action-buttons">
                         {exp.status === 'completed' && (
                           <button 
-                            className="btn-primary btn-sm"
+                            className="btn btn-primary btn-sm"
                             onClick={() => handleDownloadExport(exp.exportId)}
                           >
                             Download
                           </button>
                         )}
                         <button 
-                          className="btn-danger btn-sm"
+                          className="btn btn-danger btn-sm"
                           onClick={() => handleDeleteExport(exp.exportId)}
                           disabled={exp.status === 'generating'}
                         >
