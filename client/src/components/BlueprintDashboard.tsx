@@ -45,6 +45,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const [validation, setValidation] = useState<BlueprintValidation | null>(null);
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [enrichingRetry, setEnrichingRetry] = useState(false);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const getAIConsent = () => ({
     externalLlmEnabled: true,
@@ -74,6 +75,8 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const [showGenerateModal, setShowGenerateModal] = useState(initialShowGenerateModal ?? false);
   const [acceptingAll, setAcceptingAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [editingDescription, setEditingDescription] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
     title: string;
@@ -121,7 +124,38 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
       onCloseGenerateModal();
     }
   };
-  
+
+  const handleSaveTitle = async (newTitle: string) => {
+    const trimmed = newTitle.trim();
+    if (!trimmed) {
+      setError('Title must not be empty');
+      return;
+    }
+    if (!selectedBlueprint) return;
+    try {
+      setError(null);
+      await api.updateBlueprintProject(token, projectId, selectedBlueprint.blueprintId, { name: trimmed });
+      setSelectedBlueprint(prev => prev ? { ...prev, project: { ...prev.project, name: trimmed } } : null);
+    } catch (err: any) {
+      setError(err.message || 'Failed to update title');
+    } finally {
+      setEditingTitle(false);
+    }
+  };
+
+  const handleSaveDescription = async (newDescription: string) => {
+    if (!selectedBlueprint) return;
+    try {
+      setError(null);
+      await api.updateBlueprintProject(token, projectId, selectedBlueprint.blueprintId, { description: newDescription });
+      setSelectedBlueprint(prev => prev ? { ...prev, project: { ...prev.project, description: newDescription } } : null);
+    } catch (err: any) {
+      setError(err.message || 'Failed to update description');
+    } finally {
+      setEditingDescription(false);
+    }
+  };
+
   // Export state
   const [exports, setExports] = useState<BlueprintExport[]>([]);
   const [exportLoading, setExportLoading] = useState(false);
@@ -133,9 +167,15 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const [updatingTask, setUpdatingTask] = useState<string | null>(null);
   const [taskPage, setTaskPage] = useState(1);
   const [taskPageSize, setTaskPageSize] = useState(5);
+  const [taskFilterStatus, setTaskFilterStatus] = useState<string | null>(null);
+  const [taskSearchQuery, setTaskSearchQuery] = useState('');
+  const [collapsedPhases, setCollapsedPhases] = useState<Record<string, boolean>>({});
   
   // View mode
   const [viewMode, setViewMode] = useState<ViewMode>('documents');
+
+  // Document search
+  const [docSearch, setDocSearch] = useState('');
 
   useEffect(() => {
     setSelectedBlueprint(null);
@@ -468,9 +508,60 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const getStatusColor = (status: string) => STATUS_COLORS[status] || '#94a3b8';
   const getStatusLabel = (status: string) => STATUS_LABELS[status] || status;
 
+  const renderFullscreenOverlay = () => {
+    if (!generating && !enrichingRetry) return null;
+    return (
+      <div 
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 999999,
+          backgroundColor: 'rgba(10, 15, 29, 0.88)',
+          backdropFilter: 'blur(10px)',
+          WebkitBackdropFilter: 'blur(10px)',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '2rem',
+          pointerEvents: 'all',
+          userSelect: 'none'
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="blob-card" style={{ width: '130px', height: '130px', marginBottom: '1.75rem' }}>
+          <div className="blob" style={{ width: '95px', height: '95px', padding: '12px' }}></div>
+        </div>
+        <div style={{
+          fontWeight: 700,
+          fontSize: '1.35rem',
+          color: (enrichingRetry || generateForm.generationOptions?.enableAI) ? '#c084fc' : '#60a5fa',
+          marginBottom: '0.65rem',
+          textAlign: 'center'
+        }}>
+          {enrichingRetry
+            ? '⚡ AI is re-synthesizing deep architectural blueprints & narratives...'
+            : generateForm.generationOptions?.enableAI
+              ? '⚡ AI is synthesizing deep architectural blueprint & documents...'
+              : '🛡️ Synthesizing deterministic blueprint & documents...'}
+        </div>
+        <div style={{
+          fontSize: '0.9375rem',
+          color: 'var(--text-secondary)',
+          textAlign: 'center',
+          maxWidth: '480px',
+          lineHeight: 1.6
+        }}>
+          Synthesizing complete 20-file blueprint suite with PRD, architecture, schemas, and tasks. Please wait...
+        </div>
+      </div>
+    );
+  };
+
   if (!selectedBlueprint) {
     return (
       <div className="blueprint-dashboard">
+        {renderFullscreenOverlay()}
         <div className="dashboard-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
             <button onClick={onBack} className="btn btn-secondary btn-back" style={{ marginBottom: '0.75rem' }}>
@@ -756,7 +847,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                       />
                       <div>
                         <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                          🛡️ Offline Deterministic
+                          🛡️ Deterministic Engine
                         </div>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
                           Pure rule-based static extraction from AST/binary metadata without external AI calls.
@@ -765,21 +856,6 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     </label>
                   </div>
                 </div>
-                {generating && (
-                  <div style={{ textAlign: 'center', padding: '1.25rem 0' }}>
-                    <div className="blob-card">
-                      <div className="blob"></div>
-                    </div>
-                    <div style={{ fontWeight: 600, color: generateForm.generationOptions?.enableAI ? '#c084fc' : '#60a5fa', marginTop: '0.85rem', fontSize: '0.95rem' }}>
-                      {generateForm.generationOptions?.enableAI
-                        ? '⚡ AI is synthesizing deep architectural blueprint & documents...'
-                        : '🛡️ Synthesizing deterministic blueprint & documents...'}
-                    </div>
-                    <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '0.35rem' }}>
-                      Generating 20-file blueprint suite with PRD, architecture, schemas, and tasks...
-                    </div>
-                  </div>
-                )}
                 {error && <div className="alert alert-error" style={{ marginBottom: '1rem' }}>{error}</div>}
                 <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
                   <button type="button" className="btn btn-secondary" onClick={handleCloseModal} disabled={generating}>Cancel</button>
@@ -805,6 +881,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
 
   return (
     <div className="blueprint-dashboard">
+      {renderFullscreenOverlay()}
       <div className="dashboard-header blueprint-dashboard-header-centered">
         <div style={{ justifySelf: 'start' }}>
           <button
@@ -817,10 +894,26 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
           </button>
         </div>
 
-        <div style={{ justifySelf: 'center', textAlign: 'center' }}>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: 0, lineHeight: 1.2, color: 'var(--text-primary)' }}>
-            {selectedBlueprint.project.name}
-          </h1>
+        <div style={{ justifySelf: 'center', textAlign: 'center', pointerEvents: 'none' }}>
+          {editingTitle ? (
+            <input
+              type="text"
+              className="form-control"
+              style={{ fontSize: '1.75rem', fontWeight: 700, textAlign: 'center', width: '100%', maxWidth: '600px', background: 'transparent', border: '2px solid var(--primary)', borderRadius: '4px', padding: '0.25rem 0.5rem', color: 'var(--text-primary)', pointerEvents: 'auto' }}
+              defaultValue={selectedBlueprint.project.name}
+              onBlur={(e) => handleSaveTitle(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') handleSaveTitle(e.currentTarget.value); if (e.key === 'Escape') setEditingTitle(false); }}
+              autoFocus
+            />
+          ) : (
+            <h1
+              style={{ fontSize: '1.75rem', fontWeight: 700, margin: 0, lineHeight: 1.2, color: 'var(--text-primary)', cursor: 'text', pointerEvents: 'auto', userSelect: 'none' }}
+              onDoubleClick={(e) => { e.stopPropagation(); setEditingTitle(true); }}
+              onClick={(e) => { e.stopPropagation(); }}  // Prevent parent click handlers
+            >
+              {selectedBlueprint.project.name}
+            </h1>
+          )}
         </div>
 
         <div className="blueprint-meta" style={{ justifySelf: 'end', display: 'flex', alignItems: 'center', gap: '0.6rem', whiteSpace: 'nowrap' }}>
@@ -861,7 +954,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
         </div>
       </div>
 
-      {error && (
+{error && (
         <div className="alert alert-error" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
           <span>{error}</span>
           <button
@@ -875,10 +968,76 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
         </div>
       )}
 
+      {/* AI Enrichment Status Banner */}
+      {selectedBlueprint && selectedBlueprint.aiEnrichment && 
+       (selectedBlueprint.aiEnrichment.status === 'timed_out' || selectedBlueprint.aiEnrichment.status === 'failed') && (
+        <div className="alert alert-warning" style={{ 
+          display: 'flex', 
+          justifyContent: 'space-between', 
+          alignItems: 'center', 
+          marginBottom: '1.25rem',
+          backgroundColor: 'rgba(245, 158, 11, 0.15)',
+          borderColor: '#f59e0b',
+          color: '#f59e0b'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '1.1rem' }}>⚠️</span>
+            <span style={{ fontWeight: 500 }}>
+              AI Generation {selectedBlueprint.aiEnrichment.status === 'timed_out' ? 'Timed Out' : 'Failed'}:
+            </span>
+            <span style={{ fontSize: '0.875rem', opacity: 0.9 }}>
+              Blueprint synthesized using the Deterministic Engine. All extracted components, endpoints, and DDLs are preserved.
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            {enrichingRetry && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <div className="blob-card" style={{ width: '48px', height: '48px' }}>
+                  <div className="blob" style={{ width: '38px', height: '38px', padding: '5px' }}></div>
+                </div>
+                <span style={{ fontSize: '0.875rem', color: '#f59e0b' }}>Retrying AI Enrichment...</span>
+              </div>
+            )}
+            {!enrichingRetry && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={async () => {
+                  try {
+                    setError(null);
+                    setEnrichingRetry(true);
+                    await api.enrichBlueprint(token, projectId, selectedBlueprint.blueprintId, {});
+                    // Refresh the blueprint
+                    const refreshed = await api.getBlueprint(token, projectId, selectedBlueprint.blueprintId);
+                    setSelectedBlueprint(refreshed.blueprint);
+                  } catch (err: any) {
+                    setError(err.message || 'Failed to retry AI enrichment');
+                  } finally {
+                    setEnrichingRetry(false);
+                  }
+                }}
+                disabled={generating}
+                style={{ whiteSpace: 'nowrap' }}
+              >
+                ⚡ Retry AI Enrichment
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {viewMode === 'documents' && (
         <div className="blueprint-content">
           <aside className="document-sidebar">
             <h3>Documents</h3>
+            <input
+              type="text"
+              className="form-control"
+              placeholder="Search documents..."
+              value={docSearch}
+              onChange={(e) => setDocSearch(e.target.value)}
+              style={{ marginBottom: '0.75rem', fontSize: '0.8125rem' }}
+            />
             <ul className="document-tree">
               {[
                 { section: '00-START-HERE', docs: ['README.md', 'HOW-TO-USE.md', 'FIRST-PROMPT.md'] },
@@ -890,27 +1049,33 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                 { section: '07-PROGRESS', docs: ['PROGRESS_TRACKER.md', 'DECISIONS.md', 'BLOCKERS.md'] },
                 { section: '08-TESTING', docs: ['ACCEPTANCE-CRITERIA.md', 'TEST-PLAN.md'] },
                 { section: '09-AGENT-HANDOFF', docs: ['AGENTS.md', 'CLAUDE.md', 'PHASE-PROMPTS.md', 'IMPLEMENTATION-RULES.md'] }
-              ].map(group => (
-                <li key={group.section} className="doc-section">
-                  <strong>{group.section}</strong>
-                  <ul>
-                    {group.docs.map(doc => {
-                      const docPath = doc === 'README.md' ? 'README.md' : `${group.section}/${doc}`;
-                      const isActive = selectedDocument?.path === docPath || (doc === 'README.md' && (selectedDocument?.path === 'README.md' || selectedDocument?.path === '00-START-HERE/README.md'));
-                      return (
-                        <li key={doc}>
-                          <button
-                            className={`doc-link ${isActive ? 'active' : ''}`}
-                            onClick={() => handleSelectDocument(docPath)}
-                          >
-                            {doc}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </li>
-              ))}
+              ].map(group => {
+                const filteredDocs = group.docs.filter(doc =>
+                  doc.toLowerCase().includes(docSearch.toLowerCase())
+                );
+                if (filteredDocs.length === 0) return null;
+                return (
+                  <li key={group.section} className="doc-section">
+                    <strong>{group.section}</strong>
+                    <ul>
+                      {filteredDocs.map(doc => {
+                        const docPath = doc === 'README.md' ? 'README.md' : `${group.section}/${doc}`;
+                        const isActive = selectedDocument?.path === docPath || (doc === 'README.md' && (selectedDocument?.path === 'README.md' || selectedDocument?.path === '00-START-HERE/README.md'));
+                        return (
+                          <li key={doc}>
+                            <button
+                              className={`doc-link ${isActive ? 'active' : ''}`}
+                              onClick={() => handleSelectDocument(docPath)}
+                            >
+                              {doc}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </li>
+                );
+              })}
             </ul>
           </aside>
 
@@ -921,31 +1086,149 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
               <MarkdownViewer content={selectedDocument.content} docPath={selectedDocument.path} />
             ) : (
               <div className="content-placeholder">
-                <h2>{selectedBlueprint.project.name}</h2>
-                <p>{selectedBlueprint.project.description}</p>
-                <div className="quick-stats">
-                  <div className="stat"><strong>{selectedBlueprint.counts.findings}</strong> Findings</div>
-                  <div className="stat"><strong>{selectedBlueprint.counts.evidence}</strong> Evidence Records</div>
-                  <div className="stat"><strong>{selectedBlueprint.counts.requirements}</strong> Requirements</div>
-                  <div className="stat"><strong>{selectedBlueprint.counts.tasks}</strong> Tasks</div>
-                  <div className="stat"><strong>{selectedBlueprint.counts.phases}</strong> Phases</div>
-                </div>
-                {validation && (
-                  <div className="validation-summary">
-                    <h3>Validation</h3>
-                    <div className={`validation-status ${validation.passed ? 'passed' : 'failed'}`}>
-                      {validation.passed ? '✅ Passed' : '❌ Failed'}
+                <div className="blueprint-overview-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '1rem' }}>
+                    <div>
+                      <h2 style={{ fontSize: '1.65rem', fontWeight: 700, margin: '0 0 0.4rem 0', color: 'var(--text-primary)' }}>
+                        {selectedBlueprint.project.name}
+                      </h2>
+                      {editingDescription ? (
+                        <textarea
+                          className="form-control"
+                          style={{ minHeight: '80px', fontSize: '0.9375rem', color: 'var(--text-primary)', background: 'var(--bg-primary)', border: '2px solid var(--primary)', borderRadius: '4px', padding: '0.5rem', width: '100%', resize: 'vertical' }}
+                          defaultValue={selectedBlueprint.project.description}
+                          onBlur={(e) => handleSaveDescription(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Escape') setEditingDescription(false); }}
+                          autoFocus
+                        />
+                      ) : (
+                        <p
+                          style={{ color: 'var(--text-secondary)', fontSize: '0.9375rem', margin: 0, cursor: 'text', lineHeight: 1.5 }}
+                          onDoubleClick={(e) => { e.stopPropagation(); setEditingDescription(true); }}
+                          onClick={(e) => { e.stopPropagation(); }}
+                          title="Double-click to edit description"
+                        >
+                          {(selectedBlueprint.project.description || '')
+                            .split('\n\n[Proposed Architecture Narrative')[0]
+                            .split('[Proposed Architecture Narrative')[0]
+                            .trim() || <em style={{ color: 'var(--text-muted)' }}>No description — double-click to add</em>}
+                        </p>
+                      )}
                     </div>
-                    {validation.errors.length > 0 && (
-                      <ul className="error-list">
-                        {validation.errors.map((e, i) => <li key={i}>{e}</li>)}
-                      </ul>
+                    {selectedBlueprint.project.targetStack && (
+                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        {selectedBlueprint.project.targetStack.frontend && (
+                          <span className="badge" style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}>
+                            Frontend: {selectedBlueprint.project.targetStack.frontend}
+                          </span>
+                        )}
+                        {selectedBlueprint.project.targetStack.backend && (
+                          <span className="badge" style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}>
+                            Backend: {selectedBlueprint.project.targetStack.backend}
+                          </span>
+                        )}
+                        {selectedBlueprint.project.targetStack.database && (
+                          <span className="badge" style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}>
+                            DB: {selectedBlueprint.project.targetStack.database}
+                          </span>
+                        )}
+                      </div>
                     )}
-                    {validation.warnings.length > 0 && (
-                      <ul className="warning-list">
-                        {validation.warnings.map((w, i) => <li key={i}>{w}</li>)}
-                      </ul>
-                    )}
+                  </div>
+
+                  <div className="blueprint-stats-grid">
+                    <div className="blueprint-stat-item">
+                      <span className="val">{selectedBlueprint.counts.findings}</span>
+                      <span className="lbl">🔍 Findings</span>
+                    </div>
+                    <div className="blueprint-stat-item">
+                      <span className="val">{selectedBlueprint.counts.evidence}</span>
+                      <span className="lbl">📑 Evidence</span>
+                    </div>
+                    <div className="blueprint-stat-item">
+                      <span className="val">{selectedBlueprint.counts.requirements}</span>
+                      <span className="lbl">📋 Requirements</span>
+                    </div>
+                    <div className="blueprint-stat-item">
+                      <span className="val">{selectedBlueprint.counts.tasks}</span>
+                      <span className="lbl">⚡ Tasks</span>
+                    </div>
+                    <div className="blueprint-stat-item">
+                      <span className="val">{selectedBlueprint.counts.phases}</span>
+                      <span className="lbl">📦 Phases</span>
+                    </div>
+                  </div>
+
+                  {validation && (
+                    <div className="validation-card">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <h4>Specification Quality & Validation</h4>
+                        <span className={`quality-badge quality-${validation.passed ? 'pass' : 'fail'}`}>
+                          {validation.passed ? '✅ Quality Passed' : '❌ Quality Issues'}
+                        </span>
+                      </div>
+                      {validation.warnings.length > 0 && (
+                        <div className="validation-issues-list">
+                          {validation.warnings.map((w, i) => (
+                            <div key={i} className="validation-issue-item">
+                              <span>⚠️</span>
+                              <span>{w}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {validation.errors.length > 0 && (
+                        <div className="validation-issues-list" style={{ marginTop: '0.5rem' }}>
+                          {validation.errors.map((e, i) => (
+                            <div key={i} className="validation-issue-item" style={{ background: 'rgba(239, 68, 68, 0.1)', borderColor: 'rgba(239, 68, 68, 0.3)', color: '#fca5a5' }}>
+                              <span>❌</span>
+                              <span>{e}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="quick-doc-actions">
+                    <button 
+                      className="btn btn-primary"
+                      onClick={() => handleSelectDocument('README.md')}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.875rem' }}
+                    >
+                      📖 Read README.md
+                    </button>
+                    <button 
+                      className="btn btn-secondary"
+                      onClick={() => handleSelectDocument('04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md')}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.875rem' }}
+                    >
+                      📐 System Architecture
+                    </button>
+                    <button 
+                      className="btn btn-secondary"
+                      onClick={() => setViewMode('progress')}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.875rem' }}
+                    >
+                      🎯 Execution Tracker ({selectedBlueprint.counts.tasks} Tasks)
+                    </button>
+                  </div>
+                </div>
+
+                {selectedBlueprint.aiEnrichment?.architectureNarrative && (
+                  <div className="blueprint-overview-card" style={{ marginTop: '1.5rem', borderColor: 'rgba(192, 132, 252, 0.3)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
+                      <span style={{ fontSize: '1.25rem' }}>⚡</span>
+                      <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#c084fc' }}>
+                        AI Architecture Modernization Advisory
+                      </h3>
+                    </div>
+                    <div style={{ maxHeight: '420px', overflowY: 'auto', paddingRight: '0.5rem' }}>
+                      <MarkdownViewer 
+                        content={selectedBlueprint.aiEnrichment.architectureNarrative} 
+                        docPath="04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md" 
+                      />
+                    </div>
                   </div>
                 )}
               </div>
@@ -1054,38 +1337,118 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
 
           {tracker && (
             <div className="progress-content">
-              <div className="progress-stats">
-                <div className="stat-card completed">
+              <div className="progress-stats" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                <div 
+                  className="stat-card completed"
+                  style={{ cursor: taskFilterStatus !== 'done' ? 'pointer' : 'default', opacity: taskFilterStatus === 'done' ? 0.6 : 1 }}
+                  onClick={() => setTaskFilterStatus(taskFilterStatus === 'done' ? null : 'done')}
+                  title={taskFilterStatus === 'done' ? 'Click to clear filter' : 'Filter by Done'}
+                >
                   <span className="stat-value">{tracker.completedTasks}</span>
                   <span className="stat-label">Completed</span>
                 </div>
-                <div className="stat-card in-progress">
+                <div 
+                  className="stat-card in-progress"
+                  style={{ cursor: taskFilterStatus !== 'in_progress' ? 'pointer' : 'default', opacity: taskFilterStatus === 'in_progress' ? 0.6 : 1 }}
+                  onClick={() => setTaskFilterStatus(taskFilterStatus === 'in_progress' ? null : 'in_progress')}
+                  title={taskFilterStatus === 'in_progress' ? 'Click to clear filter' : 'Filter by In Progress'}
+                >
                   <span className="stat-value">{tracker.inProgressTasks}</span>
                   <span className="stat-label">In Progress</span>
                 </div>
-                <div className="stat-card in-review">
+                <div 
+                  className="stat-card in-review"
+                  style={{ cursor: taskFilterStatus !== 'in_review' ? 'pointer' : 'default', opacity: taskFilterStatus === 'in_review' ? 0.6 : 1 }}
+                  onClick={() => setTaskFilterStatus(taskFilterStatus === 'in_review' ? null : 'in_review')}
+                  title={taskFilterStatus === 'in_review' ? 'Click to clear filter' : 'Filter by In Review'}
+                >
                   <span className="stat-value">{tracker.inReviewTasks}</span>
                   <span className="stat-label">In Review</span>
                 </div>
-                <div className="stat-card blocked">
+                <div 
+                  className="stat-card blocked"
+                  style={{ cursor: taskFilterStatus !== 'blocked' ? 'pointer' : 'default', opacity: taskFilterStatus === 'blocked' ? 0.6 : 1 }}
+                  onClick={() => setTaskFilterStatus(taskFilterStatus === 'blocked' ? null : 'blocked')}
+                  title={taskFilterStatus === 'blocked' ? 'Click to clear filter' : 'Filter by Blocked'}
+                >
                   <span className="stat-value">{tracker.blockedTasks}</span>
                   <span className="stat-label">Blocked</span>
                 </div>
-                <div className="stat-card not-started">
+                <div 
+                  className="stat-card not-started"
+                  style={{ cursor: taskFilterStatus !== 'not_started' ? 'pointer' : 'default', opacity: taskFilterStatus === 'not_started' ? 0.6 : 1 }}
+                  onClick={() => setTaskFilterStatus(taskFilterStatus === 'not_started' ? null : 'not_started')}
+                  title={taskFilterStatus === 'not_started' ? 'Click to clear filter' : 'Filter by Not Started'}
+                >
                   <span className="stat-value">{tracker.notStartedTasks}</span>
                   <span className="stat-label">Not Started</span>
                 </div>
               </div>
 
+              {/* Next Recommended Task Callout */}
+              {(() => {
+                const completedTaskIds = new Set(tracker.tasks.filter(t => t.status === 'done').map(t => t.taskId));
+                const nextTask = tracker.tasks.find(t => 
+                  t.status === 'not_started' && 
+                  t.dependsOn.every(dep => completedTaskIds.has(dep))
+                );
+                if (nextTask) {
+                  return (
+                    <div className="card" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', borderColor: 'var(--primary)', marginBottom: '1rem', padding: '1rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          <span className="badge badge-primary">🎯 Next Actionable Task</span>
+                          <strong>{nextTask.taskId}: {nextTask.title}</strong>
+                          <span style={{ color: 'var(--text-secondary)', fontSize: '0.8125rem' }}>({nextTask.phaseId})</span>
+                        </div>
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => handleUpdateTaskStatus(nextTask.taskId, 'in_progress')}
+                          disabled={updatingTask === nextTask.taskId}
+                        >
+                          Start Task
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+
               <div className="progress-tasks">
                 {(() => {
-                  const tasks = tracker.tasks;
-                  const totalTasks = tasks.length;
+                  // Filter tasks by status and search query
+                  let filteredTasks = tracker.tasks;
+                  if (taskFilterStatus) {
+                    filteredTasks = filteredTasks.filter(t => t.status === taskFilterStatus);
+                  }
+                  if (taskSearchQuery.trim()) {
+                    const query = taskSearchQuery.toLowerCase();
+                    filteredTasks = filteredTasks.filter(t => 
+                      t.taskId.toLowerCase().includes(query) ||
+                      t.title.toLowerCase().includes(query) ||
+                      t.phaseId.toLowerCase().includes(query)
+                    );
+                  }
+                  
+                  // Group tasks by phase for collapsible sections
+                  const phaseGroups: Record<string, typeof filteredTasks> = {};
+                  filteredTasks.forEach(task => {
+                    if (!phaseGroups[task.phaseId]) {
+                      phaseGroups[task.phaseId] = [];
+                    }
+                    phaseGroups[task.phaseId].push(task);
+                  });
+                  const phaseOrder = Object.keys(phaseGroups).sort();
+                  
+                  const totalTasks = filteredTasks.length;
                   const totalTaskPages = Math.max(1, Math.ceil(totalTasks / taskPageSize));
                   const safeTaskPage = Math.min(Math.max(1, taskPage), totalTaskPages);
                   const startTaskIndex = (safeTaskPage - 1) * taskPageSize;
                   const endTaskIndex = Math.min(startTaskIndex + taskPageSize, totalTasks);
-                  const paginatedTasks = tasks.slice(startTaskIndex, endTaskIndex);
+                  
+                  // Flatten filtered tasks for pagination
+                  const allFilteredTasks = phaseOrder.flatMap(phase => phaseGroups[phase]);
 
                   const getTaskPageNumbers = (current: number, total: number): (number | string)[] => {
                     if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
@@ -1100,7 +1463,15 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                         <h3 style={{ margin: 0 }}>Tasks ({totalTasks})</h3>
                         {totalTasks > 0 && (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8125rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
+                            <input
+                              type="text"
+                              placeholder="Search tasks by ID, title, or phase..."
+                              value={taskSearchQuery}
+                              onChange={(e) => { setTaskSearchQuery(e.target.value); setTaskPage(1); }}
+                              className="form-control"
+                              style={{ maxWidth: '280px', fontSize: '0.8125rem' }}
+                            />
                             <span>Rows per page:</span>
                             <select
                               value={taskPageSize}
@@ -1129,8 +1500,54 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
 
                       {trackerLoading ? (
                         <div className="loading">Loading tracker...</div>
+                      ) : totalTasks === 0 ? (
+                        <div className="empty-state" style={{ padding: '2rem', textAlign: 'center' }}>
+                          <p>No tasks match the current filters.</p>
+                        </div>
                       ) : (
                         <>
+                          {/* Phase Expansion/Collapse Toggle */}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', flexWrap: 'wrap', fontSize: '0.8125rem' }}>
+                            <span style={{ color: 'var(--text-secondary)' }}>Phases:</span>
+                            {phaseOrder.map(phase => (
+                              <button
+                                key={phase}
+                                type="button"
+                                className="btn btn-sm"
+                                style={{ 
+                                  padding: '0.25rem 0.5rem', 
+                                  fontSize: '0.75rem',
+                                  backgroundColor: collapsedPhases[phase] ? 'var(--bg-card)' : 'var(--primary)',
+                                  color: collapsedPhases[phase] ? 'var(--text-primary)' : 'white',
+                                  border: '1px solid var(--border)'
+                                }}
+                                onClick={() => setCollapsedPhases(prev => ({ ...prev, [phase]: !prev[phase] }))}
+                              >
+                                {collapsedPhases[phase] ? '▶' : '▼'} {phase}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', marginLeft: 'auto' }}
+                              onClick={() => setCollapsedPhases(
+                                phaseOrder.reduce((acc, p) => ({ ...acc, [p]: false }), {})
+                              )}
+                            >
+                              Expand All
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem' }}
+                              onClick={() => setCollapsedPhases(
+                                phaseOrder.reduce((acc, p) => ({ ...acc, [p]: true }), {})
+                              )}
+                            >
+                              Collapse All
+                            </button>
+                          </div>
+
                           <table className="progress-table">
                             <thead>
                               <tr>
@@ -1143,42 +1560,61 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                               </tr>
                             </thead>
                             <tbody>
-                              {paginatedTasks.map(task => (
-                                <tr key={task.taskId}>
-                                  <td><code>{task.taskId}</code></td>
-                                  <td>{task.phaseId}</td>
-                                  <td>{task.title}</td>
-                                  <td>
-                                    {task.dependsOn.length > 0 ? (
-                                      <span className="deps-badge">{task.dependsOn.join(', ')}</span>
-                                    ) : (
-                                      <span className="text-muted">—</span>
-                                    )}
-                                  </td>
-                                  <td>
-                                    <span 
-                                      className="task-status-badge"
-                                      style={{ backgroundColor: getStatusColor(task.status) }}
-                                    >
-                                      {getStatusLabel(task.status)}
-                                    </span>
-                                  </td>
-                                  <td>
-                                    <select
-                                      value={task.status}
-                                      onChange={(e) => handleUpdateTaskStatus(task.taskId, e.target.value as any)}
-                                      disabled={updatingTask === task.taskId}
-                                      className="status-select"
-                                    >
-                                      <option value="not_started">Not Started</option>
-                                      <option value="in_progress">In Progress</option>
-                                      <option value="in_review">In Review</option>
-                                      <option value="done">Done</option>
-                                      <option value="blocked">Blocked</option>
-                                    </select>
-                                  </td>
-                                </tr>
-                              ))}
+                              {phaseOrder.flatMap(phase => {
+                                const phaseTasks = phaseGroups[phase];
+                                const isCollapsed = collapsedPhases[phase];
+                                const visibleTasks = isCollapsed ? [] : phaseTasks;
+                                const startIdx = allFilteredTasks.indexOf(phaseTasks[0]);
+                                const pageStart = startTaskIndex;
+                                const pageEnd = endTaskIndex;
+                                
+                                // Only show tasks that are in the current page range
+                                const pageTasks = visibleTasks.filter((_, idx) => {
+                                  const globalIdx = startIdx + idx;
+                                  return globalIdx >= pageStart && globalIdx < pageEnd;
+                                });
+                                
+                                if (pageTasks.length === 0 && !isCollapsed) {
+                                  return [];
+                                }
+                                
+                                return pageTasks.map((task) => (
+                                  <tr key={task.taskId}>
+                                    <td><code>{task.taskId}</code></td>
+                                    <td>{task.phaseId}</td>
+                                    <td>{task.title}</td>
+                                    <td>
+                                      {task.dependsOn.length > 0 ? (
+                                        <span className="deps-badge">{task.dependsOn.join(', ')}</span>
+                                      ) : (
+                                        <span className="text-muted">—</span>
+                                      )}
+                                    </td>
+                                    <td>
+                                      <span 
+                                        className="task-status-badge"
+                                        style={{ backgroundColor: getStatusColor(task.status) }}
+                                      >
+                                        {getStatusLabel(task.status)}
+                                      </span>
+                                    </td>
+                                    <td>
+                                      <select
+                                        value={task.status}
+                                        onChange={(e) => handleUpdateTaskStatus(task.taskId, e.target.value as any)}
+                                        disabled={updatingTask === task.taskId}
+                                        className="status-select"
+                                      >
+                                        <option value="not_started">Not Started</option>
+                                        <option value="in_progress">In Progress</option>
+                                        <option value="in_review">In Review</option>
+                                        <option value="done">Done</option>
+                                        <option value="blocked">Blocked</option>
+                                      </select>
+                                    </td>
+                                  </tr>
+                                ));
+                              })}
                             </tbody>
                           </table>
 
@@ -1499,7 +1935,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     />
                     <div>
                       <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                        🛡️ Offline Deterministic
+                        🛡️ Deterministic Engine
                       </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
                         Pure rule-based static extraction from AST/binary metadata without external AI calls.
@@ -1508,21 +1944,6 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                   </label>
                 </div>
               </div>
-              {generating && (
-                <div style={{ textAlign: 'center', padding: '1.25rem 0' }}>
-                  <div className="blob-card">
-                    <div className="blob"></div>
-                  </div>
-                  <div style={{ fontWeight: 600, color: generateForm.generationOptions?.enableAI ? '#c084fc' : '#60a5fa', marginTop: '0.85rem', fontSize: '0.95rem' }}>
-                    {generateForm.generationOptions?.enableAI
-                      ? '⚡ AI is synthesizing deep architectural blueprint & documents...'
-                      : '🛡️ Synthesizing deterministic blueprint & documents...'}
-                  </div>
-                  <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '0.35rem' }}>
-                    Generating 20-file blueprint suite with PRD, architecture, schemas, and tasks...
-                  </div>
-                </div>
-              )}
               {error && <div className="alert alert-error" style={{ marginBottom: '1rem' }}>{error}</div>}
               <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
                 <button type="button" className="btn btn-secondary" onClick={handleCloseModal} disabled={generating}>Cancel</button>

@@ -16,11 +16,28 @@ export interface ResolvedGapItem {
   epistemicStatus: 'proposed';
 }
 
+export interface AIEnrichmentMetadata {
+  status: 'success' | 'timed_out' | 'failed' | 'disabled';
+  message?: string;
+  canRetry?: boolean;
+  architectureNarrative?: string;
+  architectureDiagram?: string;
+  databaseDDL?: string;
+  firstPromptInstructions?: string;
+  resolvedGapsDoc?: string;
+}
+
 @Injectable()
 export class AIService implements OnModuleInit {
   private readonly logger = new Logger(AIService.name);
   private detectedProvider: DetectedProviderInfo | null = null;
   private provider: AIProvider | null = null;
+
+  // Read timeout configuration from environment
+  private readonly timeoutMs = Number(process.env.AI_TIMEOUT_MS) || 60000;
+  private readonly maxRetries = 3;
+  private readonly retryDelayMs = 1000;
+  private readonly retryableStatusCodes = new Set([429, 502, 503]);
 
   async onModuleInit(): Promise<void> {
     await this.initializeFromEnv();
@@ -29,7 +46,7 @@ export class AIService implements OnModuleInit {
   async initializeFromEnv(): Promise<void> {
     const rawKey = process.env.AI_API_KEY;
     if (!rawKey || !rawKey.trim()) {
-      this.logger.log('No AI_API_KEY detected in environment; AI engine operating in offline deterministic mode.');
+      this.logger.log('No AI_API_KEY detected in environment; AI engine operating in deterministic mode.');
       this.detectedProvider = null;
       this.provider = null;
       return;
@@ -37,21 +54,34 @@ export class AIService implements OnModuleInit {
 
     try {
       this.detectedProvider = detectProviderFromKey(rawKey.trim());
+      
+      // Allow provider-specific or generic AI_MODEL environment variable override
+      const overrideModel = (
+        (this.detectedProvider.providerId === 'nvidia-nim' ? process.env.NVIDIA_AI_MODEL?.trim() : undefined) ||
+        process.env.AI_MODEL?.trim()
+      );
+      const activeModel = overrideModel || this.detectedProvider.defaultModel;
+      
+      // Update the detected provider's defaultModel if override is provided
+      if (overrideModel) {
+        this.detectedProvider.defaultModel = activeModel;
+      }
+      
       this.provider = createProviderForDetected(this.detectedProvider);
       await this.provider.initialize({
         provider: this.detectedProvider.providerId,
-        model: this.detectedProvider.defaultModel,
+        model: activeModel,
         apiKey: rawKey.trim(),
         baseUrl: this.detectedProvider.baseUrl,
         customHeaders: this.detectedProvider.requiresCustomHeaders,
         maxTokens: 4096,
         temperature: 0.1,
-        timeoutMs: 30000,
-        maxRetries: 2,
-        retryDelayMs: 500
+        timeoutMs: this.timeoutMs,
+        maxRetries: this.maxRetries,
+        retryDelayMs: this.retryDelayMs
       });
 
-      const message = `⚡ Identified AI Provider: ${this.detectedProvider.providerName} (${this.detectedProvider.defaultModel})`;
+      const message = `⚡ Identified AI Provider: ${this.detectedProvider.providerName} (${activeModel})`;
       console.log(message);
       this.logger.log(message);
     } catch (err: any) {
@@ -80,7 +110,7 @@ export class AIService implements OnModuleInit {
     this.detectedProvider = info;
   }
 
-  async probeConnection(): Promise<{
+  async probeConnection(timeoutMs = 15000): Promise<{
     ok: boolean;
     provider: string;
     model: string;
@@ -98,13 +128,22 @@ export class AIService implements OnModuleInit {
     }
 
     const start = Date.now();
+    let timer: NodeJS.Timeout | null = null;
     try {
-      await this.provider.generate({
+      const probePromise = this.provider.generate({
         prompt: 'Ping test. Reply with "pong" only.',
         maxTokens: 5,
         temperature: 0,
         metadata: {}
       });
+      
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Probe timeout')), timeoutMs);
+      });
+
+      await Promise.race([probePromise, timeoutPromise]);
+      if (timer) clearTimeout(timer);
+      
       const latencyMs = Date.now() - start;
       return {
         ok: true,
@@ -113,6 +152,7 @@ export class AIService implements OnModuleInit {
         latencyMs
       };
     } catch (err: any) {
+      if (timer) clearTimeout(timer);
       const latencyMs = Date.now() - start;
       const safeError = redactSensitiveData(err?.message || 'Connection probe failed');
       return {
@@ -197,6 +237,10 @@ export class AIService implements OnModuleInit {
     const resolvedBackend = targetStack?.backend || 'NestJS';
     const resolvedDatabase = targetStack?.database || 'MongoDB';
 
+    // Bound gap list to prevent token overflow (max 25 items)
+    const boundedGapList = gapList.slice(0, 25);
+    const overflowNote = gapList.length > 25 ? `\n(and ${gapList.length - 25} additional boundary findings summarized)` : '';
+
     // If AI is enabled and provider is available, synthesize with LLM
     if (options?.enableAI && this.isAvailable() && this.provider) {
       try {
@@ -205,7 +249,7 @@ Project Name: ${blueprint.project?.name || 'Application'}
 Target Tech Stack: Frontend=${resolvedFrontend}, Backend=${resolvedBackend}, Database=${resolvedDatabase}
 
 Analyze the following reverse-engineered application gaps, unknowns, and risk boundaries:
-${gapList.map(g => `- [${g.id}] (${g.severity.toUpperCase()}): ${g.description}`).join('\n')}
+${boundedGapList.map(g => `- [${g.id}] (${g.severity.toUpperCase()}): ${g.description}`).join('\n')}${overflowNote}
 
 For each gap/unknown:
 1. Provide a technical risk assessment in the modern cloud environment.
@@ -268,8 +312,17 @@ CRITICAL EPISTEMIC REQUIREMENT: All recommendations must be strictly categorized
     targetStack?: { frontend?: string; backend?: string; database?: string },
     options?: { enableAI?: boolean }
   ): Promise<Blueprint> {
+    const aiEnrichment: AIEnrichmentMetadata = {
+      status: 'disabled',
+      message: 'AI enrichment not requested',
+      canRetry: false
+    };
+
     if (!options?.enableAI || !this.isAvailable() || !this.provider) {
-      return blueprint;
+      return {
+        ...blueprint,
+        aiEnrichment: aiEnrichment as any
+      };
     }
 
     const resolvedStack = {
@@ -278,11 +331,24 @@ CRITICAL EPISTEMIC REQUIREMENT: All recommendations must be strictly categorized
       database: targetStack?.database || blueprint.project?.targetStack?.database || 'MongoDB'
     };
 
+    // Pre-flight probe: verify AI provider is available within 15 seconds
+    const probe = await this.probeConnection(15000);
+    if (!probe.ok) {
+      this.logger.warn(`AI pre-flight probe failed: ${probe.error}. Falling back to Deterministic Engine.`);
+      aiEnrichment.status = 'failed';
+      aiEnrichment.message = `AI pre-flight check failed (${probe.error}) — generated using Deterministic Engine. All reverse-engineered findings are preserved. You can retry AI enrichment.`;
+      aiEnrichment.canRetry = true;
+      return {
+        ...blueprint,
+        aiEnrichment: aiEnrichment as any
+      };
+    }
+
     try {
       // 1. Resolve Gaps & Architecture Risk Advisory
       const { resolvedGaps, advisoryMarkdown } = await this.resolveGaps(blueprint, resolvedStack, options);
 
-      // 2. Generate Deep Architectural Documentation
+      // 2. Generate Deep Architectural Documentation with timeout and retries
       let architectureNarrative = '';
       let databaseDDL = '';
       let firstPromptInstructions = '';
@@ -300,13 +366,34 @@ Provide exhaustive architectural guidance in markdown with:
 
 CRITICAL EPISTEMIC RULE: All architectural proposals must be classified as "proposed". Zero secrets, credentials, or private keys.`;
 
-      const response = await this.provider.generate({
+      // Wrap the generation in a timeout promise
+      const generationPromise = this.provider.generate({
         prompt: deepPrompt,
         systemPrompt: 'You are an enterprise software modernization architect. Produce publication-grade, deeply detailed architectural documentation.',
         maxTokens: 2500,
         temperature: 0.2,
         metadata: {}
       });
+
+      let response: any;
+      try {
+        response = await Promise.race([
+          generationPromise,
+          new Promise<never>((_, reject) => 
+            setTimeout(() => reject(new Error('Generation timeout')), this.timeoutMs)
+          )
+        ]);
+      } catch (timeoutErr: any) {
+        // Check if it's a timeout or a retryable error
+        const isRetryable = timeoutErr.message?.includes('timeout') || 
+          (timeoutErr.response?.status && this.retryableStatusCodes.has(timeoutErr.response.status));
+        
+        if (isRetryable) {
+          this.logger.warn(`AI generation timeout/retryable error, attempting retries...`);
+          // The provider should handle retries internally, but if we get here it means all retries failed
+        }
+        throw timeoutErr;
+      }
 
       if (response && response.content) {
         const sanitized = redactSensitiveData(response.content.trim());
@@ -338,31 +425,45 @@ CRITICAL EPISTEMIC RULE: All architectural proposals must be classified as "prop
       };
 
       const existingDescription = blueprint.project?.description || '';
-      const enrichedDescription = architectureNarrative
-        ? `${existingDescription}\n\n[Proposed Architecture Narrative via ${this.detectedProvider?.providerName || 'Universal AI'} (${this.detectedProvider?.defaultModel || 'Model'})]:\n${architectureNarrative.slice(0, 1000)}`
-        : existingDescription;
+
+      aiEnrichment.status = 'success';
+      aiEnrichment.message = 'AI enrichment completed successfully';
+      aiEnrichment.canRetry = false;
+      aiEnrichment.architectureNarrative = architectureNarrative || undefined;
+      aiEnrichment.databaseDDL = databaseDDL || undefined;
+      aiEnrichment.firstPromptInstructions = firstPromptInstructions || undefined;
+      aiEnrichment.resolvedGapsDoc = advisoryMarkdown || undefined;
 
       const enrichedBlueprint: any = {
         ...blueprint,
         project: {
           ...blueprint.project,
-          description: enrichedDescription
+          description: existingDescription
         },
         decisions: [...(blueprint.decisions || []), aiDecision],
         resolvedGaps,
-        aiEnrichment: {
-          architectureNarrative: architectureNarrative || undefined,
-          databaseDDL: databaseDDL || undefined,
-          firstPromptInstructions: firstPromptInstructions || undefined,
-          resolvedGapsDoc: advisoryMarkdown || undefined
-        }
+        aiEnrichment
       };
 
       return enrichedBlueprint;
     } catch (err: any) {
       const safeMsg = redactSensitiveData(err?.message || 'Error in enrichBlueprint');
-      this.logger.warn(`AI blueprint enrichment encountered an error, gracefully falling back to deterministic blueprint: ${safeMsg}`);
-      return blueprint;
+      this.logger.warn(`AI blueprint enrichment encountered an error: ${safeMsg}`);
+      
+      // Determine if it's a timeout or other failure
+      const isTimeout = err.message?.includes('timeout') || err.message?.includes('timeout');
+      const isRetryable = err.response?.status && this.retryableStatusCodes.has(err.response.status);
+      
+      aiEnrichment.status = isTimeout ? 'timed_out' : 'failed';
+      aiEnrichment.message = isTimeout 
+        ? 'AI timed out — generated using Deterministic Engine. All reverse-engineered findings are preserved. You can retry AI enrichment.'
+        : `AI generation failed (${safeMsg}) — generated using Deterministic Engine. All reverse-engineered findings are preserved. You can retry AI enrichment.`;
+      aiEnrichment.canRetry = true;
+
+      return {
+        ...blueprint,
+        aiEnrichment: aiEnrichment as any
+      };
     }
   }
 }

@@ -264,6 +264,19 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({ content, docPath
     }
   };
 
+  const handleDownload = () => {
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const filename = docPath ? docPath.split('/').pop() || 'document.md' : 'document.md';
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="md-viewer-container">
       <div className="md-viewer-header">
@@ -294,6 +307,14 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({ content, docPath
             title="Copy document content"
           >
             {copied ? '✓ Copied' : '📋 Copy'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleDownload}
+            title="Download document as .md file"
+          >
+            ⬇️ Download
           </button>
         </div>
       </div>

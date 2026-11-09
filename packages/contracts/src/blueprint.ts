@@ -269,6 +269,9 @@ export const BlueprintSchema = z.object({
     epistemicStatus: z.literal('proposed')
   })).optional(),
   aiEnrichment: z.object({
+    status: z.enum(['success', 'timed_out', 'failed', 'disabled']).optional(),
+    message: z.string().optional(),
+    canRetry: z.boolean().optional(),
     architectureNarrative: z.string().optional(),
     architectureDiagram: z.string().optional(),
     databaseDDL: z.string().optional(),

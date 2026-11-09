@@ -3,6 +3,7 @@ import {
   Post,
   Get,
   Delete,
+  Patch,
   Param,
   Body,
   Req,
@@ -34,6 +35,21 @@ export class BlueprintController {
       fingerprint: result.fingerprint,
       warnings: result.warnings,
       message: 'Blueprint generated successfully'
+    };
+  }
+
+  @Post(':blueprintId/enrich')
+  async enrichBlueprint(
+    @Param('projectId') projectId: string,
+    @Param('blueprintId') blueprintId: string,
+    @Body() body: { targetStack?: { frontend?: string; backend?: string; database?: string } },
+    @Req() req: any
+  ) {
+    const result = await this.blueprintService.enrichBlueprint(req.user.id, projectId, blueprintId, body.targetStack);
+    return {
+      blueprintId: result.blueprintId,
+      message: 'Blueprint re-enrichment completed',
+      aiEnrichment: result.aiEnrichment
     };
   }
 
@@ -73,6 +89,7 @@ export class BlueprintController {
         source: blueprint.source,
         quality: blueprint.quality,
         generation: blueprint.generation,
+        aiEnrichment: blueprint.aiEnrichment,
         counts: {
           findings: blueprint.findings.length,
           evidence: blueprint.evidence.length,
@@ -139,5 +156,20 @@ export class BlueprintController {
   ) {
     await this.blueprintService.deleteBlueprint(req.user.id, projectId, blueprintId);
     return { success: true, message: 'Blueprint deleted successfully' };
+  }
+
+  @Patch(':blueprintId/project')
+  async updateBlueprintProject(
+    @Param('projectId') projectId: string,
+    @Param('blueprintId') blueprintId: string,
+    @Body() body: { name?: string; description?: string; targetStack?: { frontend?: string; backend?: string; database?: string }; intendedUse?: string },
+    @Req() req: any
+  ) {
+    const result = await this.blueprintService.updateBlueprintProject(req.user.id, projectId, blueprintId, body);
+    return {
+      blueprintId: result.blueprintId,
+      project: result.projectMeta,
+      message: 'Blueprint project updated successfully'
+    };
   }
 }

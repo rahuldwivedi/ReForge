@@ -4,16 +4,16 @@ import { OpenAICompatibleProvider } from '../../dist/index.js';
 console.log('Running @reforge/ai-provider universal provider test suite...');
 
 // Test 1: Config validation and initialization
-const provider = new OpenAICompatibleProvider('nvidia-nim', ['meta/llama-3.3-70b-instruct']);
+const provider = new OpenAICompatibleProvider('nvidia-nim', ['meta/llama-3.1-70b-instruct']);
 const isValid = await provider.validateConfig({
   provider: 'nvidia-nim',
-  model: 'meta/llama-3.3-70b-instruct'
+  model: 'meta/llama-3.1-70b-instruct'
 });
 assert.strictEqual(isValid, true);
 
 await provider.initialize({
   provider: 'nvidia-nim',
-  model: 'meta/llama-3.3-70b-instruct',
+  model: 'meta/llama-3.1-70b-instruct',
   apiKey: 'nvapi-dummy',
   baseUrl: 'https://integrate.api.nvidia.com/v1',
   maxRetries: 2,
@@ -42,7 +42,7 @@ globalThis.fetch = async (url: any, options: any) => {
   // Return successful completion on 2nd attempt
   return new Response(JSON.stringify({
     id: 'chatcmpl-123',
-    model: 'meta/llama-3.3-70b-instruct',
+    model: 'meta/llama-3.1-70b-instruct',
     choices: [
       {
         index: 0,

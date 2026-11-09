@@ -12,13 +12,15 @@ interface InvestigationDashboardProps {
   projectId: string;
   jobs?: AnalysisJob[];
   onGenerateBlueprint?: () => void;
+  blueprintCount?: number;
 }
 
 export function InvestigationDashboard({
   token,
   projectId,
   jobs = [],
-  onGenerateBlueprint
+  onGenerateBlueprint,
+  blueprintCount = 0
 }: InvestigationDashboardProps) {
   const [summary, setSummary] = useState<InvestigationSummary | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
@@ -231,7 +233,7 @@ export function InvestigationDashboard({
           )}
           {onGenerateBlueprint && (
             <button className="btn btn-primary" onClick={onGenerateBlueprint}>
-              📋 Generate Blueprint
+              {blueprintCount && blueprintCount > 0 ? '📄 See Blueprint' : '📋 Generate Blueprint'}
             </button>
           )}
           <button className="btn btn-secondary" onClick={() => { loadData(); loadFindings(); }} disabled={loading}>

@@ -8,7 +8,7 @@ const nim = detectProviderFromKey('nvapi-test1234567890abcdef');
 assert.strictEqual(nim.providerId, 'nvidia-nim');
 assert.strictEqual(nim.providerName, 'NVIDIA NIM');
 assert.strictEqual(nim.baseUrl, 'https://integrate.api.nvidia.com/v1');
-assert.strictEqual(nim.defaultModel, 'meta/llama-3.3-70b-instruct');
+assert.strictEqual(nim.defaultModel, 'nvidia/nemotron-3.5-bolt-e4b');
 assert.strictEqual(nim.protocol, 'openai-compatible');
 assert.strictEqual(nim.isLocal, false);
 console.log('✓ Test 1: NVIDIA NIM key detection works');

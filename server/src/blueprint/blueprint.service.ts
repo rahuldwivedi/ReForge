@@ -407,4 +407,94 @@ export class BlueprintService {
     }
     return doc.content;
   }
+
+  async enrichBlueprint(
+    ownerId: string,
+    projectId: string,
+    blueprintId: string,
+    targetStack?: { frontend?: string; backend?: string; database?: string }
+  ): Promise<{ blueprintId: string; aiEnrichment: any }> {
+    const blueprintDoc = await this.getBlueprint(ownerId, projectId, blueprintId);
+
+    // Convert Mongoose document to Blueprint type
+    const blueprint: any = {
+      schemaVersion: blueprintDoc.schemaVersion,
+      blueprintId: blueprintDoc.blueprintId,
+      project: blueprintDoc.projectMeta,
+      source: blueprintDoc.source,
+      findings: blueprintDoc.findings,
+      evidence: blueprintDoc.evidence,
+      features: blueprintDoc.features,
+      requirements: blueprintDoc.requirements,
+      screenSpecs: blueprintDoc.screenSpecs,
+      userWorkflows: blueprintDoc.userWorkflows,
+      architecture: blueprintDoc.architecture,
+      databaseDesign: blueprintDoc.databaseDesign,
+      apiContracts: blueprintDoc.apiContracts,
+      businessRules: blueprintDoc.businessRules,
+      phases: blueprintDoc.phases,
+      tasks: blueprintDoc.tasks,
+      testSpecifications: blueprintDoc.testSpecifications,
+      decisions: blueprintDoc.decisions,
+      blockers: blueprintDoc.blockers,
+      unknowns: blueprintDoc.unknowns,
+      gaps: blueprintDoc.gaps,
+      quality: blueprintDoc.quality,
+      generation: blueprintDoc.generation,
+      resolvedGaps: (blueprintDoc as any).resolvedGaps || [],
+      aiEnrichment: (blueprintDoc as any).aiEnrichment
+    };
+
+    // Enrich with AI
+    const enriched = await this.aiService?.enrichBlueprint(blueprint, targetStack, { enableAI: true });
+
+    if (enriched) {
+      // Save the enriched blueprint as a new revision
+      await this.saveBlueprint(projectId, enriched);
+      return {
+        blueprintId: enriched.blueprintId,
+        aiEnrichment: enriched.aiEnrichment
+      };
+    }
+
+    return {
+      blueprintId: blueprint.blueprintId,
+      aiEnrichment: blueprint.aiEnrichment
+    };
+  }
+
+  async updateBlueprintProject(
+    ownerId: string,
+    projectId: string,
+    blueprintId: string,
+    data: { name?: string; description?: string; targetStack?: { frontend?: string; backend?: string; database?: string }; intendedUse?: string }
+  ): Promise<{ blueprintId: string; projectMeta: any }> {
+    await this.projectsService.findById(ownerId, projectId);
+
+    const filter: any = {
+      projectId,
+      $or: [
+        { blueprintId },
+        ...(Types.ObjectId.isValid(blueprintId) ? [{ _id: new Types.ObjectId(blueprintId) }] : [])
+      ]
+    };
+
+    const blueprintDoc = await this.blueprintModel.findOne(filter).exec();
+    if (!blueprintDoc) {
+      throw new NotFoundException('Blueprint not found');
+    }
+
+    const projectMeta = blueprintDoc.projectMeta || {};
+    if (data.name !== undefined) projectMeta.name = data.name;
+    if (data.description !== undefined) projectMeta.description = data.description;
+    if (data.targetStack !== undefined) projectMeta.targetStack = data.targetStack;
+    if (data.intendedUse !== undefined) projectMeta.intendedUse = data.intendedUse;
+
+    await this.blueprintModel.updateOne(filter, { $set: { projectMeta } }).exec();
+
+    return {
+      blueprintId: blueprintDoc.blueprintId,
+      projectMeta
+    };
+  }
 }

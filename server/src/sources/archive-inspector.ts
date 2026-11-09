@@ -9,6 +9,8 @@ export interface ArchiveInspectionResult {
   error?: string;
   entryCount: number;
   totalUncompressedSize: number;
+  installerType?: 'inno_setup' | 'nsis';
+  warnings?: string[];
 }
 
 export class ArchiveInspector {
@@ -325,6 +327,28 @@ private static inspectPe(fd: number, fileSize: number, headerBuf: Buffer): Archi
     
     const isManaged = cliHeaderRva !== 0 && cliHeaderSize !== 0;
     
+    // Scan for installer signatures in first 64KB
+    const scanSize = Math.min(65536, fileSize);
+    const scanBuf = Buffer.alloc(scanSize);
+    fs.readSync(fd, scanBuf, 0, scanSize, 0);
+    const scanStr = scanBuf.toString('binary');
+    
+    let installerType: 'inno_setup' | 'nsis' | undefined;
+    const warnings: string[] = [];
+    
+    // Inno Setup signatures
+    if (scanStr.includes('Setup Data') || scanStr.includes('JR.Inno.Setup') || scanStr.includes('Inno Setup')) {
+      installerType = 'inno_setup';
+    }
+    // NSIS signatures
+    else if (scanStr.includes('NullsoftInst') || scanStr.includes('NSIS') || scanStr.includes('!@Install@!')) {
+      installerType = 'nsis';
+    }
+    
+    if (installerType) {
+      warnings.push(`Windows installer package detected (${installerType}). Binary packages embedded payload files.`);
+    }
+    
     // Estimate size from sections
     let totalSize = fileSize;
     
@@ -332,7 +356,9 @@ private static inspectPe(fd: number, fileSize: number, headerBuf: Buffer): Archi
       valid: true, 
       format: 'windows_pe', 
       entryCount: numberOfSections, 
-      totalUncompressedSize: totalSize 
+      totalUncompressedSize: totalSize,
+      installerType,
+      warnings
     };
   }
 

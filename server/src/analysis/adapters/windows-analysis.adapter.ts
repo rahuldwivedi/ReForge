@@ -113,6 +113,29 @@ export class WindowsAnalysisAdapter implements AnalysisAdapter {
 
         const fileContent = fs.readFileSync(evidenceOutputFile, 'utf8');
         rawBundle = JSON.parse(fileContent);
+
+        const candidateNodes: any[] =
+          rawBundle.records?.[0]?.graph?.nodes ||
+          rawBundle.records?.[0]?.normalized_result?.nodes ||
+          [];
+        const hasSemanticNodes = candidateNodes.some(
+          (n: any) => n.kind && n.kind !== 'root-manifest' && n.kind !== 'file'
+        );
+        const hasSemanticObservations = (rawBundle.records?.[0]?.normalized_result?.observations || []).some(
+          (o: any) => o.kind && o.kind !== 'root-manifest' && o.kind !== 'file'
+        );
+        const hasNodes = hasSemanticNodes || hasSemanticObservations;
+
+        if (!hasNodes) {
+          this.logger.log(
+            'REA returned empty graph (0 nodes); triggering static PE fallback extraction'
+          );
+          warnings.push('Static PE extraction fallback active (REA returned empty graph)');
+
+          const sha256 = crypto.createHash('sha256').update(fs.readFileSync(safePath)).digest('hex');
+          rawBundle = await extractPeFallback(effectiveTarget, sha256, path.basename(safePath));
+          fs.writeFileSync(evidenceOutputFile, JSON.stringify(rawBundle, null, 2), 'utf8');
+        }
       } catch (err: any) {
         this.logger.warn(
           `REA Windows PE analysis unavailable or failed (${err.message}); falling back to static PE extraction`

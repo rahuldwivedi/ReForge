@@ -74,7 +74,7 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
       expect(detected).toBeDefined();
       expect(detected?.providerId).toBe('nvidia-nim');
       expect(detected?.providerName).toBe('NVIDIA NIM');
-      expect(detected?.defaultModel).toBe('meta/llama-3.3-70b-instruct');
+      expect(detected?.defaultModel).toBe('meta/llama-3.1-70b-instruct');
       expect(detected?.baseUrl).toBe('https://integrate.api.nvidia.com/v1');
     } else {
       expect(detected).toBeDefined();
@@ -90,15 +90,15 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
       providerId: 'nvidia-nim',
       providerName: 'NVIDIA NIM',
       baseUrl: 'https://integrate.api.nvidia.com/v1',
-      defaultModel: 'meta/llama-3.3-70b-instruct',
-      supportedModels: ['meta/llama-3.3-70b-instruct'],
+      defaultModel: 'meta/llama-3.1-70b-instruct',
+      supportedModels: ['meta/llama-3.1-70b-instruct'],
       protocol: 'openai-compatible'
     });
 
     const probe = await aiService.probeConnection();
     expect(probe.ok).toBe(true);
     expect(probe.provider).toBe('NVIDIA NIM');
-    expect(probe.model).toBe('meta/llama-3.3-70b-instruct');
+    expect(probe.model).toBe('meta/llama-3.1-70b-instruct');
     expect(typeof probe.latencyMs).toBe('number');
   });
 
@@ -117,8 +117,8 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
       providerId: 'nvidia-nim',
       providerName: 'NVIDIA NIM',
       baseUrl: 'https://integrate.api.nvidia.com/v1',
-      defaultModel: 'meta/llama-3.3-70b-instruct',
-      supportedModels: ['meta/llama-3.3-70b-instruct'],
+      defaultModel: 'meta/llama-3.1-70b-instruct',
+      supportedModels: ['meta/llama-3.1-70b-instruct'],
       protocol: 'openai-compatible'
     });
 
@@ -130,18 +130,18 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
     expect(res.body.aiProvider.available).toBe(true);
     expect(res.body.aiProvider.providerId).toBe('nvidia-nim');
     expect(res.body.aiProvider.providerName).toBe('NVIDIA NIM');
-    expect(res.body.aiProvider.model).toBe('meta/llama-3.3-70b-instruct');
+    expect(res.body.aiProvider.model).toBe('meta/llama-3.1-70b-instruct');
   });
 
   it('8.5: Blueprint enrichment pipeline synthesizes architecture recommendations', async () => {
     const mock = new MockAIProvider();
-    await mock.initialize({ provider: 'mock', model: 'meta/llama-3.3-70b-instruct' });
+    await mock.initialize({ provider: 'mock', model: 'meta/llama-3.1-70b-instruct' });
     aiService.setProvider(mock, {
       providerId: 'nvidia-nim',
       providerName: 'NVIDIA NIM',
       baseUrl: 'https://integrate.api.nvidia.com/v1',
-      defaultModel: 'meta/llama-3.3-70b-instruct',
-      supportedModels: ['meta/llama-3.3-70b-instruct'],
+      defaultModel: 'meta/llama-3.1-70b-instruct',
+      supportedModels: ['meta/llama-3.1-70b-instruct'],
       protocol: 'openai-compatible'
     });
 
@@ -231,7 +231,7 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
       providerId: 'nvidia-nim',
       providerName: 'NVIDIA NIM',
       baseUrl: 'https://integrate.api.nvidia.com/v1',
-      defaultModel: 'meta/llama-3.3-70b-instruct',
+      defaultModel: 'meta/llama-3.1-70b-instruct',
       supportedModels: [],
       protocol: 'openai-compatible'
     });
@@ -249,13 +249,13 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
 
   it('8.7: AI Gap & Issue Advisory Engine scans unknowns/gaps and produces strictly proposed recommendations', async () => {
     const mock = new MockAIProvider();
-    await mock.initialize({ provider: 'mock', model: 'meta/llama-3.3-70b-instruct' });
+    await mock.initialize({ provider: 'mock', model: 'meta/llama-3.1-70b-instruct' });
     aiService.setProvider(mock, {
       providerId: 'nvidia-nim',
       providerName: 'NVIDIA NIM',
       baseUrl: 'https://integrate.api.nvidia.com/v1',
-      defaultModel: 'meta/llama-3.3-70b-instruct',
-      supportedModels: ['meta/llama-3.3-70b-instruct'],
+      defaultModel: 'meta/llama-3.1-70b-instruct',
+      supportedModels: ['meta/llama-3.1-70b-instruct'],
       protocol: 'openai-compatible'
     });
 
@@ -383,13 +383,13 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
 
   it('8.8: Deep Markdown Generation produces full Mermaid diagrams, PostgreSQL DDLs, and agent instructions', async () => {
     const mock = new MockAIProvider();
-    await mock.initialize({ provider: 'mock', model: 'meta/llama-3.3-70b-instruct' });
+    await mock.initialize({ provider: 'mock', model: 'meta/llama-3.1-70b-instruct' });
     aiService.setProvider(mock, {
       providerId: 'nvidia-nim',
       providerName: 'NVIDIA NIM',
       baseUrl: 'https://integrate.api.nvidia.com/v1',
-      defaultModel: 'meta/llama-3.3-70b-instruct',
-      supportedModels: ['meta/llama-3.3-70b-instruct'],
+      defaultModel: 'meta/llama-3.1-70b-instruct',
+      supportedModels: ['meta/llama-3.1-70b-instruct'],
       protocol: 'openai-compatible'
     });
 
@@ -500,7 +500,7 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
       providerId: 'nvidia-nim',
       providerName: 'NVIDIA NIM',
       baseUrl: 'https://integrate.api.nvidia.com/v1',
-      defaultModel: 'meta/llama-3.3-70b-instruct',
+      defaultModel: 'meta/llama-3.1-70b-instruct',
       supportedModels: [],
       protocol: 'openai-compatible'
     });
@@ -509,5 +509,151 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
     expect(probeResult.ok).toBe(false);
     expect(probeResult.error).not.toContain(rawSecretKey);
     expect(probeResult.error).toContain('[REDACTED_SECRET]');
+  });
+
+  // New tests for pre-flight probe failure and re-enrichment
+  it('8.10: Pre-flight probe failure returns deterministic blueprint with aiEnrichment.status === failed', async () => {
+    // Set up a provider that will fail the probe
+    const failingProvider: any = {
+      generate: async () => {
+        throw new Error('401 Unauthorized');
+      }
+    };
+    aiService.setProvider(failingProvider, {
+      providerId: 'nvidia-nim',
+      providerName: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: 'meta/llama-3.1-70b-instruct',
+      supportedModels: ['meta/llama-3.1-70b-instruct'],
+      protocol: 'openai-compatible'
+    });
+
+    const initialBlueprint: any = {
+      schemaVersion: '1.0.0',
+      blueprintId: 'BP-0004',
+      project: {
+        name: 'Test App',
+        description: 'Test description',
+        targetStack: { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+        intendedUse: 'modernization'
+      },
+      source: { kind: 'electron_asar', sha256: 'd'.repeat(64), analysisStatus: 'completed' },
+      findings: [],
+      evidence: [],
+      features: [],
+      requirements: [],
+      screenSpecs: [],
+      userWorkflows: [],
+      architecture: [],
+      databaseDesign: [],
+      apiContracts: [],
+      businessRules: [],
+      phases: [],
+      tasks: [],
+      testSpecifications: [],
+      decisions: [],
+      blockers: [],
+      unknowns: [],
+      gaps: [],
+      quality: { status: 'pass', errors: [], warnings: [] }
+    };
+
+    // Enrich with AI enabled but provider will fail pre-flight
+    const enriched = await aiService.enrichBlueprint(
+      initialBlueprint,
+      { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+      { enableAI: true }
+    );
+
+    // Should return deterministic blueprint with failed status
+    expect(enriched.aiEnrichment).toBeDefined();
+    expect(enriched.aiEnrichment.status).toBe('failed');
+    expect(enriched.aiEnrichment.message).toContain('pre-flight check failed');
+    expect(enriched.aiEnrichment.canRetry).toBe(true);
+    // Original blueprint data should be preserved
+    expect(enriched.project.name).toBe('Test App');
+    expect(enriched.blueprintId).toBe('BP-0004');
+  });
+
+  it('8.11: Re-enrichment endpoint updates blueprint with successful AI enrichment', async () => {
+    // First create a blueprint with failed AI enrichment
+    const failingProvider: any = {
+      generate: async () => {
+        throw new Error('401 Unauthorized');
+      }
+    };
+    aiService.setProvider(failingProvider, {
+      providerId: 'nvidia-nim',
+      providerName: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: 'meta/llama-3.1-70b-instruct',
+      supportedModels: ['meta/llama-3.1-70b-instruct'],
+      protocol: 'openai-compatible'
+    });
+
+    const initialBlueprint: any = {
+      schemaVersion: '1.0.0',
+      blueprintId: 'BP-0005',
+      project: {
+        name: 'Retry App',
+        description: 'Test for retry',
+        targetStack: { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+        intendedUse: 'modernization'
+      },
+      source: { kind: 'electron_asar', sha256: 'e'.repeat(64), analysisStatus: 'completed' },
+      findings: [],
+      evidence: [],
+      features: [],
+      requirements: [],
+      screenSpecs: [],
+      userWorkflows: [],
+      architecture: [],
+      databaseDesign: [],
+      apiContracts: [],
+      businessRules: [],
+      phases: [],
+      tasks: [],
+      testSpecifications: [],
+      decisions: [],
+      blockers: [],
+      unknowns: [],
+      gaps: [],
+      quality: { status: 'pass', errors: [], warnings: [] }
+    };
+
+    // First enrichment fails
+    const failedEnrichment = await aiService.enrichBlueprint(
+      initialBlueprint,
+      { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+      { enableAI: true }
+    );
+    expect(failedEnrichment.aiEnrichment.status).toBe('failed');
+
+    // Now switch to a working mock provider
+    const mock = new MockAIProvider();
+    await mock.initialize({ provider: 'mock', model: 'meta/llama-3.1-70b-instruct' });
+    aiService.setProvider(mock, {
+      providerId: 'nvidia-nim',
+      providerName: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: 'meta/llama-3.1-70b-instruct',
+      supportedModels: ['meta/llama-3.1-70b-instruct'],
+      protocol: 'openai-compatible'
+    });
+
+    // Re-enrich using the service method (simulating the re-enrichment endpoint)
+    const reEnriched = await aiService.enrichBlueprint(
+      failedEnrichment,
+      { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+      { enableAI: true }
+    );
+
+    // Should now have successful enrichment
+    expect(reEnriched.aiEnrichment.status).toBe('success');
+    expect(reEnriched.aiEnrichment.architectureNarrative).toBeDefined();
+    expect(reEnriched.aiEnrichment.canRetry).toBe(false);
+    // Original data preserved
+    expect(reEnriched.project.name).toBe('Retry App');
+    expect(reEnriched.blueprintId).toBe('BP-0005');
   });
 });

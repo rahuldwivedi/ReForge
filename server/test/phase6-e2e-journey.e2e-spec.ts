@@ -212,8 +212,8 @@ describe('ReForge Phase 6.3 Unified E2E User Journey', () => {
     expect(res.body.quality).toBeDefined();
     blueprintId = res.body.blueprintId;
 
-    // Verify blueprint quality - quality.status can be 'pass' or 'fail' depending on findings
-    expect(['pass', 'fail']).toContain(res.body.quality.status);
+    // Verify blueprint quality - quality.status can be 'pass', 'pass_with_warnings', or 'fail' depending on findings
+    expect(['pass', 'pass_with_warnings', 'fail']).toContain(res.body.quality.status);
     expect(res.body.quality.errors).toBeDefined();
     expect(res.body.quality.warnings).toBeDefined();
   });

@@ -47,6 +47,7 @@ describe('API Client', () => {
     it('register: throws on error response', async () => {
       global.fetch = vi.fn().mockResolvedValue({
         ok: false,
+        text: () => Promise.resolve(JSON.stringify({ message: 'Email already exists' })),
         json: () => Promise.resolve({ message: 'Email already exists' })
       });
 
@@ -73,6 +74,7 @@ describe('API Client', () => {
     it('login: throws on error response', async () => {
       global.fetch = vi.fn().mockResolvedValue({
         ok: false,
+        text: () => Promise.resolve(JSON.stringify({ message: 'Invalid credentials' })),
         json: () => Promise.resolve({ message: 'Invalid credentials' })
       });
 

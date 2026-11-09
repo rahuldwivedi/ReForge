@@ -40,11 +40,12 @@ export function detectProviderFromKey(
       providerId: 'nvidia-nim',
       providerName: 'NVIDIA NIM',
       baseUrl: 'https://integrate.api.nvidia.com/v1',
-      defaultModel: 'meta/llama-3.3-70b-instruct',
+      defaultModel: 'nvidia/nemotron-3.5-bolt-e4b',
       supportedModels: [
-        'meta/llama-3.3-70b-instruct',
-        'mistralai/mixtral-8x22b-instruct',
-        'deepseek-ai/deepseek-r1'
+        'nvidia/nemotron-3.5-bolt-e4b',
+        'nvidia/nemotron-3.5-lightning-30b-a3b',
+        'mistralai/mistral-large-4-1t-a52b',
+        'moonshotai/kimi-k3.1-pro'
       ],
       protocol: 'openai-compatible',
       isLocal: false

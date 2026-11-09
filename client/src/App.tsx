@@ -30,10 +30,17 @@ export function App() {
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [artifacts, setArtifacts] = useState<SourceArtifact[]>([]);
   const [jobs, setJobs] = useState<AnalysisJob[]>([]);
+  const [blueprintCount, setBlueprintCount] = useState(0);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [activeNavTab, setActiveNavTab] = useState<'projects' | 'blueprints'>('projects');
   const [openBlueprintModal, setOpenBlueprintModal] = useState(false);
   const [investigationVersion, setInvestigationVersion] = useState(0);
+  
+  // Project inline editing state
+  const [editingProjectName, setEditingProjectName] = useState(false);
+  const [projectNameInput, setProjectNameInput] = useState('');
+  const [editingProjectDesc, setEditingProjectDesc] = useState(false);
+  const [projectDescInput, setProjectDescInput] = useState('');
 
   useEffect(() => {
     if (token) {
@@ -57,6 +64,10 @@ export function App() {
     if (token && selectedProject) {
       loadArtifacts(token, selectedProject._id);
       loadJobs(selectedProject._id);
+      // Load blueprint count for the selected project
+      api.listBlueprints(token, selectedProject._id)
+        .then(res => setBlueprintCount(res.blueprints.length))
+        .catch(() => setBlueprintCount(0));
       // Fast polling (1000ms) during active analysis, 2500ms when idle
       const pollInterval = hasActiveJobs ? 1000 : 2500;
       const interval = setInterval(() => {
@@ -66,9 +77,18 @@ export function App() {
     } else {
       setArtifacts([]);
       setJobs([]);
+      setBlueprintCount(0);
       prevJobsRef.current = [];
     }
   }, [token, selectedProject, hasActiveJobs]);
+
+  // Initialize editing state when selectedProject changes
+  useEffect(() => {
+    if (selectedProject) {
+      setProjectNameInput(selectedProject.name);
+      setProjectDescInput(selectedProject.description || '');
+    }
+  }, [selectedProject]);
 
   // When analysis jobs transition to completed/failed, auto-refresh artifacts list
   useEffect(() => {
@@ -208,6 +228,55 @@ export function App() {
     } catch (err: any) {
       setError(err.message);
     }
+  }
+
+  // Project inline editing handlers
+  async function handleSaveProjectName() {
+    if (!token || !selectedProject) return;
+    const trimmed = projectNameInput.trim();
+    if (!trimmed) {
+      setError('Project name cannot be empty');
+      return;
+    }
+    try {
+      setError(null);
+      const res = await api.updateProject(token, selectedProject._id, { name: trimmed });
+      setSelectedProject(res.project);
+      setProjects((prev) => prev.map((p) => (p._id === res.project._id ? res.project : p)));
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setEditingProjectName(false);
+    }
+  }
+
+  function cancelEditProjectName() {
+    if (selectedProject) {
+      setProjectNameInput(selectedProject.name);
+    }
+    setEditingProjectName(false);
+  }
+
+  async function handleSaveProjectDescription() {
+    if (!token || !selectedProject) return;
+    const trimmed = projectDescInput.trim();
+    try {
+      setError(null);
+      const res = await api.updateProject(token, selectedProject._id, { description: trimmed });
+      setSelectedProject(res.project);
+      setProjects((prev) => prev.map((p) => (p._id === res.project._id ? res.project : p)));
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setEditingProjectDesc(false);
+    }
+  }
+
+  function cancelEditProjectDescription() {
+    if (selectedProject) {
+      setProjectDescInput(selectedProject.description || '');
+    }
+    setEditingProjectDesc(false);
   }
 
   return (
@@ -403,12 +472,45 @@ export function App() {
             <div className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
-                  <h1 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '0.5rem' }}>
-                    {selectedProject.name}
-                  </h1>
-                  <p style={{ color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-                    {selectedProject.description || 'No description provided.'}
-                  </p>
+                  {editingProjectName ? (
+                    <input
+                      type="text"
+                      className="form-control"
+                      style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '0.5rem', background: 'transparent', border: '2px solid var(--primary)', borderRadius: '4px', padding: '0.25rem 0.5rem', color: 'var(--text-primary)', width: '100%', maxWidth: '100%' }}
+                      value={projectNameInput}
+                      onChange={(e) => setProjectNameInput(e.target.value)}
+                      onBlur={handleSaveProjectName}
+                      onKeyDown={(e) => { if (e.key === 'Enter') handleSaveProjectName(); if (e.key === 'Escape') cancelEditProjectName(); }}
+                      autoFocus
+                    />
+                  ) : (
+                    <h1
+                      style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '0.5rem', cursor: 'text', pointerEvents: 'auto', userSelect: 'none' }}
+                      onDoubleClick={(e) => { e.stopPropagation(); setProjectNameInput(selectedProject.name); setEditingProjectName(true); }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {selectedProject.name}
+                    </h1>
+                  )}
+                  {editingProjectDesc ? (
+                    <textarea
+                      className="form-control"
+                      style={{ minHeight: '60px', fontSize: '0.9375rem', color: 'var(--text-primary)', background: 'var(--bg-primary)', border: '2px solid var(--primary)', borderRadius: '4px', padding: '0.5rem', width: '100%', resize: 'vertical', marginBottom: '1rem' }}
+                      value={projectDescInput}
+                      onChange={(e) => setProjectDescInput(e.target.value)}
+                      onBlur={handleSaveProjectDescription}
+                      onKeyDown={(e) => { if (e.key === 'Escape') cancelEditProjectDescription(); }}
+                      autoFocus
+                    />
+                  ) : (
+                    <p
+                      style={{ color: 'var(--text-secondary)', marginBottom: '1rem', cursor: 'text', minHeight: '1.5em', pointerEvents: 'auto', userSelect: 'none' }}
+                      onDoubleClick={(e) => { e.stopPropagation(); setProjectDescInput(selectedProject.description || ''); setEditingProjectDesc(true); }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {selectedProject.description || <em style={{ color: 'var(--text-muted)' }}>No description — double-click to add</em>}
+                    </p>
+                  )}
                 </div>
                 <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                   <button
@@ -476,9 +578,14 @@ export function App() {
               projectId={selectedProject._id}
               jobs={jobs}
               onGenerateBlueprint={() => {
-                setOpenBlueprintModal(true);
-                setActiveNavTab('blueprints');
+                if (blueprintCount > 0) {
+                  setActiveNavTab('blueprints');
+                } else {
+                  setOpenBlueprintModal(true);
+                  setActiveNavTab('blueprints');
+                }
               }}
+              blueprintCount={blueprintCount}
             />
           </div>
         ) : (

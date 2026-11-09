@@ -79,6 +79,19 @@ Users frequently rotate between different AI providers (NVIDIA NIM, Anthropic, O
 - Create `packages/ai-provider/src/__tests__/universal-provider.spec.ts` (mocked HTTP completions, retries, and errors).
 - Create `server/test/ai-enrichment.e2e-spec.ts` (end-to-end test verifying key detection, provider registration, blueprint enrichment, and opt-out policy).
 
+### Subphase 8.10: Dynamic Model Discovery & Resilient Auto-Selection Engine
+- **Goal:** Protect against provider-side model retirement (HTTP 410 Gone) and catalog churn across NVIDIA NIM and OpenAI-compatible providers by automatically discovering, validating, and selecting working active models.
+- **Dynamic Model Catalog Discovery:**
+  - Query provider catalog endpoint (`GET /v1/models`) during initialization or on detection of HTTP 410/404 retirement.
+  - Automatically filter and score available models by suitability for software architecture and code generation (e.g. prioritizing active Nemotron, Mistral, and Llama series).
+- **Candidate Fallback Cascade:**
+  - Maintain an ordered array of candidate models per provider (e.g. for NVIDIA NIM: `['nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'mistralai/mistral-large-4-1t-a52b']`).
+  - If the configured default model fails the health probe or returns HTTP 410 Gone, sequentially probe the next candidate before falling back to the Deterministic Engine.
+- **Provider-Specific Model Overrides:**
+  - Support granular environment variables (`NVIDIA_AI_MODEL`, `GROQ_AI_MODEL`, `OPENAI_AI_MODEL`, `GEMINI_AI_MODEL`) with fallback to global `AI_MODEL`.
+- **Operator Observability:**
+  - Log active model selection and deprecation warnings with redacted, privacy-safe diagnostics.
+
 ---
 
 ## 4. Security & Epistemic Boundaries

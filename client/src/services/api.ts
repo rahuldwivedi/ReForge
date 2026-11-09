@@ -208,6 +208,16 @@ export interface BlueprintDetail {
     unknowns: number;
     gaps: number;
   };
+  aiEnrichment?: {
+    status: 'success' | 'timed_out' | 'failed' | 'disabled';
+    message?: string;
+    canRetry?: boolean;
+    architectureNarrative?: string;
+    architectureDiagram?: string;
+    databaseDDL?: string;
+    firstPromptInstructions?: string;
+    resolvedGapsDoc?: string;
+  };
 }
 
 export interface BlueprintDocument {
@@ -314,6 +324,23 @@ export interface UpdateTaskStatusDto {
 
 const API_BASE = '/api/v1';
 
+async function extractErrorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const text = await res.text();
+    if (!text) {
+      return `${fallback} (HTTP ${res.status}: ${res.statusText || 'Empty response'})`;
+    }
+    try {
+      const json = JSON.parse(text);
+      return json.message || json.error || fallback;
+    } catch {
+      return `${fallback}: ${text.slice(0, 150)}`;
+    }
+  } catch {
+    return `${fallback} (Network connection failed)`;
+  }
+}
+
 export const api = {
   async register(email: string, password: string): Promise<{ user: User; token: string }> {
     const res = await fetch(`${API_BASE}/auth/register`, {
@@ -322,8 +349,8 @@ export const api = {
       body: JSON.stringify({ email, password })
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || 'Registration failed');
+      const err = await extractErrorMessage(res, 'Registration failed');
+      throw new Error(err);
     }
     return res.json();
   },
@@ -335,8 +362,8 @@ export const api = {
       body: JSON.stringify({ email, password })
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || 'Login failed');
+      const err = await extractErrorMessage(res, 'Login failed');
+      throw new Error(err);
     }
     return res.json();
   },
@@ -345,7 +372,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/me`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Unauthorized');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Unauthorized');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -353,7 +383,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch projects');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch projects');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -372,8 +405,8 @@ export const api = {
       body: JSON.stringify(data)
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || 'Failed to create project');
+      const err = await extractErrorMessage(res, 'Failed to create project');
+      throw new Error(err);
     }
     return res.json();
   },
@@ -382,7 +415,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${id}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch project');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch project');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -391,12 +427,34 @@ export const api = {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to delete project');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to delete project');
+      throw new Error(err);
+    }
+  },
+
+  async updateProject(token: string, id: string, data: { name?: string; description?: string }): Promise<{ project: Project }> {
+    const res = await fetch(`${API_BASE}/projects/${id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify(data)
+    });
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to update project');
+      throw new Error(err);
+    }
+    return res.json();
   },
 
   async getCapabilities(): Promise<Capabilities> {
     const res = await fetch(`${API_BASE}/capabilities`);
-    if (!res.ok) throw new Error('Failed to fetch capabilities');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch capabilities');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -424,8 +482,8 @@ export const api = {
     });
 
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || 'Artifact upload failed');
+      const err = await extractErrorMessage(res, 'Artifact upload failed');
+      throw new Error(err);
     }
     return res.json();
   },
@@ -434,7 +492,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/artifacts`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch artifacts');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch artifacts');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -443,7 +504,10 @@ export const api = {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to delete artifact');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to delete artifact');
+      throw new Error(err);
+    }
   },
 
   async createJob(token: string, projectId: string, data: {
@@ -460,8 +524,8 @@ export const api = {
       body: JSON.stringify(data)
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || 'Job submission failed');
+      const err = await extractErrorMessage(res, 'Job submission failed');
+      throw new Error(err);
     }
     return res.json();
   },
@@ -470,7 +534,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/jobs`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch jobs');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch jobs');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -478,7 +545,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/jobs/${jobId}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch job');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch job');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -488,8 +558,8 @@ export const api = {
       headers: { Authorization: `Bearer ${token}` }
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || 'Failed to cancel job');
+      const err = await extractErrorMessage(res, 'Failed to cancel job');
+      throw new Error(err);
     }
     return res.json();
   },
@@ -498,7 +568,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/investigation`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch investigation summary');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch investigation summary');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -517,7 +590,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/findings${qs}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch findings');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch findings');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -525,7 +601,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/findings/${findingId}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch finding details');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch finding details');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -544,8 +623,8 @@ export const api = {
       body: JSON.stringify(update)
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || 'Failed to update finding review status');
+      const err = await extractErrorMessage(res, 'Failed to update finding review status');
+      throw new Error(err);
     }
     return res.json();
   },
@@ -554,7 +633,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/evidence`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch evidence records');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch evidence records');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -562,7 +644,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/evidence/${evidenceId}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch evidence record');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch evidence record');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -583,8 +668,8 @@ export const api = {
       body: JSON.stringify(data)
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || 'Blueprint generation failed');
+      const err = await extractErrorMessage(res, 'Blueprint generation failed');
+      throw new Error(err);
     }
     return res.json();
   },
@@ -593,7 +678,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch blueprints');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch blueprints');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -601,7 +689,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch blueprint');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch blueprint');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -609,7 +700,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/documents`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch blueprint documents');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch blueprint documents');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -617,7 +711,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/documents/${documentPath}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch blueprint document');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch blueprint document');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -625,7 +722,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/validation`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to validate blueprint');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to validate blueprint');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -634,7 +734,44 @@ export const api = {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to delete blueprint');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to delete blueprint');
+      throw new Error(err);
+    }
+  },
+
+  // Blueprint AI Enrichment API
+  async enrichBlueprint(token: string, projectId: string, blueprintId: string, targetStack?: { frontend?: string; backend?: string; database?: string }): Promise<{ blueprintId: string; aiEnrichment: any }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/enrich`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ targetStack })
+    });
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Blueprint re-enrichment failed');
+      throw new Error(err);
+    }
+    return res.json();
+  },
+
+  // Blueprint Project Update API
+  async updateBlueprintProject(token: string, projectId: string, blueprintId: string, data: { name?: string; description?: string; targetStack?: { frontend?: string; backend?: string; database?: string }; intendedUse?: string }): Promise<{ blueprintId: string; project: any }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/project`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify(data)
+    });
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to update blueprint project');
+      throw new Error(err);
+    }
+    return res.json();
   },
 
   // Blueprint Export API methods
@@ -647,8 +784,8 @@ export const api = {
       }
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || 'Export generation failed');
+      const err = await extractErrorMessage(res, 'Export generation failed');
+      throw new Error(err);
     }
     return res.json();
   },
@@ -657,7 +794,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/exports`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch exports');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch exports');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -665,7 +805,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/exports/${exportId}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch export');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch export');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -673,7 +816,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}/exports/${exportId}/download`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to download export');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to download export');
+      throw new Error(err);
+    }
     return res.blob();
   },
 
@@ -682,7 +828,10 @@ export const api = {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to delete export');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to delete export');
+      throw new Error(err);
+    }
   },
 
   // Progress Tracker API methods
@@ -696,8 +845,8 @@ export const api = {
       body: JSON.stringify({ blueprintId })
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || 'Tracker generation failed');
+      const err = await extractErrorMessage(res, 'Tracker generation failed');
+      throw new Error(err);
     }
     return res.json();
   },
@@ -706,7 +855,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/progress/trackers`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch trackers');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch trackers');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -714,7 +866,10 @@ export const api = {
     const res = await fetch(`${API_BASE}/projects/${projectId}/progress/trackers/${blueprintId}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) throw new Error('Failed to fetch tracker');
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch tracker');
+      throw new Error(err);
+    }
     return res.json();
   },
 
@@ -728,8 +883,8 @@ export const api = {
       body: JSON.stringify(data)
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || 'Failed to update task status');
+      const err = await extractErrorMessage(res, 'Failed to update task status');
+      throw new Error(err);
     }
     return res.json();
   }

@@ -69,7 +69,7 @@ export const providerRegistry = new InMemoryProviderRegistry();
 
 // Register built-in providers
 providerRegistry.register('mock', async () => createMockProvider());
-providerRegistry.register('nvidia-nim', async () => new OpenAICompatibleProvider('nvidia-nim', ['meta/llama-3.3-70b-instruct', 'mistralai/mixtral-8x22b-instruct', 'deepseek-ai/deepseek-r1']));
+providerRegistry.register('nvidia-nim', async () => new OpenAICompatibleProvider('nvidia-nim', ['nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'mistralai/mistral-large-4-1t-a52b', 'moonshotai/kimi-k3.1-pro']));
 providerRegistry.register('openai', async () => new OpenAICompatibleProvider('openai', ['gpt-4o', 'gpt-4o-mini', 'o1', 'o3-mini']));
 providerRegistry.register('groq', async () => new OpenAICompatibleProvider('groq', ['llama-3.3-70b-versatile', 'mixtral-8x7b-32768', 'llama-3.1-8b-instant']));
 providerRegistry.register('openrouter', async () => new OpenAICompatibleProvider('openrouter', ['anthropic/claude-3.5-sonnet', 'meta-llama/llama-3.3-70b-instruct']));
