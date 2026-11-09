@@ -87,6 +87,18 @@ export class BlueprintModel {
   @Prop({ type: [MongooseSchema.Types.Mixed], default: [] })
   gaps!: any[];
 
+  @Prop({ type: [MongooseSchema.Types.Mixed], default: [] })
+  resolvedGaps?: any[];
+
+  @Prop({ type: MongooseSchema.Types.Mixed })
+  aiEnrichment?: {
+    architectureNarrative?: string;
+    architectureDiagram?: string;
+    databaseDDL?: string;
+    firstPromptInstructions?: string;
+    resolvedGapsDoc?: string;
+  };
+
   @Prop({ type: MongooseSchema.Types.Mixed, default: { status: 'draft', errors: [], warnings: [] } })
   quality!: {
     status: 'draft' | 'pass' | 'pass_with_warnings' | 'fail';

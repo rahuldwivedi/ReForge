@@ -1,5 +1,8 @@
-import { AIProvider, ModelProviderConfig, AIRequest, AIResponse, AICost, ModelConsent, ProviderMetrics } from './types.js';
+import { AIProvider, ModelProviderConfig, AIRequest, AIResponse, AICost, ModelConsent, ProviderMetrics, DetectedProviderInfo } from './types.js';
 import { MockAIProvider, createMockProvider } from './mock-provider.js';
+import { OpenAICompatibleProvider } from './openai-compatible-provider.js';
+import { AnthropicAIProvider } from './anthropic-provider.js';
+import { GeminiAIProvider } from './gemini-provider.js';
 
 export interface ProviderRegistry {
   register(name: string, factory: () => Promise<AIProvider>): void;
@@ -64,8 +67,25 @@ class InMemoryProviderRegistry implements ProviderRegistry {
 
 export const providerRegistry = new InMemoryProviderRegistry();
 
-// Register built-in mock provider
+// Register built-in providers
 providerRegistry.register('mock', async () => createMockProvider());
+providerRegistry.register('nvidia-nim', async () => new OpenAICompatibleProvider('nvidia-nim', ['meta/llama-3.3-70b-instruct', 'mistralai/mixtral-8x22b-instruct', 'deepseek-ai/deepseek-r1']));
+providerRegistry.register('openai', async () => new OpenAICompatibleProvider('openai', ['gpt-4o', 'gpt-4o-mini', 'o1', 'o3-mini']));
+providerRegistry.register('groq', async () => new OpenAICompatibleProvider('groq', ['llama-3.3-70b-versatile', 'mixtral-8x7b-32768', 'llama-3.1-8b-instant']));
+providerRegistry.register('openrouter', async () => new OpenAICompatibleProvider('openrouter', ['anthropic/claude-3.5-sonnet', 'meta-llama/llama-3.3-70b-instruct']));
+providerRegistry.register('ollama', async () => new OpenAICompatibleProvider('ollama', ['llama3.2', 'mistral', 'qwen2.5-coder']));
+providerRegistry.register('anthropic', async () => new AnthropicAIProvider());
+providerRegistry.register('gemini', async () => new GeminiAIProvider());
+
+export function createProviderForDetected(detected: DetectedProviderInfo): AIProvider {
+  if (detected.protocol === 'anthropic') {
+    return new AnthropicAIProvider();
+  }
+  if (detected.protocol === 'gemini') {
+    return new GeminiAIProvider();
+  }
+  return new OpenAICompatibleProvider(detected.providerId, detected.supportedModels);
+}
 
 export interface AIProviderManagerConfig {
   defaultProvider?: string;
@@ -125,7 +145,7 @@ export class AIProviderManager {
     } finally {
       const latencyMs = Date.now() - startTime;
       const tokens = response?.usage?.totalTokens || 0;
-      const cost = 0; // Would be calculated based on provider pricing
+      const cost = 0;
       
       providerRegistry.recordRequest(
         this.currentProviderName!,

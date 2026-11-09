@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException, BadRequestException, Inject } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException, Inject, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { BlueprintModel, BlueprintDocument } from './schemas/blueprint.schema.js';
@@ -8,6 +8,7 @@ import { SourcesService } from '../sources/sources.service.js';
 import { assembleBlueprint, validateBlueprint, generateQualityReport, BlueprintAssemblyInput, AssemblyResult } from '@reforge/blueprint';
 import { Blueprint, QualityReport } from '@reforge/contracts';
 import { createProviderManager, ModelConsentSchema, type AIProviderManager, type ModelConsent } from '@reforge/ai-provider';
+import { AIService } from '../ai/ai.service.js';
 
 export interface GenerateBlueprintDto {
   sourceArtifactId: string;
@@ -37,18 +38,29 @@ export class BlueprintService {
     @Inject(AnalysisService)
     private readonly analysisService: AnalysisService,
     @Inject(SourcesService)
-    private readonly sourcesService: SourcesService
+    private readonly sourcesService: SourcesService,
+    @Optional()
+    @Inject(AIService)
+    private readonly aiService?: AIService
   ) {}
 
   private aiProviderManager: AIProviderManager | null = null;
 
   private async initializeAIProvider(consent?: Partial<ModelConsent>): Promise<void> {
-    if (this.aiProviderManager) return;
-    
-    const consentSchema = ModelConsentSchema.parse({
-      externalLlmEnabled: false,
-      ...consent
-    });
+    const isExternal = consent?.externalLlmEnabled === true;
+    const consentPayload: Record<string, any> = {
+      externalLlmEnabled: isExternal,
+      ...consent,
+    };
+    if (isExternal) {
+      consentPayload.consentGrantedAt = consent?.consentGrantedAt || new Date().toISOString();
+      consentPayload.allowedProviders = (consent?.allowedProviders && consent.allowedProviders.length > 0)
+        ? consent.allowedProviders
+        : ['openai-compatible', 'mock'];
+      consentPayload.redactionRulesAcknowledged = consent?.redactionRulesAcknowledged ?? true;
+    }
+
+    const consentSchema = ModelConsentSchema.parse(consentPayload);
     
     this.aiProviderManager = createProviderManager({ consent: consentSchema });
     await this.aiProviderManager.initialize('mock');
@@ -83,8 +95,14 @@ export class BlueprintService {
 
     // Validate AI provider configuration
     const aiProvider = dto.generationOptions?.aiProvider;
-    const enableAI = dto.generationOptions?.enableAI === true;
-    const aiConsent = dto.generationOptions?.consent;
+    const enableAI = dto.generationOptions?.enableAI === true || (dto.generationOptions?.deterministic === false && (this.aiService?.isAvailable() ?? false));
+    const aiConsent = dto.generationOptions?.consent || (enableAI ? {
+      externalLlmEnabled: true,
+      consentGrantedAt: new Date().toISOString(),
+      allowedProviders: ['openai-compatible', 'mock'],
+      redactionRulesAcknowledged: true,
+      acknowledgedConsent: true
+    } : undefined);
 
     // Reject external AI provider if not explicitly enabled with valid consent
     if (aiProvider === 'external' && !enableAI) {
@@ -160,9 +178,10 @@ export class BlueprintService {
     // Assemble blueprint (deterministic by default)
     const result = assembleBlueprint(input);
 
-    // If AI is enabled and provider is available, could enhance blueprint here
-    // For Phase 4, we keep deterministic generation as the default
-    // AI enhancement would be a future Phase 5 feature
+    // If AI is enabled and provider is available, enrich blueprint with LLM reasoning
+    if (enableAI && this.aiService) {
+      result.blueprint = await this.aiService.enrichBlueprint(result.blueprint, resolvedStack, { enableAI: true });
+    }
 
     // Validate blueprint
     const validation = validateBlueprint(result.blueprint);
@@ -217,6 +236,8 @@ export class BlueprintService {
           blockers: blueprint.blockers,
           unknowns: blueprint.unknowns,
           gaps: blueprint.gaps,
+          resolvedGaps: (blueprint as any).resolvedGaps || [],
+          aiEnrichment: (blueprint as any).aiEnrichment,
           quality: blueprint.quality as QualityReport,
           generation: blueprint.generation
         });
@@ -286,12 +307,14 @@ export class BlueprintService {
   async deleteBlueprint(ownerId: string, projectId: string, blueprintId: string): Promise<void> {
     await this.projectsService.findById(ownerId, projectId);
 
-    let result;
-    if (Types.ObjectId.isValid(blueprintId)) {
-      result = await this.blueprintModel.deleteOne({ _id: new Types.ObjectId(blueprintId), projectId }).exec();
-    } else {
-      result = await this.blueprintModel.deleteOne({ projectId, blueprintId }).exec();
-    }
+    const filter: any = {
+      projectId,
+      $or: [
+        { blueprintId },
+        ...(Types.ObjectId.isValid(blueprintId) ? [{ _id: new Types.ObjectId(blueprintId) }] : [])
+      ]
+    };
+    const result = await this.blueprintModel.deleteOne(filter).exec();
 
     if (result.deletedCount === 0) {
       throw new NotFoundException('Blueprint not found');

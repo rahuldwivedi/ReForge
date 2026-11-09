@@ -9,6 +9,7 @@ interface JobProgressDashboardProps {
   jobs?: AnalysisJob[];
   onRefreshJobs?: () => void;
   onRefreshArtifacts: () => void;
+  onArtifactDeleted?: () => void;
 }
 
 export function JobProgressDashboard({
@@ -17,10 +18,11 @@ export function JobProgressDashboard({
   artifacts,
   jobs = [],
   onRefreshJobs,
-  onRefreshArtifacts
+  onRefreshArtifacts,
+  onArtifactDeleted
 }: JobProgressDashboardProps) {
   const [submittingForArtifact, setSubmittingForArtifact] = useState<string | null>(null);
-  const [artifactToDelete, setArtifactToDelete] = useState<string | null>(null);
+  const [artifactToDelete, setArtifactToDelete] = useState<SourceArtifact | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function handleStartJob(artifactId: string) {
@@ -42,19 +44,22 @@ export function JobProgressDashboard({
     }
   }
 
-  function handleDeleteArtifact(artifactId: string) {
-    setArtifactToDelete(artifactId);
+  function handleDeleteArtifact(art: SourceArtifact) {
+    setArtifactToDelete(art);
   }
 
   async function confirmDeleteArtifact() {
     if (!artifactToDelete) return;
-    const artifactId = artifactToDelete;
+    const toDelete = artifactToDelete;
     setArtifactToDelete(null);
     try {
-      await api.deleteArtifact(token, projectId, artifactId);
+      await api.deleteArtifact(token, projectId, toDelete._id);
       onRefreshArtifacts();
       if (onRefreshJobs) {
         onRefreshJobs();
+      }
+      if (onArtifactDeleted) {
+        onArtifactDeleted();
       }
     } catch (err: any) {
       setError(err.message || 'Failed to delete artifact');
@@ -77,16 +82,12 @@ export function JobProgressDashboard({
         </div>
       )}
 
-      {/* Uploaded Artifacts List */}
-      <div className="card" style={{ marginBottom: '1.5rem' }}>
-        <h3 style={{ fontSize: '1.125rem', fontWeight: 600, marginBottom: '0.75rem' }}>
-          Uploaded Application Artifacts ({artifacts.length})
-        </h3>
-        {artifacts.length === 0 ? (
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-            No artifacts uploaded yet. Click <strong>Submit Artifact</strong> above to begin investigation.
-          </p>
-        ) : (
+      {/* Uploaded Artifacts List - Only display if artifacts have been uploaded */}
+      {artifacts.length > 0 && (
+        <div className="card" style={{ marginBottom: '1.5rem' }}>
+          <h3 style={{ fontSize: '1.125rem', fontWeight: 600, marginBottom: '0.75rem' }}>
+            Uploaded Application Artifacts ({artifacts.length})
+          </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             {artifacts.map((art) => {
               const activeJob = jobs.find(
@@ -167,7 +168,7 @@ export function JobProgressDashboard({
                     <button
                       className="btn btn-danger"
                       style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem' }}
-                      onClick={() => handleDeleteArtifact(art._id)}
+                      onClick={() => handleDeleteArtifact(art)}
                     >
                       Delete
                     </button>
@@ -176,14 +177,19 @@ export function JobProgressDashboard({
               );
             })}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       <ConfirmationModal
         isOpen={!!artifactToDelete}
-        title="Delete Artifact"
-        message="Are you sure you want to delete this artifact? This will remove the uploaded file from the project."
-        confirmLabel="Delete Artifact"
+        title="Delete Artifact & Findings"
+        message={
+          artifactToDelete
+            ? `Deleting "${artifactToDelete.originalFilename}" will permanently remove the uploaded artifact and cascade delete all its associated investigation findings and evidence records from this project. This action cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete Artifact & Findings"
+        requireConfirmationText={artifactToDelete ? `Delete ${artifactToDelete.originalFilename}` : undefined}
         onConfirm={confirmDeleteArtifact}
         onCancel={() => setArtifactToDelete(null)}
       />

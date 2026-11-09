@@ -131,6 +131,13 @@ export interface Capabilities {
     externalLlmEnabled: boolean;
     redisConnected: boolean;
   };
+  aiProvider?: {
+    available: boolean;
+    providerId?: string;
+    providerName?: string;
+    model?: string;
+    isLocal?: boolean;
+  };
 }
 
 export interface BlueprintSummary {
@@ -286,9 +293,17 @@ export interface GenerateBlueprintDto {
   };
   generationOptions?: {
     deterministic?: boolean;
+    enableAI?: boolean;
     aiProvider?: string | null;
     aiModel?: string | null;
     generatorVersion?: string;
+    consent?: {
+      externalLlmEnabled?: boolean;
+      acknowledgedConsent?: boolean;
+      consentGrantedAt?: string;
+      allowedProviders?: string[];
+      redactionRulesAcknowledged?: boolean;
+    };
   };
 }
 

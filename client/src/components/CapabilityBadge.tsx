@@ -68,6 +68,39 @@ export function CapabilityBadge() {
         }}>
           Isolation: {capabilities.systemStatus.isolationMode}
         </span>
+        {capabilities.aiProvider?.available ? (
+          <span
+            title={`Connected to ${capabilities.aiProvider.providerName} (${capabilities.aiProvider.model})`}
+            style={{
+              backgroundColor: 'rgba(168, 85, 247, 0.15)',
+              color: '#c084fc',
+              border: '1px solid rgba(168, 85, 247, 0.3)',
+              padding: '2px 8px',
+              borderRadius: '4px',
+              fontSize: '0.75rem',
+              fontWeight: 500,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.25rem'
+            }}
+          >
+            ⚡ AI: {capabilities.aiProvider.providerName} ({capabilities.aiProvider.model}) Ready
+          </span>
+        ) : (
+          <span
+            title="No AI_API_KEY configured. Blueprint generation operates in deterministic offline mode."
+            style={{
+              backgroundColor: 'rgba(100, 116, 139, 0.15)',
+              color: '#94a3b8',
+              border: '1px solid rgba(100, 116, 139, 0.25)',
+              padding: '2px 8px',
+              borderRadius: '4px',
+              fontSize: '0.75rem'
+            }}
+          >
+            ⚡ AI: Offline (Deterministic)
+          </span>
+        )}
       </div>
 
       <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>

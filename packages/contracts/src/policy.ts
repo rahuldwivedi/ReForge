@@ -58,6 +58,11 @@ export type ModelConsent = z.infer<typeof ModelConsentSchema>;
 export const SENSITIVE_PATTERNS = [
   // Generic Bearer / API keys
   /bearer\s+[a-zA-Z0-9_\-\.]{20,}/gi,
+  // AI Provider Keys (NVIDIA NIM, OpenAI, Anthropic, Gemini, Groq, OpenRouter)
+  /nvapi-[a-zA-Z0-9_\-]{20,}/gi,
+  /sk-(?:proj-|admin-|ant-|or-v1-)?[a-zA-Z0-9_\-]{20,}/gi,
+  /gsk_[a-zA-Z0-9_\-]{20,}/gi,
+  /AIzaSy[a-zA-Z0-9_\-]{20,}/gi,
   // AWS Keys
   /(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]{16}/g,
   // Private Keys

@@ -130,4 +130,14 @@ export class BlueprintController {
     const validation = await this.blueprintService.validateBlueprint(req.user.id, projectId, blueprintId);
     return validation;
   }
+
+  @Delete(':blueprintId')
+  async deleteBlueprint(
+    @Param('projectId') projectId: string,
+    @Param('blueprintId') blueprintId: string,
+    @Req() req: any
+  ) {
+    await this.blueprintService.deleteBlueprint(req.user.id, projectId, blueprintId);
+    return { success: true, message: 'Blueprint deleted successfully' };
+  }
 }

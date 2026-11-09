@@ -14,6 +14,7 @@ import { AnalysisModule } from '../analysis/analysis.module.js';
 import { SourcesModule } from '../sources/sources.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { JobsModule } from '../jobs/jobs.module.js';
+import { AIModule } from '../ai/ai.module.js';
 
 @Module({
   imports: [
@@ -26,7 +27,8 @@ import { JobsModule } from '../jobs/jobs.module.js';
     AnalysisModule,
     SourcesModule,
     AuthModule,
-    JobsModule
+    JobsModule,
+    AIModule
   ],
   controllers: [BlueprintController, BlueprintExportController, ProgressTrackerController],
   providers: [BlueprintService, BlueprintExportService, ProgressTrackerService],

@@ -1,7 +1,14 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Project, ProjectDocument } from './schemas/project.schema.js';
+import { SourceArtifact, SourceArtifactDocument } from '../sources/schemas/source-artifact.schema.js';
+import { FindingModel, FindingDocument } from '../analysis/schemas/finding.schema.js';
+import { EvidenceRecordModel, EvidenceRecordDocument } from '../analysis/schemas/evidence-record.schema.js';
+import { AnalysisJobModel, AnalysisJobDocument } from '../jobs/schemas/analysis-job.schema.js';
+import { BlueprintModel, BlueprintDocument } from '../blueprint/schemas/blueprint.schema.js';
+import { BlueprintExportModel, BlueprintExportDocument } from '../blueprint/schemas/blueprint-export.schema.js';
+import { ProgressTrackerModel, ProgressTrackerDocument } from '../blueprint/schemas/progress-tracker.schema.js';
 
 export interface CreateProjectDto {
   name: string;
@@ -27,7 +34,16 @@ export interface UpdateProjectDto {
 
 @Injectable()
 export class ProjectsService {
-  constructor(@InjectModel(Project.name) private projectModel: Model<ProjectDocument>) {}
+  constructor(
+    @InjectModel(Project.name) private projectModel: Model<ProjectDocument>,
+    @Optional() @InjectModel(SourceArtifact.name) private artifactModel?: Model<SourceArtifactDocument>,
+    @Optional() @InjectModel(FindingModel.name) private findingModel?: Model<FindingDocument>,
+    @Optional() @InjectModel(EvidenceRecordModel.name) private evidenceModel?: Model<EvidenceRecordDocument>,
+    @Optional() @InjectModel(AnalysisJobModel.name) private jobModel?: Model<AnalysisJobDocument>,
+    @Optional() @InjectModel(BlueprintModel.name) private blueprintModel?: Model<BlueprintDocument>,
+    @Optional() @InjectModel(BlueprintExportModel.name) private exportModel?: Model<BlueprintExportDocument>,
+    @Optional() @InjectModel(ProgressTrackerModel.name) private trackerModel?: Model<ProgressTrackerDocument>
+  ) {}
 
   private slugify(name: string): string {
     return name
@@ -126,7 +142,21 @@ export class ProjectsService {
 
   async delete(ownerId: string, projectId: string): Promise<void> {
     const project = await this.findById(ownerId, projectId);
-    project.status = 'tombstoned';
-    await project.save();
+    const idStr = project._id.toString();
+    const targetProjectIds = [idStr, projectId];
+
+    // Permanently remove project document
+    await this.projectModel.deleteOne({ _id: project._id, ownerId: new Types.ObjectId(ownerId) }).exec();
+
+    // Cascade delete all associated resources
+    await Promise.all([
+      this.artifactModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
+      this.findingModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
+      this.evidenceModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
+      this.jobModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
+      this.blueprintModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
+      this.exportModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
+      this.trackerModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.()
+    ]);
   }
 }

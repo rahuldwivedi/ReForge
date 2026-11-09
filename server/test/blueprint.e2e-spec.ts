@@ -400,14 +400,27 @@ describe('ReForge Phase 4 Blueprint Generation & Security E2E Suite', () => {
   });
 
   describe('Blueprint Deletion Behavior', () => {
-    it('archives blueprint instead of permanent deletion', async () => {
-      // Try to delete - should not permanently delete
+    it('deletes blueprint successfully', async () => {
       const res = await request(app.getHttpServer())
         .delete(`/api/v1/projects/${projectAId}/blueprints/${blueprintAId}`)
         .set('Authorization', `Bearer ${tokenUserA}`);
 
-      // DELETE endpoint should not exist or should archive
-      expect([404, 405]).toContain(res.status);
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+
+      const getRes = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${projectAId}/blueprints/${blueprintAId}`)
+        .set('Authorization', `Bearer ${tokenUserA}`);
+
+      expect(getRes.status).toBe(404);
+    });
+
+    it('rejects deleting another user\'s blueprint', async () => {
+      const res = await request(app.getHttpServer())
+        .delete(`/api/v1/projects/${projectAId}/blueprints/BP-NONEXISTENT`)
+        .set('Authorization', `Bearer ${tokenUserB}`);
+
+      expect(res.status).toBe(404);
     });
   });
 

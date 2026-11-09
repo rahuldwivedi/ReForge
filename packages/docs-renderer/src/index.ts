@@ -172,6 +172,64 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
     if (task.description) lines.push(`  - ${task.description}`);
     lines.push(`  - Acceptance: ${task.acceptanceCriteria.join('; ')}`);
   }
+  lines.push('');
+  lines.push(`## Scaffolding & Setup Instructions`);
+  lines.push('```bash');
+  lines.push('# 1. Initialize repository workspace');
+  lines.push('pnpm init');
+  lines.push('mkdir -p client server packages/contracts');
+  lines.push('');
+  lines.push('# 2. Start development servers');
+  lines.push('pnpm --filter @reforge/server dev');
+  lines.push('pnpm --filter @reforge/client dev');
+  lines.push('');
+  lines.push('# 3. Execute test verification suite');
+  lines.push('pnpm -r test');
+  lines.push('```');
+  lines.push('');
+  lines.push(`## Pinned Dependencies & Tooling Versions`);
+  lines.push(renderTable(['Layer', 'Technology', 'Pinned Version', 'Purpose'], [
+    ['Runtime', 'Node.js', '>=22.23.5', 'Modern LTS runtime with native strip-types & ES modules'],
+    ['Language', 'TypeScript', '^5.8.2', 'Strict type safety across client, server, and contracts'],
+    ['Frontend', `${blueprint.project.targetStack.frontend || 'React'}`, '^19.0.0', 'Modern component-driven user interface'],
+    ['Build Tool', 'Vite', '^6.2.0', 'Ultra-fast HMR and optimized production bundling'],
+    ['Backend', `${blueprint.project.targetStack.backend || 'NestJS'}`, '^11.0.11', 'Enterprise modular architecture with dependency injection'],
+    ['Database', `${blueprint.project.targetStack.database || 'MongoDB'}`, '^8.12.1', 'Document/relational data persistence with strict schemas'],
+    ['Contracts', 'Zod', '^3.24.2', 'Runtime boundary validation and schema contracts'],
+    ['Testing', 'Vitest', '^3.0.8', 'Fast concurrent unit and integration test runner']
+  ]));
+  lines.push('');
+  lines.push(`## Target Repository Directory Structure`);
+  lines.push('```');
+  lines.push('reforge-application/');
+  lines.push('├── client/                  # Frontend presentation tier');
+  lines.push('│   ├── src/');
+  lines.push('│   │   ├── components/      # UI components & screens');
+  lines.push('│   │   ├── services/        # API clients & state management');
+  lines.push('│   │   ├── App.tsx          # Root application component');
+  lines.push('│   │   └── main.tsx         # Browser entrypoint');
+  lines.push('│   ├── package.json');
+  lines.push('│   └── vite.config.ts');
+  lines.push('├── server/                  # Backend application tier');
+  lines.push('│   ├── src/');
+  lines.push('│   │   ├── auth/            # Authentication & session guards');
+  lines.push('│   │   ├── modules/         # Domain business logic modules');
+  lines.push('│   │   ├── app.module.ts    # Root application module');
+  lines.push('│   │   └── main.ts          # Server bootstrap entrypoint');
+  lines.push('│   ├── test/                # E2E integration test suites');
+  lines.push('│   └── package.json');
+  lines.push('├── packages/');
+  lines.push('│   └── contracts/           # Shared Zod schemas & DTOs');
+  lines.push('├── package.json             # Root workspace package manifest');
+  lines.push('└── pnpm-workspace.yaml     # Monorepo workspace configuration');
+  lines.push('```');
+
+  if ((blueprint as any).aiEnrichment?.firstPromptInstructions) {
+    lines.push('');
+    lines.push(`## AI-Synthesized Autonomous Agent Directives`);
+    lines.push((blueprint as any).aiEnrichment.firstPromptInstructions);
+  }
+
   return lines.join('\n');
 }
 
@@ -624,6 +682,80 @@ export function renderSystemArchitecture(blueprint: Blueprint): string {
       lines.push(`- ${comp.componentId} depends on: ${comp.dependsOn.join(', ')}`);
     }
   }
+  lines.push('');
+  lines.push(`## System Topology & Tier Boundaries`);
+  lines.push('```mermaid');
+  lines.push('flowchart TD');
+  lines.push(`  subgraph ClientPresentation ["Presentation Tier (${blueprint.project.targetStack.frontend || 'React + Vite'})"]`);
+  lines.push('    UI["User Interface Components"]');
+  lines.push('    StateStore["Client State & Stores"]');
+  lines.push('    HTTPClient["API Client Layer"]');
+  lines.push('  end');
+  lines.push(`  subgraph ApplicationServices ["Application Tier (${blueprint.project.targetStack.backend || 'NestJS + Node'})"]`);
+  lines.push('    Gateway["API Gateway & Controllers"]');
+  lines.push('    Guards["Auth & Role Guards"]');
+  lines.push('    DomainService["Domain Business Services"]');
+  lines.push('  end');
+  lines.push(`  subgraph PersistenceTier ["Persistence Tier (${blueprint.project.targetStack.database || 'MongoDB / PostgreSQL'})"]`);
+  lines.push(`    PrimaryDB[("${blueprint.project.targetStack.database || 'Database'} Instance")]`);
+  lines.push('    JobQueue[("BullMQ / Redis State")]');
+  lines.push('  end');
+  lines.push('  UI --> StateStore');
+  lines.push('  StateStore --> HTTPClient');
+  lines.push('  HTTPClient -->|HTTPS / REST API| Gateway');
+  lines.push('  Gateway --> Guards');
+  lines.push('  Guards --> DomainService');
+  lines.push('  DomainService --> PrimaryDB');
+  lines.push('  DomainService -.-> JobQueue');
+  lines.push('```');
+  lines.push('');
+  lines.push(`## Core Request Lifecycle & State Flow`);
+  lines.push('```mermaid');
+  lines.push('sequenceDiagram');
+  lines.push('  autonumber');
+  lines.push('  actor User as End User');
+  lines.push(`  participant UI as Presentation (${blueprint.project.targetStack.frontend || 'React'})`);
+  lines.push(`  participant API as API Controller (${blueprint.project.targetStack.backend || 'NestJS'})`);
+  lines.push('  participant Svc as Domain Service');
+  lines.push(`  participant DB as Persistence (${blueprint.project.targetStack.database || 'Database'})`);
+  lines.push('  User->>UI: Action Trigger (Click / Input)');
+  lines.push('  UI->>API: HTTP Request (JSON DTO)');
+  lines.push('  API->>Svc: Validate & Invoke Service Method');
+  lines.push('  Svc->>DB: Query / Mutate Model');
+  lines.push('  DB-->>Svc: Persisted Record / Confirmation');
+  lines.push('  Svc-->>API: Normalized Domain Output');
+  lines.push('  API-->>UI: HTTP 200 OK + Payload');
+  lines.push('  UI-->>User: Re-render Reactive View');
+  lines.push('```');
+  lines.push('');
+  lines.push(`## Legacy-to-Modern Architecture Translation Rationale`);
+  lines.push(renderTable(['Legacy Pattern', 'Observed Source Origin', 'Modern Target Architecture', 'Security & Maintainability Benefit'], [
+    [
+      'Tightly-coupled monolithic calls',
+      `${blueprint.source.kind} entrypoints`,
+      `Decoupled REST API controllers in ${blueprint.project.targetStack.backend || 'NestJS'}`,
+      'Prevents untrusted host execution; enforces strict network boundary'
+    ],
+    [
+      'Local synchronous file persistence',
+      'Local filesystem read/write',
+      `Structured database persistence in ${blueprint.project.targetStack.database || 'MongoDB'}`,
+      'ACID compliance, schema validation, multi-tenant isolation'
+    ],
+    [
+      'Direct UI-to-system binding',
+      'Desktop window / system hooks',
+      `Reactive components in ${blueprint.project.targetStack.frontend || 'React'}`,
+      'Cross-platform web portability, responsive UI, zero desktop vulnerabilities'
+    ]
+  ]));
+
+  if ((blueprint as any).aiEnrichment?.architectureNarrative) {
+    lines.push('');
+    lines.push(`## AI Modernization Synthesis & Technical Architecture Guidance`);
+    lines.push((blueprint as any).aiEnrichment.architectureNarrative);
+  }
+
   return lines.join('\n');
 }
 
@@ -650,6 +782,105 @@ export function renderDatabaseSchema(blueprint: Blueprint): string {
     lines.push(`### Source Findings: ${entity.sourceFindingIds.map(f => `\`${f}\``).join(', ') || 'None'}`);
     lines.push('');
   }
+
+  lines.push(`## Entity-Relationship Diagram`);
+  lines.push('```mermaid');
+  lines.push('erDiagram');
+  if (blueprint.databaseDesign.length > 0) {
+    for (const entity of blueprint.databaseDesign) {
+      const cleanEntity = entity.name.replace(/[^a-zA-Z0-9_]/g, '_');
+      lines.push(`  ${cleanEntity} {`);
+      for (const attr of entity.attributes.slice(0, 10)) {
+        const cleanAttr = attr.name.replace(/[^a-zA-Z0-9_]/g, '_');
+        const attrType = attr.type === 'string' ? 'string' : attr.type === 'number' ? 'int' : attr.type === 'boolean' ? 'bool' : 'string';
+        lines.push(`    ${attrType} ${cleanAttr}`);
+      }
+      lines.push('  }');
+    }
+  } else {
+    lines.push('  APP_DATA {');
+    lines.push('    string id PK');
+    lines.push('    string state');
+    lines.push('    string metadata');
+    lines.push('  }');
+  }
+  lines.push('```');
+  lines.push('');
+
+  lines.push(`## Production Database DDL (PostgreSQL & Relational)`);
+  lines.push('```sql');
+  lines.push('-- PostgreSQL Production Schema DDL');
+  lines.push('-- Auto-generated for enterprise data persistence');
+  lines.push('CREATE EXTENSION IF NOT EXISTS "uuid-ossp";');
+  lines.push('');
+  if (blueprint.databaseDesign.length > 0) {
+    for (const entity of blueprint.databaseDesign) {
+      const tableName = entity.name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      lines.push(`CREATE TABLE IF NOT EXISTS ${tableName} (`);
+      lines.push('  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),');
+      for (const attr of entity.attributes) {
+        const colName = attr.name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+        const colType = attr.type === 'number' ? 'INTEGER' : attr.type === 'boolean' ? 'BOOLEAN' : attr.type === 'date' ? 'TIMESTAMPTZ' : 'VARCHAR(255)';
+        const nullable = attr.required ? 'NOT NULL' : '';
+        lines.push(`  ${colName} ${colType} ${nullable},`.replace(/\s+,/, ','));
+      }
+      lines.push('  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),');
+      lines.push('  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()');
+      lines.push(');');
+      lines.push(`CREATE INDEX IF NOT EXISTS idx_${tableName}_created_at ON ${tableName}(created_at);`);
+      lines.push('');
+    }
+  } else {
+    lines.push('CREATE TABLE IF NOT EXISTS app_records (');
+    lines.push('  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),');
+    lines.push('  record_key VARCHAR(120) NOT NULL UNIQUE,');
+    lines.push('  payload JSONB NOT NULL DEFAULT \'{}\',');
+    lines.push('  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()');
+    lines.push(');');
+  }
+  lines.push('```');
+  lines.push('');
+
+  lines.push(`## Production Database Schema (MongoDB & Mongoose)`);
+  lines.push('```typescript');
+  lines.push('import { Schema, model, Document } from \'mongoose\';');
+  lines.push('');
+  if (blueprint.databaseDesign.length > 0) {
+    for (const entity of blueprint.databaseDesign) {
+      const modelName = entity.name.replace(/[^a-zA-Z0-9]/g, '');
+      lines.push(`export interface I${modelName} extends Document {`);
+      for (const attr of entity.attributes) {
+        const tsType = attr.type === 'number' ? 'number' : attr.type === 'boolean' ? 'boolean' : 'string';
+        lines.push(`  ${attr.name}${attr.required ? '' : '?'}: ${tsType};`);
+      }
+      lines.push('  createdAt: Date;');
+      lines.push('  updatedAt: Date;');
+      lines.push('}');
+      lines.push('');
+      lines.push(`export const ${modelName}Schema = new Schema<I${modelName}>({`);
+      for (const attr of entity.attributes) {
+        const mgType = attr.type === 'number' ? 'Number' : attr.type === 'boolean' ? 'Boolean' : 'String';
+        lines.push(`  ${attr.name}: { type: ${mgType}, required: ${attr.required ? 'true' : 'false'} },`);
+      }
+      lines.push('}, { timestamps: true });');
+      lines.push('');
+      lines.push(`export const ${modelName}Model = model<I${modelName}>('${modelName}', ${modelName}Schema);`);
+      lines.push('');
+    }
+  } else {
+    lines.push('export const AppStateSchema = new Schema({');
+    lines.push('  key: { type: String, required: true, unique: true },');
+    lines.push('  data: { type: Schema.Types.Mixed, default: {} }');
+    lines.push('}, { timestamps: true });');
+  }
+  lines.push('```');
+
+  if ((blueprint as any).aiEnrichment?.databaseDDL) {
+    lines.push('');
+    lines.push(`## AI Production DDL & Migration Synthesis`);
+    lines.push((blueprint as any).aiEnrichment.databaseDDL);
+  }
+
   return lines.join('\n');
 }
 
@@ -820,15 +1051,15 @@ export function renderTaskBreakdown(blueprint: Blueprint): string {
   lines.push('');
   lines.push(`Total tasks: ${blueprint.tasks.length}`);
   lines.push('');
-  for (const task of blueprint.tasks) {
-    lines.push(`## ${task.taskId}: ${task.title} [${task.status}]`);
+  for (const task of blueprint.tasks || []) {
+    lines.push(`## ${task.taskId}: ${task.title} [${task.status || 'pending'}]`);
     lines.push(`- **Phase:** ${task.phaseId}`);
-    lines.push(`- **Execution Order:** ${task.executionOrder}`);
-    lines.push(`- **Requirements:** ${task.requirementIds.map(r => `\`${r}\``).join(', ') || 'None'}`);
-    lines.push(`- **Dependencies:** ${task.dependsOn.map(d => `\`${d}\``).join(', ') || 'None'}`);
+    lines.push(`- **Execution Order:** ${task.executionOrder || 1}`);
+    lines.push(`- **Requirements:** ${(task.requirementIds || []).map(r => `\`${r}\``).join(', ') || 'None'}`);
+    lines.push(`- **Dependencies:** ${(task.dependsOn || []).map(d => `\`${d}\``).join(', ') || 'None'}`);
     lines.push(`- **Description:** ${task.description || 'No description.'}`);
     lines.push(`- **Acceptance Criteria:**`);
-    for (const ac of task.acceptanceCriteria) lines.push(`  - ${ac}`);
+    for (const ac of task.acceptanceCriteria || []) lines.push(`  - ${ac}`);
     lines.push('');
   }
   return lines.join('\n');
@@ -1131,6 +1362,146 @@ export function renderImplementationRules(blueprint: Blueprint): string {
   return lines.join('\n');
 }
 
+export function renderResolvedGapsAndRecommendations(blueprint: Blueprint): string {
+  const lines: string[] = [];
+  lines.push('# Resolved Gaps & Architecture Risk Advisory');
+  lines.push('');
+  lines.push('> [!IMPORTANT]');
+  lines.push('> **Epistemic Rigor Invariant:** All architectural recommendations, risk mitigations, and modern implementations below are strictly classified as **`[proposed]`**. Original reverse-engineered findings remain strictly **`[observed]`** or **`[unknown]`** to preserve empirical provenance and prevent speculative bias.');
+  lines.push('');
+  lines.push('## Target Modern Stack Overview');
+  lines.push(renderTable(['Target Layer', 'Configured Technology', 'Advisory Scope'], [
+    ['Frontend', `${blueprint.project.targetStack.frontend || 'React + Vite'}`, 'Client boundary, UI components, state management'],
+    ['Backend', `${blueprint.project.targetStack.backend || 'NestJS + Node.js'}`, 'API gateway, validation pipes, domain services, security guards'],
+    ['Database', `${blueprint.project.targetStack.database || 'MongoDB / PostgreSQL'}`, 'Relational / document persistence, schema integrity, indexing']
+  ]));
+  lines.push('');
+
+  interface UnifiedGap {
+    id: string;
+    topic: string;
+    severity: string;
+    source: string;
+    riskAssessment: string;
+    recommendation: string;
+  }
+
+  const items: UnifiedGap[] = [];
+
+  const resolved = (blueprint as any).resolvedGaps || [];
+  for (const r of resolved) {
+    items.push({
+      id: r.gapId || 'GAP-001',
+      topic: r.description,
+      severity: r.severity || 'medium',
+      source: 'ai_enriched',
+      riskAssessment: r.riskAssessment || 'Potential runtime bottleneck or architectural divergence in modern cloud environment.',
+      recommendation: r.recommendation || 'Adopt standard decoupled micro-patterns with automated health probing.'
+    });
+  }
+
+  for (const u of blueprint.unknowns) {
+    if (!items.some(i => i.id === u.unknownId)) {
+      items.push({
+        id: u.unknownId,
+        topic: `${u.topic}: ${u.question}`,
+        severity: u.impact,
+        source: 'unknown',
+        riskAssessment: `Impacts ${u.impact} system behavior; unresolved runtime state can lead to unhandled exceptions.`,
+        recommendation: u.suggestedInvestigation || `Implement defensive error boundaries and wrap dependencies behind strict ${blueprint.project.targetStack.backend || 'NestJS'} service interfaces.`
+      });
+    }
+  }
+
+  for (const g of blueprint.gaps) {
+    if (!items.some(i => i.id === g.id)) {
+      items.push({
+        id: g.id,
+        topic: g.description,
+        severity: g.severity,
+        source: 'gap',
+        riskAssessment: `Structural gap with ${g.severity} severity risk during modernization.`,
+        recommendation: `Deploy cloud-native replacement matching ${blueprint.project.targetStack.backend || 'NestJS'} + ${blueprint.project.targetStack.frontend || 'React'} architecture.`
+      });
+    }
+  }
+
+  for (const f of blueprint.findings) {
+    if (f.epistemicStatus === 'unknown' || (f.category as string) === 'gap' || (f.category as string) === 'risk') {
+      if (!items.some(i => i.id === f.findingId)) {
+        items.push({
+          id: f.findingId,
+          topic: `${f.title}: ${f.statement}`,
+          severity: (f.category as string) === 'risk' ? 'high' : 'medium',
+          source: 'finding',
+          riskAssessment: `Unverified behavior in legacy binary (${f.category}).`,
+          recommendation: `Refactor into verified modern service contract with automated end-to-end integration tests.`
+        });
+      }
+    }
+  }
+
+  if (items.length === 0) {
+    items.push({
+      id: 'GAP-BASE-001',
+      topic: 'External Network Credentials & Service Discovery',
+      severity: 'medium',
+      source: 'baseline',
+      riskAssessment: 'Hardcoded legacy connection strings or missing secret rotation configuration.',
+      recommendation: 'Configure ConfigModule with environment variable validation via Zod schemas.'
+    });
+    items.push({
+      id: 'GAP-BASE-002',
+      topic: 'Database Cold Start & Migration Seeding',
+      severity: 'medium',
+      source: 'baseline',
+      riskAssessment: 'Empty schema on initial deployment causes runtime queries to fail.',
+      recommendation: 'Implement migration runner during application bootstrap with idempotency verification.'
+    });
+  }
+
+  lines.push('## Executive Gap & Risk Assessment');
+  lines.push(`Total identified architectural gaps & unknowns: **${items.length}**.`);
+  lines.push('Every gap has been evaluated against the target stack to provide an actionable modern implementation with zero speculative mutations to raw reverse-engineered facts.');
+  lines.push('');
+
+  lines.push('## Gaps & Architecture Risk Advisory Matrix');
+  lines.push(renderTable(
+    ['Gap ID', 'Topic / Observed Boundary', 'Severity', 'Epistemic Status', 'Recommendation Summary'],
+    items.map(item => [
+      item.id,
+      escapeMarkdown(item.topic.slice(0, 80)),
+      item.severity.toUpperCase(),
+      'proposed',
+      escapeMarkdown(item.recommendation.slice(0, 100)) + '...'
+    ])
+  ));
+  lines.push('');
+
+  lines.push('## Detailed Gap Breakdown & Modern Implementations');
+  for (const item of items) {
+    lines.push(`### [${item.id}] ${escapeMarkdown(item.topic)}`);
+    lines.push(`- **Severity:** \`${item.severity.toUpperCase()}\``);
+    lines.push(`- **Epistemic Classification:** \`proposed\` (Architectural Advisory)`);
+    lines.push(`- **Risk Assessment:** ${item.riskAssessment}`);
+    lines.push(`- **Recommended Modern Implementation:**`);
+    lines.push(`  ${item.recommendation}`);
+    lines.push(`- **Verification & Acceptance Criteria:**`);
+    lines.push(`  1. Unit test validates edge-case handling for ${item.id}.`);
+    lines.push(`  2. Integration test confirms failure resilience in ${blueprint.project.targetStack.backend || 'NestJS'}.`);
+    lines.push(`  3. Zero reliance on deprecated legacy APIs.`);
+    lines.push('');
+  }
+
+  if ((blueprint as any).aiEnrichment?.resolvedGapsDoc) {
+    lines.push('## Deep AI Advisory Analysis');
+    lines.push((blueprint as any).aiEnrichment.resolvedGapsDoc);
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}
+
 export function renderAllDocuments(blueprint: Blueprint): RenderedDocument[] {
   const docs: RenderedDocument[] = [];
 
@@ -1146,6 +1517,8 @@ export function renderAllDocuments(blueprint: Blueprint): RenderedDocument[] {
   docs.push({ path: '01-ANALYSIS/USER-FLOWS.md', content: renderUserFlows(blueprint) });
   docs.push({ path: '01-ANALYSIS/EVIDENCE-REGISTER.md', content: renderEvidenceRegister(blueprint) });
   docs.push({ path: '01-ANALYSIS/UNKNOWNS-AND-ASSUMPTIONS.md', content: renderUnknownsAndAssumptions(blueprint) });
+  docs.push({ path: '01-ANALYSIS/RESOLVED-GAPS-AND-RECOMMENDATIONS.md', content: renderResolvedGapsAndRecommendations(blueprint) });
+  docs.push({ path: 'RESOLVED-GAPS-AND-RECOMMENDATIONS.md', content: renderResolvedGapsAndRecommendations(blueprint) });
 
   // 02-REQUIREMENTS
   docs.push({ path: '02-REQUIREMENTS/PRD.md', content: renderPRD(blueprint) });

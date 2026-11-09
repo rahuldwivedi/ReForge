@@ -140,18 +140,18 @@ describe('ProjectsService', () => {
     const ownerId = new Types.ObjectId().toString();
     const projectId = new Types.ObjectId().toString();
 
-    it('tombstones the project instead of hard delete', async () => {
+    it('permanently deletes the project instead of tombstoning', async () => {
       const project = {
         _id: projectId,
         ownerId,
         name: 'Test',
-        status: 'active',
-        save: vi.fn().mockResolvedValue({ status: 'tombstoned' })
+        status: 'active'
       };
       mockProjectModel.findOne.mockReturnValue(query(project));
+      mockProjectModel.deleteOne = vi.fn().mockReturnValue(query({ deletedCount: 1 }));
 
       await service.delete(ownerId, projectId);
-      expect(project.status).toBe('tombstoned');
+      expect(mockProjectModel.deleteOne).toHaveBeenCalled();
     });
 
     it('throws NotFoundException for invalid projectId', async () => {

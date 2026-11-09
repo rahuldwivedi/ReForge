@@ -10,6 +10,7 @@ import { CapabilitiesModule } from './capabilities/capabilities.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { AnalysisModule } from './analysis/analysis.module.js';
 import { BlueprintModule } from './blueprint/blueprint.module.js';
+import { AIModule } from './ai/ai.module.js';
 import { ObservabilityModule } from './observability/observability.module.js';
 import { CorrelationIdMiddleware } from './observability/correlation-id.middleware.js';
 import { getRedisConnectionConfig } from './jobs/redis-connection.js';
@@ -33,6 +34,7 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/reforg
     JobsModule,
     AnalysisModule,
     BlueprintModule,
+    AIModule,
     ObservabilityModule
   ]
 })

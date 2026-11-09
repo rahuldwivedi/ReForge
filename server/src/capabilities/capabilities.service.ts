@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
 import { execFile } from 'node:child_process';
 import * as net from 'node:net';
 import * as fs from 'node:fs';
@@ -6,11 +6,18 @@ import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { CapabilitiesResponse } from '@reforge/contracts';
 import { getProjectRoot } from '../jobs/redis-connection.js';
+import { AIService } from '../ai/ai.service.js';
 
 const execFileAsync = promisify(execFile);
 
 @Injectable()
 export class CapabilitiesService {
+  constructor(
+    @Optional()
+    @Inject(AIService)
+    private readonly aiService?: AIService
+  ) {}
+
   private cachedReaVersion: string | null = null;
 
   async getCapabilities(): Promise<CapabilitiesResponse> {
@@ -116,8 +123,15 @@ export class CapabilitiesService {
         dockerAvailable,
         isolationMode: dockerAvailable ? 'container_sandbox' : 'subprocess_restricted',
         maxFileSizeMb: 100,
-        externalLlmEnabled: false,
+        externalLlmEnabled: this.aiService?.isAvailable() ?? false,
         redisConnected
+      },
+      aiProvider: {
+        available: this.aiService?.isAvailable() ?? false,
+        providerId: this.aiService?.getDetectedProvider()?.providerId,
+        providerName: this.aiService?.getDetectedProvider()?.providerName,
+        model: this.aiService?.getDetectedProvider()?.defaultModel,
+        isLocal: this.aiService?.getDetectedProvider()?.isLocal ?? false
       }
     };
   }

@@ -33,6 +33,7 @@ export function App() {
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [activeNavTab, setActiveNavTab] = useState<'projects' | 'blueprints'>('projects');
   const [openBlueprintModal, setOpenBlueprintModal] = useState(false);
+  const [investigationVersion, setInvestigationVersion] = useState(0);
 
   useEffect(() => {
     if (token) {
@@ -187,21 +188,21 @@ export function App() {
     }
   }
 
-  const [projectToDelete, setProjectToDelete] = useState<string | null>(null);
+  const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
 
-  function handleDeleteProject(id: string) {
+  function handleDeleteProject(proj: Project) {
     if (!token) return;
-    setProjectToDelete(id);
+    setProjectToDelete(proj);
   }
 
   async function confirmDeleteProject() {
     if (!token || !projectToDelete) return;
-    const id = projectToDelete;
+    const toDelete = projectToDelete;
     setProjectToDelete(null);
     try {
-      await api.deleteProject(token, id);
-      setProjects((prev) => prev.filter((p) => p._id !== id));
-      if (selectedProject?._id === id) {
+      await api.deleteProject(token, toDelete._id);
+      setProjects((prev) => prev.filter((p) => p._id !== toDelete._id));
+      if (selectedProject?._id === toDelete._id) {
         setSelectedProject(null);
       }
     } catch (err: any) {
@@ -369,6 +370,7 @@ export function App() {
               <BlueprintDashboard
                 key={selectedProject._id}
                 projectId={selectedProject._id}
+                projectName={selectedProject.name}
                 token={token!}
                 initialShowGenerateModal={openBlueprintModal}
                 onCloseGenerateModal={() => setOpenBlueprintModal(false)}
@@ -416,23 +418,13 @@ export function App() {
                   >
                     <span>📤</span> Submit Artifact
                   </button>
-                  <button className="btn btn-danger" onClick={() => handleDeleteProject(selectedProject._id)}>
+                  <button className="btn btn-danger" onClick={() => handleDeleteProject(selectedProject)}>
                     Delete Project
                   </button>
                 </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginTop: '1rem', borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
-                <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-                    Proposed Stack
-                  </div>
-                  <div style={{ marginTop: '0.25rem' }}>
-                    {selectedProject.targetStack?.frontend
-                      ? `${selectedProject.targetStack.frontend} + ${selectedProject.targetStack.backend} + ${selectedProject.targetStack.database}`
-                      : 'To be recommended in Blueprint'}
-                  </div>
-                </div>
                 <div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
                     Intended Use
@@ -475,9 +467,11 @@ export function App() {
               jobs={jobs}
               onRefreshJobs={() => loadJobs(selectedProject._id)}
               onRefreshArtifacts={() => loadArtifacts(token!, selectedProject._id)}
+              onArtifactDeleted={() => setInvestigationVersion((v) => v + 1)}
             />
 
             <InvestigationDashboard
+              key={`${selectedProject._id}-${investigationVersion}`}
               token={token!}
               projectId={selectedProject._id}
               jobs={jobs}
@@ -607,9 +601,14 @@ export function App() {
 
         <ConfirmationModal
           isOpen={!!projectToDelete}
-          title="Delete Project"
-          message="Are you sure you want to delete this project? All associated artifacts, investigation evidence, and blueprints will be permanently removed."
+          title="Delete Project & All Data"
+          message={
+            projectToDelete
+              ? `Deleting "${projectToDelete.name}" will permanently erase this project along with all uploaded artifacts, analysis jobs, findings, evidence, blueprints, and exported packages. This action is permanent and cannot be undone.`
+              : ''
+          }
           confirmLabel="Delete Project"
+          requireConfirmationText={projectToDelete ? `Delete ${projectToDelete.name}` : undefined}
           onConfirm={confirmDeleteProject}
           onCancel={() => setProjectToDelete(null)}
         />

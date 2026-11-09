@@ -21,7 +21,14 @@ export const CapabilitiesResponseSchema = z.object({
     maxFileSizeMb: z.number().int().positive(),
     externalLlmEnabled: z.boolean(),
     redisConnected: z.boolean()
-  })
+  }),
+  aiProvider: z.object({
+    available: z.boolean(),
+    providerId: z.string().optional(),
+    providerName: z.string().optional(),
+    model: z.string().optional(),
+    isLocal: z.boolean().optional()
+  }).optional()
 });
 
 function booleanLiteralOrBoolean() {

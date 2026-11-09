@@ -259,7 +259,22 @@ export const BlueprintSchema = z.object({
   unknowns: z.array(UnknownSchema).default([]),
   gaps: z.array(GapSchema).default([]),
   quality: QualityReportSchema.default({ status: 'draft', errors: [], warnings: [] }),
-  generation: GenerationMetadataSchema.optional()
+  generation: GenerationMetadataSchema.optional(),
+  resolvedGaps: z.array(z.object({
+    gapId: z.string(),
+    description: z.string(),
+    severity: z.string(),
+    riskAssessment: z.string(),
+    recommendation: z.string(),
+    epistemicStatus: z.literal('proposed')
+  })).optional(),
+  aiEnrichment: z.object({
+    architectureNarrative: z.string().optional(),
+    architectureDiagram: z.string().optional(),
+    databaseDDL: z.string().optional(),
+    firstPromptInstructions: z.string().optional(),
+    resolvedGapsDoc: z.string().optional()
+  }).optional()
 }).superRefine((data, ctx) => {
   const taskMap = new Map<string, string[]>();
   for (const t of data.tasks) {

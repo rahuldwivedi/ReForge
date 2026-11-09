@@ -254,6 +254,28 @@ export function InvestigationDashboard({
         </div>
       )}
 
+      {/* Active Analysis Banner with Blob Loader */}
+      {activeJob && (
+        <div className="card" style={{
+          padding: '1.5rem',
+          marginBottom: '1.5rem',
+          textAlign: 'center',
+          background: 'linear-gradient(180deg, rgba(99, 102, 241, 0.08) 0%, rgba(15, 23, 42, 0.7) 100%)',
+          border: '1px solid rgba(99, 102, 241, 0.35)',
+          borderRadius: '8px'
+        }}>
+          <div className="blob-card">
+            <div className="blob"></div>
+          </div>
+          <div style={{ fontWeight: 600, color: '#a5b4fc', fontSize: '1.05rem', marginTop: '1rem' }}>
+            Analysis is currently running ({activeJob.status === 'queued' ? 'Queued' : `${activeJob.progressPercent}%`})...
+          </div>
+          <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '0.35rem' }}>
+            REA 6.9.0 AST inspection in progress. Findings and evidence will appear automatically upon completion.
+          </div>
+        </div>
+      )}
+
       {/* Summary Cards */}
       {summary && (
         <div style={{
@@ -391,8 +413,10 @@ export function InvestigationDashboard({
               <tr>
                 <td colSpan={7} style={{ padding: '2.5rem 1rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
                   {activeJob ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem' }}>
-                      <div style={{ fontSize: '1.75rem', animation: 'spin 2s linear infinite', display: 'inline-block' }}>🔄</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.85rem', padding: '1.25rem 0' }}>
+                      <div className="blob-card">
+                        <div className="blob"></div>
+                      </div>
                       <div style={{ fontWeight: 600, color: '#60a5fa', fontSize: '0.95rem' }}>
                         Analysis is currently running ({activeJob.status === 'queued' ? 'Queued' : `${activeJob.progressPercent}%`})...
                       </div>

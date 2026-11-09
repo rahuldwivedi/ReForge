@@ -677,42 +677,6 @@ export function NotificationCenter({ jobs, artifacts = [], onCancelJob }: Notifi
                           color: 'var(--text-secondary)'
                         }}
                       >
-                        <span>
-                          Ref: <code style={{ color: 'var(--text-secondary)', fontSize: '0.65rem' }}>{job.jobId.slice(0, 16)}...</code>
-                        </span>
-
-                        {job.logs && job.logs.length > 0 && (
-                          <details
-                            style={{ cursor: 'pointer' }}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <summary style={{ outline: 'none', userSelect: 'none' }}>
-                              Diagnostic Logs ({job.logs.length})
-                            </summary>
-                            <div
-                              style={{
-                                position: 'relative',
-                                backgroundColor: '#020617',
-                                border: '1px solid var(--border)',
-                                padding: '0.5rem',
-                                borderRadius: '4px',
-                                fontFamily: 'monospace',
-                                marginTop: '0.35rem',
-                                maxHeight: '90px',
-                                overflowY: 'auto',
-                                fontSize: '0.62rem',
-                                color: '#94a3b8',
-                                textAlign: 'left'
-                              }}
-                            >
-                              {job.logs.map((log, idx) => (
-                                <div key={idx} style={{ whiteSpace: 'pre-wrap', lineHeight: 1.3 }}>
-                                  {log}
-                                </div>
-                              ))}
-                            </div>
-                          </details>
-                        )}
                       </div>
                     </div>
                   );

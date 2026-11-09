@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const ModelProviderConfigSchema = z.object({
-  provider: z.enum(['openai', 'anthropic', 'local-ollama', 'custom', 'mock']),
+  provider: z.string().min(1),
   model: z.string().min(1),
   apiKey: z.string().optional(),
   baseUrl: z.string().url().optional(),
@@ -9,9 +9,24 @@ export const ModelProviderConfigSchema = z.object({
   temperature: z.number().min(0).max(2).default(0.1),
   timeoutMs: z.number().int().positive().default(60000),
   maxRetries: z.number().int().nonnegative().default(3),
-  retryDelayMs: z.number().int().positive().default(1000)
+  retryDelayMs: z.number().int().positive().default(1000),
+  customHeaders: z.record(z.string()).optional()
 });
 export type ModelProviderConfig = z.infer<typeof ModelProviderConfigSchema>;
+
+export type AIProtocol = 'openai-compatible' | 'anthropic' | 'gemini' | 'ollama';
+
+export const DetectedProviderInfoSchema = z.object({
+  providerId: z.string(),
+  providerName: z.string(),
+  baseUrl: z.string().url(),
+  defaultModel: z.string(),
+  supportedModels: z.array(z.string()),
+  protocol: z.enum(['openai-compatible', 'anthropic', 'gemini', 'ollama']),
+  requiresCustomHeaders: z.record(z.string()).optional(),
+  isLocal: z.boolean().optional()
+});
+export type DetectedProviderInfo = z.infer<typeof DetectedProviderInfoSchema>;
 
 export const AIRequestSchema = z.object({
   prompt: z.string().min(1),

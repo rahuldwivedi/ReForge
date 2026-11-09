@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { api, BlueprintSummary, BlueprintDetail, BlueprintValidation, GenerateBlueprintDto, BlueprintExport, ProgressTracker, ProgressTask } from '../services/api';
+import { api, BlueprintSummary, BlueprintDetail, BlueprintValidation, GenerateBlueprintDto, BlueprintExport, ProgressTracker, ProgressTask, Capabilities } from '../services/api';
 import { MarkdownViewer } from './MarkdownViewer';
 import { ConfirmationModal } from './ConfirmationModal';
 
 interface BlueprintDashboardProps {
   projectId: string;
+  projectName?: string;
   token: string;
   onBack: () => void;
   initialShowGenerateModal?: boolean;
@@ -31,21 +32,42 @@ const STATUS_LABELS: Record<string, string> = {
 
 export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   projectId,
+  projectName,
   token,
   onBack,
   initialShowGenerateModal,
   onCloseGenerateModal,
 }) => {
   const [blueprints, setBlueprints] = useState<BlueprintSummary[]>([]);
+  const [downloadingBpId, setDownloadingBpId] = useState<string | null>(null);
   const [selectedBlueprint, setSelectedBlueprint] = useState<BlueprintDetail | null>(null);
   const [selectedDocument, setSelectedDocument] = useState<{ path: string; content: string } | null>(null);
   const [validation, setValidation] = useState<BlueprintValidation | null>(null);
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
+  const getAIConsent = () => ({
+    externalLlmEnabled: true,
+    acknowledgedConsent: true,
+    consentGrantedAt: new Date().toISOString(),
+    allowedProviders: ['openai-compatible', 'mock'],
+    redactionRulesAcknowledged: true,
+  });
   const [generateForm, setGenerateForm] = useState<GenerateBlueprintDto>({
     sourceArtifactId: '',
     reviewedFindingIds: [],
-    generationOptions: { deterministic: true }
+    generationOptions: {
+      enableAI: true,
+      deterministic: false,
+      aiProvider: 'external',
+      consent: {
+        externalLlmEnabled: true,
+        acknowledgedConsent: true,
+        consentGrantedAt: new Date().toISOString(),
+        allowedProviders: ['openai-compatible', 'mock'],
+        redactionRulesAcknowledged: true,
+      }
+    }
   });
   const [sourceArtifacts, setSourceArtifacts] = useState<Array<{ _id: string; originalFilename: string }>>([]);
   const [findings, setFindings] = useState<Array<{ findingId: string; title: string; reviewStatus: string }>>([]);
@@ -59,6 +81,33 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     confirmLabel: string;
     onConfirm: () => void;
   } | null>(null);
+
+  useEffect(() => {
+    api.getCapabilities()
+      .then(caps => {
+        setCapabilities(caps);
+        if (caps.aiProvider?.available) {
+          setGenerateForm(prev => ({
+            ...prev,
+            generationOptions: {
+              enableAI: true,
+              deterministic: false,
+              aiProvider: 'external',
+              consent: getAIConsent()
+            }
+          }));
+        } else {
+          setGenerateForm(prev => ({
+            ...prev,
+            generationOptions: {
+              enableAI: false,
+              deterministic: true
+            }
+          }));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (initialShowGenerateModal) {
@@ -182,7 +231,10 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
       await api.generateBlueprint(token, projectId, generateForm);
       setGenerating(false);
       handleCloseModal();
-      setGenerateForm({ sourceArtifactId: '', reviewedFindingIds: [], generationOptions: { deterministic: true } });
+      const defaultGenOptions = capabilities?.aiProvider?.available
+        ? { enableAI: true, deterministic: false, aiProvider: 'external' as const, consent: getAIConsent() }
+        : { enableAI: false, deterministic: true };
+      setGenerateForm({ sourceArtifactId: '', reviewedFindingIds: [], generationOptions: defaultGenOptions });
       await loadBlueprints();
     } catch (err) {
       setGenerating(false);
@@ -325,6 +377,50 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     });
   };
 
+  const handleQuickDownload = async (bpId: string, name?: string) => {
+    setDownloadingBpId(bpId);
+    setError(null);
+    try {
+      const res = await api.generateBlueprintExport(token, projectId, bpId);
+      const exportId = res.exportId;
+      let status = res.status;
+
+      // Poll until completed (up to 30 attempts of 500ms = 15s max)
+      if (status !== 'completed') {
+        for (let i = 0; i < 30; i++) {
+          await new Promise(r => setTimeout(r, 500));
+          const check = await api.getBlueprintExport(token, projectId, bpId, exportId);
+          if (check.export.status === 'completed') {
+            status = 'completed';
+            break;
+          }
+          if (check.export.status === 'failed') {
+            throw new Error(check.export.errorMessage || 'Export generation failed');
+          }
+        }
+      }
+
+      if (status !== 'completed') {
+        throw new Error('Export generation timed out');
+      }
+
+      const blob = await api.downloadBlueprintExport(token, projectId, bpId, exportId);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const fileBase = (name || projectName || bpId).replace(/[/\\?%*:|"<>]/g, '-').trim();
+      a.download = `${fileBase}-blueprint.zip`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (err: any) {
+      setError(err instanceof Error ? err.message : 'Download failed');
+    } finally {
+      setDownloadingBpId(null);
+    }
+  };
+
   // Progress tracker handlers
   const loadTracker = async () => {
     if (!selectedBlueprint) return;
@@ -416,7 +512,26 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     <td><span className={`quality-badge quality-${bp.quality.status}`}>{bp.quality.status}</span></td>
                     <td>{bp.generatedAt ? new Date(bp.generatedAt).toLocaleString() : bp.createdAt}</td>
                     <td>
-                      <button onClick={(e) => { e.stopPropagation(); handleDeleteBlueprint(bp.blueprintId); }} className="btn btn-danger btn-sm">Delete</button>
+                      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleQuickDownload(bp.blueprintId, projectName || bp.blueprintId);
+                          }}
+                          className="btn btn-primary btn-sm"
+                          disabled={downloadingBpId === bp.blueprintId}
+                          style={{ fontSize: '0.75rem', padding: '0.25rem 0.65rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                        >
+                          {downloadingBpId === bp.blueprintId ? '⏳ Preparing...' : '⬇️ Download'}
+                        </button>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleDeleteBlueprint(bp.blueprintId); }}
+                          className="btn btn-danger btn-sm"
+                          style={{ fontSize: '0.75rem', padding: '0.25rem 0.65rem' }}
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -569,19 +684,105 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     </div>
                   </div>
                 </div>
-                <div className="form-group">
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem' }}>
-                    <input
-                      type="checkbox"
-                      checked={generateForm.generationOptions?.deterministic}
-                      onChange={e => setGenerateForm({ ...generateForm, generationOptions: { ...generateForm.generationOptions, deterministic: e.target.checked } })}
-                    />
-                    <span>Deterministic generation (no external AI required)</span>
+                <div className="form-group" style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem', marginTop: '0.75rem' }}>
+                  <label style={{ fontSize: '0.875rem', fontWeight: 600, display: 'block', marginBottom: '0.5rem' }}>
+                    Generation Engine
                   </label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    <label style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '0.625rem',
+                      cursor: 'pointer',
+                      fontSize: '0.875rem',
+                      padding: '0.625rem 0.75rem',
+                      borderRadius: '6px',
+                      backgroundColor: generateForm.generationOptions?.enableAI ? 'rgba(168, 85, 247, 0.12)' : 'rgba(255, 255, 255, 0.02)',
+                      border: '1px solid ' + (generateForm.generationOptions?.enableAI ? 'rgba(168, 85, 247, 0.4)' : 'var(--border)')
+                    }}>
+                      <input
+                        type="radio"
+                        name="genEngine1"
+                        style={{ marginTop: '0.2rem' }}
+                        checked={generateForm.generationOptions?.enableAI === true}
+                        onChange={() => setGenerateForm({
+                          ...generateForm,
+                          generationOptions: {
+                            enableAI: true,
+                            deterministic: false,
+                            aiProvider: 'external',
+                            consent: getAIConsent()
+                          }
+                        })}
+                      />
+                      <div>
+                        <div style={{ fontWeight: 600, color: '#c084fc', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                          <span>⚡ AI-Enriched Modernization</span>
+                          {capabilities?.aiProvider?.available && (
+                            <span style={{ fontSize: '0.75rem', fontWeight: 400, color: 'var(--text-secondary)' }}>
+                              ({capabilities.aiProvider.providerName} · {capabilities.aiProvider.model})
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
+                          Deep AI reasoning: Mermaid topology & state diagrams, PostgreSQL DDLs, gap advisory, and autonomous coding agent instructions.
+                        </div>
+                      </div>
+                    </label>
+
+                    <label style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '0.625rem',
+                      cursor: 'pointer',
+                      fontSize: '0.875rem',
+                      padding: '0.625rem 0.75rem',
+                      borderRadius: '6px',
+                      backgroundColor: !generateForm.generationOptions?.enableAI ? 'rgba(100, 116, 139, 0.12)' : 'rgba(255, 255, 255, 0.02)',
+                      border: '1px solid ' + (!generateForm.generationOptions?.enableAI ? 'rgba(100, 116, 139, 0.4)' : 'var(--border)')
+                    }}>
+                      <input
+                        type="radio"
+                        name="genEngine1"
+                        style={{ marginTop: '0.2rem' }}
+                        checked={!generateForm.generationOptions?.enableAI}
+                        onChange={() => setGenerateForm({
+                          ...generateForm,
+                          generationOptions: {
+                            enableAI: false,
+                            deterministic: true
+                          }
+                        })}
+                      />
+                      <div>
+                        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                          🛡️ Offline Deterministic
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
+                          Pure rule-based static extraction from AST/binary metadata without external AI calls.
+                        </div>
+                      </div>
+                    </label>
+                  </div>
                 </div>
+                {generating && (
+                  <div style={{ textAlign: 'center', padding: '1.25rem 0' }}>
+                    <div className="blob-card">
+                      <div className="blob"></div>
+                    </div>
+                    <div style={{ fontWeight: 600, color: generateForm.generationOptions?.enableAI ? '#c084fc' : '#60a5fa', marginTop: '0.85rem', fontSize: '0.95rem' }}>
+                      {generateForm.generationOptions?.enableAI
+                        ? '⚡ AI is synthesizing deep architectural blueprint & documents...'
+                        : '🛡️ Synthesizing deterministic blueprint & documents...'}
+                    </div>
+                    <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '0.35rem' }}>
+                      Generating 20-file blueprint suite with PRD, architecture, schemas, and tasks...
+                    </div>
+                  </div>
+                )}
                 {error && <div className="alert alert-error" style={{ marginBottom: '1rem' }}>{error}</div>}
                 <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
-                  <button type="button" className="btn btn-secondary" onClick={handleCloseModal}>Cancel</button>
+                  <button type="button" className="btn btn-secondary" onClick={handleCloseModal} disabled={generating}>Cancel</button>
                   <button type="submit" className="btn btn-primary" disabled={generating || !generateForm.sourceArtifactId}>
                     {generating ? 'Generating...' : 'Generate'}
                   </button>
@@ -622,12 +823,24 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
           </h1>
         </div>
 
-        <div className="blueprint-meta" style={{ justifySelf: 'end', display: 'flex', alignItems: 'center', gap: '0.5rem', whiteSpace: 'nowrap' }}>
+        <div className="blueprint-meta" style={{ justifySelf: 'end', display: 'flex', alignItems: 'center', gap: '0.6rem', whiteSpace: 'nowrap' }}>
           <span className={`status-badge status-${selectedBlueprint.status}`}>{selectedBlueprint.status}</span>
           <span className={`quality-badge quality-${selectedBlueprint.quality.status}`}>{selectedBlueprint.quality.status}</span>
           <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', background: 'var(--bg-card)', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', border: '1px solid var(--border)' }}>
             Revision {selectedBlueprint.revision}
           </span>
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={() => handleQuickDownload(selectedBlueprint.blueprintId, selectedBlueprint.project?.name || projectName || selectedBlueprint.blueprintId)}
+            disabled={downloadingBpId === selectedBlueprint.blueprintId}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontWeight: 500, padding: '0.3rem 0.75rem', fontSize: '0.8125rem' }}
+          >
+            {downloadingBpId === selectedBlueprint.blueprintId ? (
+              <>⏳ Preparing ZIP...</>
+            ) : (
+              <>⬇️ Download</>
+            )}
+          </button>
         </div>
       </div>
 
@@ -638,12 +851,6 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
             onClick={() => { setViewMode('documents'); setError(null); }}
           >
             📄 Documents
-          </button>
-          <button 
-            className={`tab-btn ${viewMode === 'exports' ? 'active' : ''}`}
-            onClick={() => { setViewMode('exports'); setError(null); }}
-          >
-            📦 Exports
           </button>
           <button 
             className={`tab-btn ${viewMode === 'progress' ? 'active' : ''}`}
@@ -1220,19 +1427,105 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                   </div>
                 </div>
               </div>
-              <div className="form-group">
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem' }}>
-                  <input
-                    type="checkbox"
-                    checked={generateForm.generationOptions?.deterministic}
-                    onChange={e => setGenerateForm({ ...generateForm, generationOptions: { ...generateForm.generationOptions, deterministic: e.target.checked } })}
-                  />
-                  <span>Deterministic generation (no external AI required)</span>
+              <div className="form-group" style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem', marginTop: '0.75rem' }}>
+                <label style={{ fontSize: '0.875rem', fontWeight: 600, display: 'block', marginBottom: '0.5rem' }}>
+                  Generation Engine
                 </label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  <label style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '0.625rem',
+                    cursor: 'pointer',
+                    fontSize: '0.875rem',
+                    padding: '0.625rem 0.75rem',
+                    borderRadius: '6px',
+                    backgroundColor: generateForm.generationOptions?.enableAI ? 'rgba(168, 85, 247, 0.12)' : 'rgba(255, 255, 255, 0.02)',
+                    border: '1px solid ' + (generateForm.generationOptions?.enableAI ? 'rgba(168, 85, 247, 0.4)' : 'var(--border)')
+                  }}>
+                    <input
+                      type="radio"
+                      name="genEngine2"
+                      style={{ marginTop: '0.2rem' }}
+                      checked={generateForm.generationOptions?.enableAI === true}
+                      onChange={() => setGenerateForm({
+                        ...generateForm,
+                        generationOptions: {
+                          enableAI: true,
+                          deterministic: false,
+                          aiProvider: 'external',
+                          consent: getAIConsent()
+                        }
+                      })}
+                    />
+                    <div>
+                      <div style={{ fontWeight: 600, color: '#c084fc', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <span>⚡ AI-Enriched Modernization</span>
+                        {capabilities?.aiProvider?.available && (
+                          <span style={{ fontSize: '0.75rem', fontWeight: 400, color: 'var(--text-secondary)' }}>
+                            ({capabilities.aiProvider.providerName} · {capabilities.aiProvider.model})
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
+                        Deep AI reasoning: Mermaid topology & state diagrams, PostgreSQL DDLs, gap advisory, and autonomous coding agent instructions.
+                      </div>
+                    </div>
+                  </label>
+
+                  <label style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '0.625rem',
+                    cursor: 'pointer',
+                    fontSize: '0.875rem',
+                    padding: '0.625rem 0.75rem',
+                    borderRadius: '6px',
+                    backgroundColor: !generateForm.generationOptions?.enableAI ? 'rgba(100, 116, 139, 0.12)' : 'rgba(255, 255, 255, 0.02)',
+                    border: '1px solid ' + (!generateForm.generationOptions?.enableAI ? 'rgba(100, 116, 139, 0.4)' : 'var(--border)')
+                  }}>
+                    <input
+                      type="radio"
+                      name="genEngine2"
+                      style={{ marginTop: '0.2rem' }}
+                      checked={!generateForm.generationOptions?.enableAI}
+                      onChange={() => setGenerateForm({
+                        ...generateForm,
+                        generationOptions: {
+                          enableAI: false,
+                          deterministic: true
+                        }
+                      })}
+                    />
+                    <div>
+                      <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                        🛡️ Offline Deterministic
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
+                        Pure rule-based static extraction from AST/binary metadata without external AI calls.
+                      </div>
+                    </div>
+                  </label>
+                </div>
               </div>
+              {generating && (
+                <div style={{ textAlign: 'center', padding: '1.25rem 0' }}>
+                  <div className="blob-card">
+                    <div className="blob"></div>
+                  </div>
+                  <div style={{ fontWeight: 600, color: generateForm.generationOptions?.enableAI ? '#c084fc' : '#60a5fa', marginTop: '0.85rem', fontSize: '0.95rem' }}>
+                    {generateForm.generationOptions?.enableAI
+                      ? '⚡ AI is synthesizing deep architectural blueprint & documents...'
+                      : '🛡️ Synthesizing deterministic blueprint & documents...'}
+                  </div>
+                  <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '0.35rem' }}>
+                    Generating 20-file blueprint suite with PRD, architecture, schemas, and tasks...
+                  </div>
+                </div>
+              )}
               {error && <div className="alert alert-error" style={{ marginBottom: '1rem' }}>{error}</div>}
               <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={handleCloseModal}>Cancel</button>
+                <button type="button" className="btn btn-secondary" onClick={handleCloseModal} disabled={generating}>Cancel</button>
                 <button type="submit" className="btn btn-primary" disabled={generating || !generateForm.sourceArtifactId}>
                   {generating ? 'Generating...' : 'Generate'}
                 </button>

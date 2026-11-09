@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 
 export interface ConfirmationModalProps {
   isOpen: boolean;
@@ -7,6 +7,7 @@ export interface ConfirmationModalProps {
   confirmLabel?: string;
   cancelLabel?: string;
   isDanger?: boolean;
+  requireConfirmationText?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -18,17 +19,30 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   isDanger = true,
+  requireConfirmationText,
   onConfirm,
   onCancel
 }) => {
+  const [typedText, setTypedText] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setTypedText('');
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
+
+  const isConfirmDisabled = requireConfirmationText
+    ? typedText.trim().toLowerCase() !== requireConfirmationText.trim().toLowerCase()
+    : false;
 
   return (
     <div className="modal-backdrop" onClick={onCancel} style={{ zIndex: 100 }}>
       <div
         className="modal"
         style={{
-          maxWidth: '440px',
+          maxWidth: '460px',
           width: '100%',
           padding: '1.5rem',
           backgroundColor: 'var(--bg-secondary)',
@@ -60,9 +74,26 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
           </h3>
         </div>
 
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: 1.5, marginBottom: '1.5rem' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: 1.5, marginBottom: '1rem' }}>
           {message}
         </p>
+
+        {requireConfirmationText && (
+          <div style={{ marginBottom: '1.25rem' }}>
+            <label style={{ display: 'block', fontSize: '0.8125rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
+              To confirm, type <strong style={{ color: 'var(--text-primary)', fontFamily: 'monospace' }}>{requireConfirmationText}</strong> below:
+            </label>
+            <input
+              type="text"
+              className="form-control"
+              style={{ fontFamily: 'monospace', fontSize: '0.875rem' }}
+              value={typedText}
+              onChange={(e) => setTypedText(e.target.value)}
+              placeholder={`Type "${requireConfirmationText}" to confirm`}
+              autoFocus
+            />
+          </div>
+        )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
           <button type="button" className="btn btn-secondary" onClick={onCancel}>
@@ -72,7 +103,8 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
             type="button"
             className={isDanger ? 'btn btn-danger' : 'btn btn-primary'}
             onClick={onConfirm}
-            autoFocus
+            disabled={isConfirmDisabled}
+            autoFocus={!requireConfirmationText}
           >
             {confirmLabel}
           </button>

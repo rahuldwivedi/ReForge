@@ -489,4 +489,36 @@ const analysis = analysisDoc.content;
 assert.ok(analysis.includes('[observed]'), 'Analysis should show epistemic status');
 console.log('✓ Test 15: Epistemic status labeling present');
 
-console.log('ALL @reforge/docs-renderer TESTS PASSED SUCCESSFULLY (15/15).');
+// Test 16: RESOLVED-GAPS-AND-RECOMMENDATIONS.md validation
+const gapsDoc = docs.find(d => d.path === '01-ANALYSIS/RESOLVED-GAPS-AND-RECOMMENDATIONS.md');
+assert.ok(gapsDoc, 'RESOLVED-GAPS-AND-RECOMMENDATIONS document should exist in 01-ANALYSIS/');
+assert.ok(gapsDoc.content.includes('Resolved Gaps & Architecture Risk Advisory'), 'Gaps doc should have proper title');
+assert.ok(gapsDoc.content.includes('proposed'), 'Gaps doc recommendations must be strictly proposed');
+const rootGapsDoc = docs.find(d => d.path === 'RESOLVED-GAPS-AND-RECOMMENDATIONS.md');
+assert.ok(rootGapsDoc, 'RESOLVED-GAPS-AND-RECOMMENDATIONS document should exist at root');
+console.log('✓ Test 16: Resolved Gaps & Risk Advisory document generated with epistemic boundaries');
+
+// Test 17: SYSTEM-ARCHITECTURE.md Mermaid diagrams validation
+const t17ArchDoc = docs.find(d => d.path === '04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md');
+assert.ok(t17ArchDoc, 'System architecture doc must exist');
+assert.ok(t17ArchDoc.content.includes('flowchart TD'), 'Architecture doc must contain Mermaid flowchart');
+assert.ok(t17ArchDoc.content.includes('sequenceDiagram'), 'Architecture doc must contain Mermaid sequence diagram');
+assert.ok(t17ArchDoc.content.includes('Legacy-to-Modern Architecture Translation Rationale'), 'Architecture doc must contain translation rationale');
+console.log('✓ Test 17: System Architecture contains full Mermaid topology and sequence flow');
+
+// Test 18: DATABASE-SCHEMA.md Mermaid ER & DDL validation
+const t18DbDoc = docs.find(d => d.path === '04-ARCHITECTURE/DATABASE-SCHEMA.md');
+assert.ok(t18DbDoc, 'Database schema doc must exist');
+assert.ok(t18DbDoc.content.includes('erDiagram'), 'Database doc must contain Mermaid erDiagram');
+assert.ok(t18DbDoc.content.includes('CREATE TABLE'), 'Database doc must contain PostgreSQL DDL');
+assert.ok(t18DbDoc.content.includes('Schema'), 'Database doc must contain Mongoose/Document schema');
+console.log('✓ Test 18: Database Schema contains Mermaid ER diagram, PostgreSQL DDL, and Mongoose schemas');
+
+// Test 19: FIRST-PROMPT.md scaffolding & pinned dependencies validation
+const promptInstructionsDoc = docs.find(d => d.path === '00-START-HERE/FIRST-PROMPT.md');
+assert.ok(promptInstructionsDoc, 'First prompt doc must exist');
+assert.ok(promptInstructionsDoc.content.includes('Pinned Dependencies & Tooling Versions'), 'First prompt must include pinned dependencies');
+assert.ok(promptInstructionsDoc.content.includes('Target Repository Directory Structure'), 'First prompt must include directory structure');
+console.log('✓ Test 19: First Prompt contains scaffolding instructions, pinned dependencies, and directory tree');
+
+console.log('ALL @reforge/docs-renderer TESTS PASSED SUCCESSFULLY (19/19).');

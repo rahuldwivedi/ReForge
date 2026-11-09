@@ -1,0 +1,513 @@
+import 'reflect-metadata';
+import { describe, it, beforeAll, afterAll, expect } from 'vitest';
+import { Test, TestingModule } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { MongooseModule } from '@nestjs/mongoose';
+import { BullModule } from '@nestjs/bullmq';
+import request from 'supertest';
+import { HealthModule } from '../src/health/health.module.js';
+import { UsersModule } from '../src/users/users.module.js';
+import { AuthModule } from '../src/auth/auth.module.js';
+import { ProjectsModule } from '../src/projects/projects.module.js';
+import { SourcesModule } from '../src/sources/sources.module.js';
+import { CapabilitiesModule } from '../src/capabilities/capabilities.module.js';
+import { JobsModule } from '../src/jobs/jobs.module.js';
+import { AnalysisModule } from '../src/analysis/analysis.module.js';
+import { BlueprintModule } from '../src/blueprint/blueprint.module.js';
+import { AIModule } from '../src/ai/ai.module.js';
+import { AIService } from '../src/ai/ai.service.js';
+import { BlueprintService } from '../src/blueprint/blueprint.service.js';
+import { getRedisConnectionConfig } from '../src/jobs/redis-connection.js';
+import { MockAIProvider } from '@reforge/ai-provider';
+
+describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () => {
+  let app: INestApplication;
+  let mongod: MongoMemoryServer;
+  let aiService: AIService;
+  let blueprintService: BlueprintService;
+
+  beforeAll(async () => {
+    mongod = await MongoMemoryServer.create();
+    const uri = mongod.getUri();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [
+        MongooseModule.forRoot(uri),
+        BullModule.forRootAsync({
+          useFactory: () => ({
+            connection: getRedisConnectionConfig()
+          })
+        }),
+        HealthModule,
+        UsersModule,
+        AuthModule,
+        ProjectsModule,
+        SourcesModule,
+        CapabilitiesModule,
+        JobsModule,
+        AnalysisModule,
+        BlueprintModule,
+        AIModule
+      ]
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    await app.init();
+
+    aiService = moduleFixture.get<AIService>(AIService);
+    blueprintService = moduleFixture.get<BlueprintService>(BlueprintService);
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+    if (mongod) await mongod.stop();
+  });
+
+  it('8.1: AIService initializes from AI_API_KEY environment variable', async () => {
+    // If AI_API_KEY is in .env (starts with nvapi-), it should identify NVIDIA NIM
+    const isAvail = aiService.isAvailable();
+    const detected = aiService.getDetectedProvider();
+
+    if (process.env.AI_API_KEY?.startsWith('nvapi-')) {
+      expect(isAvail).toBe(true);
+      expect(detected).toBeDefined();
+      expect(detected?.providerId).toBe('nvidia-nim');
+      expect(detected?.providerName).toBe('NVIDIA NIM');
+      expect(detected?.defaultModel).toBe('meta/llama-3.3-70b-instruct');
+      expect(detected?.baseUrl).toBe('https://integrate.api.nvidia.com/v1');
+    } else {
+      expect(detected).toBeDefined();
+    }
+  });
+
+  it('8.2: AIService probeConnection returns health and latency', async () => {
+    // Test with mock provider setup to ensure deterministic test without network flakiness
+    const mock = new MockAIProvider();
+    await mock.initialize({ provider: 'mock', model: 'mock-model' });
+
+    aiService.setProvider(mock, {
+      providerId: 'nvidia-nim',
+      providerName: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: 'meta/llama-3.3-70b-instruct',
+      supportedModels: ['meta/llama-3.3-70b-instruct'],
+      protocol: 'openai-compatible'
+    });
+
+    const probe = await aiService.probeConnection();
+    expect(probe.ok).toBe(true);
+    expect(probe.provider).toBe('NVIDIA NIM');
+    expect(probe.model).toBe('meta/llama-3.3-70b-instruct');
+    expect(typeof probe.latencyMs).toBe('number');
+  });
+
+  it('8.3: Probe returns error when AI key is missing or disabled', async () => {
+    aiService.setProvider(null, null);
+    const probe = await aiService.probeConnection();
+    expect(probe.ok).toBe(false);
+    expect(probe.error).toBe('No AI_API_KEY configured');
+  });
+
+  it('8.4: Capabilities API exposes AI provider status', async () => {
+    // Set active mock provider
+    const mock = new MockAIProvider();
+    await mock.initialize({ provider: 'mock', model: 'mock-model' });
+    aiService.setProvider(mock, {
+      providerId: 'nvidia-nim',
+      providerName: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: 'meta/llama-3.3-70b-instruct',
+      supportedModels: ['meta/llama-3.3-70b-instruct'],
+      protocol: 'openai-compatible'
+    });
+
+    const res = await request(app.getHttpServer())
+      .get('/capabilities')
+      .expect(200);
+
+    expect(res.body.aiProvider).toBeDefined();
+    expect(res.body.aiProvider.available).toBe(true);
+    expect(res.body.aiProvider.providerId).toBe('nvidia-nim');
+    expect(res.body.aiProvider.providerName).toBe('NVIDIA NIM');
+    expect(res.body.aiProvider.model).toBe('meta/llama-3.3-70b-instruct');
+  });
+
+  it('8.5: Blueprint enrichment pipeline synthesizes architecture recommendations', async () => {
+    const mock = new MockAIProvider();
+    await mock.initialize({ provider: 'mock', model: 'meta/llama-3.3-70b-instruct' });
+    aiService.setProvider(mock, {
+      providerId: 'nvidia-nim',
+      providerName: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: 'meta/llama-3.3-70b-instruct',
+      supportedModels: ['meta/llama-3.3-70b-instruct'],
+      protocol: 'openai-compatible'
+    });
+
+    const initialBlueprint: any = {
+      schemaVersion: '1.0.0',
+      blueprintId: 'BP-0001',
+      project: {
+        name: 'Legacy Electron App',
+        description: 'Existing desktop app',
+        targetStack: { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+        intendedUse: 'modernization'
+      },
+      source: {
+        kind: 'electron_asar',
+        sha256: 'a'.repeat(64),
+        analysisStatus: 'completed'
+      },
+      findings: [],
+      evidence: [],
+      features: [],
+      requirements: [],
+      screenSpecs: [],
+      userWorkflows: [],
+      architecture: [
+        {
+          componentId: 'ARCH-0001',
+          name: 'Main Process',
+          type: 'backend',
+          responsibility: 'IPC gateway',
+          epistemicStatus: 'observed',
+          interfaces: [],
+          dependsOn: [],
+          sourceFindingIds: []
+        }
+      ],
+      databaseDesign: [],
+      apiContracts: [],
+      businessRules: [],
+      phases: [],
+      tasks: [],
+      testSpecifications: [],
+      decisions: [],
+      blockers: [],
+      unknowns: [],
+      gaps: [],
+      quality: { status: 'pass', errors: [], warnings: [] }
+    };
+
+    // Enrich with AI enabled
+    const enriched = await aiService.enrichBlueprint(
+      initialBlueprint,
+      { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+      { enableAI: true }
+    );
+
+    // Verify enrichment
+    expect(enriched.project.description).toContain('[Proposed Architecture Narrative via NVIDIA NIM');
+    expect(enriched.decisions.length).toBe(1);
+    expect(enriched.decisions[0].decisionId).toBe('DEC-0001');
+    expect(enriched.decisions[0].status).toBe('proposed');
+    expect(enriched.decisions[0].title).toContain('AI Target Stack Migration Advice');
+  });
+
+  it('8.6: Graceful fallback when AI encounters error or is disabled', async () => {
+    // When enableAI is false:
+    const initialBlueprint: any = {
+      project: { name: 'Test App', description: 'Original Description' },
+      decisions: []
+    };
+
+    const result = await aiService.enrichBlueprint(
+      initialBlueprint,
+      { frontend: 'React' },
+      { enableAI: false }
+    );
+
+    expect(result.project.description).toBe('Original Description');
+    expect(result.decisions.length).toBe(0);
+
+    // When provider throws an error:
+    const failingProvider: any = {
+      generate: async () => {
+        throw new Error('503 Service Unavailable');
+      }
+    };
+    aiService.setProvider(failingProvider, {
+      providerId: 'nvidia-nim',
+      providerName: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: 'meta/llama-3.3-70b-instruct',
+      supportedModels: [],
+      protocol: 'openai-compatible'
+    });
+
+    const safeFallbackResult = await aiService.enrichBlueprint(
+      initialBlueprint,
+      { frontend: 'React' },
+      { enableAI: true }
+    );
+
+    // Should return initial blueprint without throwing!
+    expect(safeFallbackResult.project.description).toBe('Original Description');
+    expect(safeFallbackResult.decisions.length).toBe(0);
+  });
+
+  it('8.7: AI Gap & Issue Advisory Engine scans unknowns/gaps and produces strictly proposed recommendations', async () => {
+    const mock = new MockAIProvider();
+    await mock.initialize({ provider: 'mock', model: 'meta/llama-3.3-70b-instruct' });
+    aiService.setProvider(mock, {
+      providerId: 'nvidia-nim',
+      providerName: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: 'meta/llama-3.3-70b-instruct',
+      supportedModels: ['meta/llama-3.3-70b-instruct'],
+      protocol: 'openai-compatible'
+    });
+
+    const testBlueprintWithGaps: any = {
+      schemaVersion: '1.0.0',
+      blueprintId: 'BP-0002',
+      project: {
+        name: 'Legacy Cloud App',
+        description: 'App with legacy gaps',
+        targetStack: { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+        intendedUse: 'modernization'
+      },
+      source: {
+        kind: 'electron_asar',
+        sha256: 'b'.repeat(64),
+        analysisStatus: 'completed'
+      },
+      findings: [
+        {
+          findingId: 'F-0099',
+          title: 'Dynamic Remote Script Execution',
+          statement: 'Detected unverified remote script loading in renderer process.',
+          category: 'risk',
+          epistemicStatus: 'unknown',
+          confidence: 0.9,
+          evidenceIds: []
+        }
+      ],
+      evidence: [],
+      features: [],
+      requirements: [],
+      screenSpecs: [],
+      userWorkflows: [],
+      architecture: [
+        {
+          componentId: 'ARCH-0001',
+          name: 'Core Module',
+          type: 'backend',
+          responsibility: 'Logic',
+          epistemicStatus: 'observed',
+          interfaces: [],
+          dependsOn: [],
+          sourceFindingIds: []
+        }
+      ],
+      databaseDesign: [
+        {
+          entityId: 'ENT-0001',
+          name: 'UserAccount',
+          description: 'User authentication entity',
+          attributes: [{ name: 'email', type: 'string', required: true }],
+          relationships: [],
+          indexes: ['email'],
+          epistemicStatus: 'observed',
+          sourceFindingIds: []
+        }
+      ],
+      apiContracts: [],
+      businessRules: [],
+      phases: [],
+      tasks: [
+        {
+          taskId: 'TSK-0001',
+          title: 'Scaffold Workspace',
+          phaseId: 'P1',
+          description: 'Setup monorepo',
+          acceptanceCriteria: ['Tests pass'],
+          requirementIds: [],
+          dependsOn: []
+        }
+      ],
+      testSpecifications: [],
+      decisions: [],
+      blockers: [],
+      unknowns: [
+        {
+          unknownId: 'UNK-0001',
+          topic: 'Token Storage',
+          question: 'Where are session tokens persisted?',
+          impact: 'high',
+          relatedFindingIds: [],
+          relatedRequirementIds: []
+        }
+      ],
+      gaps: [
+        {
+          id: 'G-0001',
+          description: 'No CSRF protection on legacy endpoints',
+          severity: 'high'
+        }
+      ],
+      quality: { status: 'pass', errors: [], warnings: [] }
+    };
+
+    const enriched = await aiService.enrichBlueprint(
+      testBlueprintWithGaps,
+      { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+      { enableAI: true }
+    );
+
+    // Verify Gap Advisory Engine output
+    expect(enriched.resolvedGaps).toBeDefined();
+    expect(enriched.resolvedGaps.length).toBeGreaterThanOrEqual(3); // UNK-0001, G-0001, F-0099
+
+    // Check strict epistemic invariant: every resolved gap must be proposed!
+    for (const gap of enriched.resolvedGaps) {
+      expect(gap.epistemicStatus).toBe('proposed');
+      expect(gap.gapId).toBeDefined();
+      expect(gap.recommendation).toBeDefined();
+      expect(gap.riskAssessment).toBeDefined();
+    }
+
+    // Verify docs-renderer generates RESOLVED-GAPS-AND-RECOMMENDATIONS.md
+    const { renderAllDocuments } = await import('@reforge/docs-renderer');
+    const docs = renderAllDocuments(enriched);
+    const gapsDoc = docs.find((d: any) => d.path === '01-ANALYSIS/RESOLVED-GAPS-AND-RECOMMENDATIONS.md');
+    expect(gapsDoc).toBeDefined();
+    expect(gapsDoc.content).toContain('Resolved Gaps & Architecture Risk Advisory');
+    expect(gapsDoc.content).toContain('Epistemic Rigor Invariant');
+    expect(gapsDoc.content).toContain('proposed');
+
+    const rootGapsDoc = docs.find((d: any) => d.path === 'RESOLVED-GAPS-AND-RECOMMENDATIONS.md');
+    expect(rootGapsDoc).toBeDefined();
+  });
+
+  it('8.8: Deep Markdown Generation produces full Mermaid diagrams, PostgreSQL DDLs, and agent instructions', async () => {
+    const mock = new MockAIProvider();
+    await mock.initialize({ provider: 'mock', model: 'meta/llama-3.3-70b-instruct' });
+    aiService.setProvider(mock, {
+      providerId: 'nvidia-nim',
+      providerName: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: 'meta/llama-3.3-70b-instruct',
+      supportedModels: ['meta/llama-3.3-70b-instruct'],
+      protocol: 'openai-compatible'
+    });
+
+    const testBlueprint: any = {
+      schemaVersion: '1.0.0',
+      blueprintId: 'BP-0003',
+      project: {
+        name: 'Enterprise App',
+        description: 'Modernizing legacy service',
+        targetStack: { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+        intendedUse: 'modernization'
+      },
+      source: { kind: 'electron_asar', sha256: 'c'.repeat(64), analysisStatus: 'completed' },
+      findings: [],
+      evidence: [],
+      features: [],
+      requirements: [],
+      screenSpecs: [],
+      userWorkflows: [],
+      architecture: [
+        {
+          componentId: 'ARCH-0001',
+          name: 'AuthController',
+          type: 'backend',
+          responsibility: 'Auth gateway',
+          epistemicStatus: 'observed',
+          interfaces: [{ name: 'login', protocol: 'POST' }],
+          dependsOn: [],
+          sourceFindingIds: []
+        }
+      ],
+      databaseDesign: [
+        {
+          entityId: 'ENT-0001',
+          name: 'Session',
+          description: 'Session store',
+          attributes: [
+            { name: 'session_token', type: 'string', required: true },
+            { name: 'user_id', type: 'string', required: true }
+          ],
+          relationships: [],
+          indexes: ['session_token'],
+          epistemicStatus: 'observed',
+          sourceFindingIds: []
+        }
+      ],
+      apiContracts: [],
+      businessRules: [],
+      phases: [],
+      tasks: [{ taskId: 'TSK-0001', title: 'Init', phaseId: 'P1', acceptanceCriteria: ['OK'], requirementIds: [], dependsOn: [] }],
+      testSpecifications: [],
+      decisions: [],
+      blockers: [],
+      unknowns: [],
+      gaps: [],
+      quality: { status: 'pass', errors: [], warnings: [] }
+    };
+
+    const enriched = await aiService.enrichBlueprint(
+      testBlueprint,
+      { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+      { enableAI: true }
+    );
+
+    const { renderAllDocuments } = await import('@reforge/docs-renderer');
+    const docs = renderAllDocuments(enriched);
+
+    // 1. Architecture Document
+    const archDoc = docs.find((d: any) => d.path === '04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md');
+    expect(archDoc).toBeDefined();
+    expect(archDoc.content).toContain('flowchart TD');
+    expect(archDoc.content).toContain('sequenceDiagram');
+    expect(archDoc.content).toContain('Legacy-to-Modern Architecture Translation Rationale');
+
+    // 2. Database Schema Document
+    const dbDoc = docs.find((d: any) => d.path === '04-ARCHITECTURE/DATABASE-SCHEMA.md');
+    expect(dbDoc).toBeDefined();
+    expect(dbDoc.content).toContain('erDiagram');
+    expect(dbDoc.content).toContain('CREATE TABLE');
+    expect(dbDoc.content).toContain('CREATE INDEX');
+    expect(dbDoc.content).toContain('Schema');
+
+    // 3. Autonomous Coding Agent First Prompt
+    const promptDoc = docs.find((d: any) => d.path === '00-START-HERE/FIRST-PROMPT.md');
+    expect(promptDoc).toBeDefined();
+    expect(promptDoc.content).toContain('Scaffolding & Setup Instructions');
+    expect(promptDoc.content).toContain('Pinned Dependencies & Tooling Versions');
+    expect(promptDoc.content).toContain('Target Repository Directory Structure');
+  });
+
+  it('8.9: Zero Secret Leakage Invariant: API keys are never exposed in logs, outputs, or error messages', async () => {
+    const rawSecretKey = 'nvapi-SECRET1234567890abcdef1234567890';
+    const rawOpenAIKey = 'sk-proj-SUPERSECRET1234567890abcdef1234567890';
+
+    // 1. Redact check on sensitive patterns
+    const { redactSensitiveData } = await import('@reforge/contracts');
+    expect(redactSensitiveData(`Failed with key: ${rawSecretKey}`)).not.toContain(rawSecretKey);
+    expect(redactSensitiveData(`Failed with key: ${rawSecretKey}`)).toContain('[REDACTED_SECRET]');
+    expect(redactSensitiveData(`Failed with key: ${rawOpenAIKey}`)).not.toContain(rawOpenAIKey);
+
+    // 2. Probe connection error check with injected secret in error message
+    const leakingProvider: any = {
+      generate: async () => {
+        throw new Error(`Unauthorized access with bearer ${rawSecretKey}`);
+      }
+    };
+    aiService.setProvider(leakingProvider, {
+      providerId: 'nvidia-nim',
+      providerName: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: 'meta/llama-3.3-70b-instruct',
+      supportedModels: [],
+      protocol: 'openai-compatible'
+    });
+
+    const probeResult = await aiService.probeConnection();
+    expect(probeResult.ok).toBe(false);
+    expect(probeResult.error).not.toContain(rawSecretKey);
+    expect(probeResult.error).toContain('[REDACTED_SECRET]');
+  });
+});

@@ -5,6 +5,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import { SourceArtifact, SourceArtifactDocument } from './schemas/source-artifact.schema.js';
+import { FindingModel, FindingDocument } from '../analysis/schemas/finding.schema.js';
+import { EvidenceRecordModel, EvidenceRecordDocument } from '../analysis/schemas/evidence-record.schema.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { ArchiveInspector } from './archive-inspector.js';
 import { AuthorizationAttestationSchema } from '@reforge/contracts';
@@ -18,6 +20,10 @@ export class SourcesService {
   constructor(
     @InjectModel(SourceArtifact.name)
     private readonly artifactModel: Model<SourceArtifactDocument>,
+    @InjectModel(FindingModel.name)
+    private readonly findingModel: Model<FindingDocument>,
+    @InjectModel(EvidenceRecordModel.name)
+    private readonly evidenceModel: Model<EvidenceRecordDocument>,
     @Inject(ProjectsService)
     private readonly projectsService: ProjectsService
   ) {
@@ -119,7 +125,13 @@ export class SourcesService {
   async deleteArtifact(ownerId: string, projectId: string, artifactId: string): Promise<SourceArtifactDocument> {
     const artifact = await this.findById(ownerId, projectId, artifactId);
     artifact.status = 'deleted';
-    return await artifact.save();
+    await artifact.save();
+
+    // Cascade delete all findings and evidence records produced from this artifact
+    await this.findingModel.deleteMany({ sourceArtifactId: artifactId, projectId }).exec();
+    await this.evidenceModel.deleteMany({ sourceArtifactId: artifactId, projectId }).exec();
+
+    return artifact;
   }
 
   getStoragePath(artifact: SourceArtifactDocument): string {
