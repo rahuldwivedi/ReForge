@@ -2,8 +2,11 @@ import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
 import {
   detectProviderFromKey,
   createProviderForDetected,
+  resolveModelForProvider,
+  discoverProviderModels,
   type AIProvider,
-  type DetectedProviderInfo
+  type DetectedProviderInfo,
+  type ModelSource
 } from '@reforge/ai-provider';
 import { type Blueprint, type Decision, redactSensitiveData } from '@reforge/contracts';
 
@@ -32,6 +35,13 @@ export class AIService implements OnModuleInit {
   private readonly logger = new Logger(AIService.name);
   private detectedProvider: DetectedProviderInfo | null = null;
   private provider: AIProvider | null = null;
+  private modelSource: ModelSource = 'default';
+  private isExplicitOverride = false;
+  private activeModel: string | null = null;
+  private rawApiKey: string | null = null;
+  private candidateModels: string[] = [];
+  private lastLatencyMs: number | undefined = undefined;
+  private customProviderFactory?: (model: string, detected: DetectedProviderInfo) => AIProvider;
 
   // Read timeout configuration from environment
   private readonly timeoutMs = Number(process.env.AI_TIMEOUT_MS) || 60000;
@@ -49,29 +59,36 @@ export class AIService implements OnModuleInit {
       this.logger.log('No AI_API_KEY detected in environment; AI engine operating in deterministic mode.');
       this.detectedProvider = null;
       this.provider = null;
+      this.modelSource = 'default';
+      this.isExplicitOverride = false;
+      this.activeModel = null;
+      this.candidateModels = [];
       return;
     }
 
     try {
-      this.detectedProvider = detectProviderFromKey(rawKey.trim());
-      
-      // Allow provider-specific or generic AI_MODEL environment variable override
-      const overrideModel = (
-        (this.detectedProvider.providerId === 'nvidia-nim' ? process.env.NVIDIA_AI_MODEL?.trim() : undefined) ||
-        process.env.AI_MODEL?.trim()
-      );
-      const activeModel = overrideModel || this.detectedProvider.defaultModel;
-      
-      // Update the detected provider's defaultModel if override is provided
-      if (overrideModel) {
-        this.detectedProvider.defaultModel = activeModel;
-      }
-      
-      this.provider = createProviderForDetected(this.detectedProvider);
+      this.rawApiKey = rawKey.trim();
+      this.detectedProvider = detectProviderFromKey(this.rawApiKey);
+
+      const resolved = resolveModelForProvider(this.detectedProvider);
+      this.modelSource = resolved.modelSource;
+      this.isExplicitOverride = resolved.isExplicitOverride;
+      const activeModel = resolved.model;
+      this.activeModel = activeModel;
+
+      // Update detectedProvider's defaultModel
+      this.detectedProvider.defaultModel = activeModel;
+
+      // Prepare ordered candidate models: [activeModel, ...supportedModels] deduplicated
+      const candidateSet = new Set<string>([activeModel, ...(this.detectedProvider.supportedModels || [])]);
+      this.candidateModels = Array.from(candidateSet);
+      this.detectedProvider.supportedModels = [...this.candidateModels];
+
+      this.provider = this.createProvider(this.detectedProvider, activeModel);
       await this.provider.initialize({
         provider: this.detectedProvider.providerId,
         model: activeModel,
-        apiKey: rawKey.trim(),
+        apiKey: this.rawApiKey,
         baseUrl: this.detectedProvider.baseUrl,
         customHeaders: this.detectedProvider.requiresCustomHeaders,
         maxTokens: 4096,
@@ -84,12 +101,33 @@ export class AIService implements OnModuleInit {
       const message = `⚡ Identified AI Provider: ${this.detectedProvider.providerName} (${activeModel})`;
       console.log(message);
       this.logger.log(message);
+
+      // If not explicitly overridden, opportunistically discover catalog models in background
+      if (!this.isExplicitOverride && this.detectedProvider.protocol === 'openai-compatible') {
+        discoverProviderModels(this.detectedProvider, this.rawApiKey, 5000)
+          .then(discovered => {
+            if (discovered && discovered.length > 0) {
+              for (const m of discovered) {
+                candidateSet.add(m);
+              }
+              this.candidateModels = Array.from(candidateSet);
+              if (this.detectedProvider) {
+                this.detectedProvider.supportedModels = [...this.candidateModels];
+              }
+            }
+          })
+          .catch(() => {});
+      }
     } catch (err: any) {
       // Ensure zero secret leakage in logs
       const safeError = redactSensitiveData(err?.message || 'Initialization failed');
       this.logger.warn(`Could not initialize AI provider from AI_API_KEY: ${safeError}`);
       this.detectedProvider = null;
       this.provider = null;
+      this.modelSource = 'default';
+      this.isExplicitOverride = false;
+      this.activeModel = null;
+      this.candidateModels = [];
     }
   }
 
@@ -105,9 +143,58 @@ export class AIService implements OnModuleInit {
     return this.provider;
   }
 
-  setProvider(provider: AIProvider | null, info: DetectedProviderInfo | null): void {
+  setProvider(provider: AIProvider | null, info: DetectedProviderInfo | null, modelSource: ModelSource = 'default'): void {
     this.provider = provider;
     this.detectedProvider = info;
+    this.modelSource = modelSource;
+    if (info) {
+      this.activeModel = info.defaultModel;
+      this.candidateModels = [...(info.supportedModels || [info.defaultModel])];
+    }
+  }
+
+  setProviderFactory(factory?: (model: string, detected: DetectedProviderInfo) => AIProvider): void {
+    this.customProviderFactory = factory;
+  }
+
+  createProvider(detected: DetectedProviderInfo, model: string): AIProvider {
+    if (this.customProviderFactory) {
+      return this.customProviderFactory(model, detected);
+    }
+    return createProviderForDetected(detected);
+  }
+
+  getModelSource(): ModelSource {
+    return this.modelSource;
+  }
+
+  getActiveModel(): string | undefined {
+    return this.activeModel || this.detectedProvider?.defaultModel;
+  }
+
+  getSupportedModels(): string[] {
+    return this.candidateModels.length > 0
+      ? this.candidateModels
+      : (this.detectedProvider?.supportedModels || []);
+  }
+
+  getLastLatencyMs(): number | undefined {
+    return this.lastLatencyMs;
+  }
+
+  private isDecommissionedOrNotFound(errorMsg: string): boolean {
+    const lower = errorMsg.toLowerCase();
+    return (
+      lower.includes('410') ||
+      lower.includes('404') ||
+      lower.includes('gone') ||
+      lower.includes('not found') ||
+      lower.includes('decommissioned') ||
+      lower.includes('deprecated') ||
+      lower.includes('retired') ||
+      lower.includes('does not exist') ||
+      lower.includes('model_not_found')
+    );
   }
 
   async probeConnection(timeoutMs = 15000): Promise<{
@@ -116,6 +203,9 @@ export class AIService implements OnModuleInit {
     model: string;
     latencyMs: number;
     error?: string;
+    switched?: boolean;
+    modelSource?: ModelSource;
+    supportedModels?: string[];
   }> {
     if (!this.isAvailable() || !this.provider || !this.detectedProvider) {
       return {
@@ -127,42 +217,130 @@ export class AIService implements OnModuleInit {
       };
     }
 
+    const currentPrimaryModel = this.activeModel || this.detectedProvider.defaultModel;
     const start = Date.now();
-    let timer: NodeJS.Timeout | null = null;
-    try {
-      const probePromise = this.provider.generate({
-        prompt: 'Ping test. Reply with "pong" only.',
-        maxTokens: 5,
-        temperature: 0,
-        metadata: {}
-      });
-      
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Probe timeout')), timeoutMs);
-      });
+    let primaryError: string | null = null;
+    let isTimeout = false;
 
-      await Promise.race([probePromise, timeoutPromise]);
-      if (timer) clearTimeout(timer);
-      
-      const latencyMs = Date.now() - start;
+    // Helper to probe a specific provider instance
+    const executeProbe = async (providerInstance: AIProvider, probeTimeoutMs: number): Promise<number> => {
+      let timer: NodeJS.Timeout | null = null;
+      try {
+        const probePromise = providerInstance.generate({
+          prompt: 'Ping test. Reply with "pong" only.',
+          maxTokens: 5,
+          temperature: 0,
+          metadata: {}
+        });
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Probe timeout')), probeTimeoutMs);
+        });
+        await Promise.race([probePromise, timeoutPromise]);
+        if (timer) clearTimeout(timer);
+        return Date.now() - start;
+      } catch (err: any) {
+        if (timer) clearTimeout(timer);
+        throw err;
+      }
+    };
+
+    try {
+      const latencyMs = await executeProbe(this.provider, timeoutMs);
+      this.lastLatencyMs = latencyMs;
       return {
         ok: true,
         provider: this.detectedProvider.providerName,
-        model: this.detectedProvider.defaultModel,
-        latencyMs
+        model: currentPrimaryModel,
+        latencyMs,
+        switched: false,
+        modelSource: this.modelSource,
+        supportedModels: this.detectedProvider.supportedModels
       };
     } catch (err: any) {
-      if (timer) clearTimeout(timer);
-      const latencyMs = Date.now() - start;
-      const safeError = redactSensitiveData(err?.message || 'Connection probe failed');
+      const rawErrorMsg = err?.message || 'Connection probe failed';
+      primaryError = redactSensitiveData(rawErrorMsg);
+      isTimeout = rawErrorMsg.includes('Probe timeout') || rawErrorMsg.includes('timed out');
+    }
+
+    // Check if we should initiate fallback cascade
+    const isDecom = this.isDecommissionedOrNotFound(primaryError);
+    const canFallback = isDecom || (isTimeout && !this.isExplicitOverride);
+
+    if (canFallback && this.detectedProvider) {
+      const candidates = (this.detectedProvider.supportedModels || [])
+        .filter(m => m !== currentPrimaryModel);
+
+      for (const candidateModel of candidates) {
+        const candidateStart = Date.now();
+        try {
+          const candidateProvider = this.createProvider(this.detectedProvider, candidateModel);
+          await candidateProvider.initialize({
+            provider: this.detectedProvider.providerId,
+            model: candidateModel,
+            apiKey: this.rawApiKey || '',
+            baseUrl: this.detectedProvider.baseUrl,
+            customHeaders: this.detectedProvider.requiresCustomHeaders,
+            maxTokens: 4096,
+            temperature: 0.1,
+            timeoutMs: Math.min(timeoutMs, 10000),
+            maxRetries: 1,
+            retryDelayMs: 500
+          });
+
+          await executeProbe(candidateProvider, Math.min(timeoutMs, 10000));
+          const candidateLatencyMs = Date.now() - candidateStart;
+
+          // Candidate succeeded! Re-initialize this.provider with candidateModel
+          this.provider = candidateProvider;
+          this.activeModel = candidateModel;
+          this.detectedProvider.defaultModel = candidateModel;
+          this.modelSource = 'fallback_cascade';
+          this.lastLatencyMs = candidateLatencyMs;
+
+          const warnMsg = `⚡ Primary AI model unavailable (410/404); auto-switched to candidate: ${candidateModel} (${candidateLatencyMs}ms)`;
+          console.warn(warnMsg);
+          this.logger.warn(warnMsg);
+
+          return {
+            ok: true,
+            provider: this.detectedProvider.providerName,
+            model: candidateModel,
+            latencyMs: candidateLatencyMs,
+            switched: true,
+            modelSource: this.modelSource,
+            supportedModels: this.detectedProvider.supportedModels
+          };
+        } catch (_candidateErr) {
+          // Candidate failed, continue to next
+          continue;
+        }
+      }
+
+      // If all candidates failed
+      const totalLatencyMs = Date.now() - start;
       return {
         ok: false,
         provider: this.detectedProvider.providerName,
-        model: this.detectedProvider.defaultModel,
-        latencyMs,
-        error: safeError
+        model: currentPrimaryModel,
+        latencyMs: totalLatencyMs,
+        error: 'All candidate models failed',
+        switched: false,
+        modelSource: this.modelSource,
+        supportedModels: this.detectedProvider.supportedModels
       };
     }
+
+    const latencyMs = Date.now() - start;
+    return {
+      ok: false,
+      provider: this.detectedProvider.providerName,
+      model: currentPrimaryModel,
+      latencyMs,
+      error: primaryError,
+      switched: false,
+      modelSource: this.modelSource,
+      supportedModels: this.detectedProvider.supportedModels
+    };
   }
 
   /**
@@ -331,6 +509,13 @@ CRITICAL EPISTEMIC REQUIREMENT: All recommendations must be strictly categorized
       database: targetStack?.database || blueprint.project?.targetStack?.database || 'MongoDB'
     };
 
+    // Determine project domain for guardrails
+    const projectDomain = (blueprint.project as any)?.domain || 'web_saas';
+    const isGameOrMobile = projectDomain === 'game_2d' || projectDomain === 'mobile_native';
+
+    // Check if user explicitly provided a target stack
+    const userProvidedStack = (blueprint as any)._userProvidedStack === true;
+
     // Pre-flight probe: verify AI provider is available within 15 seconds
     const probe = await this.probeConnection(15000);
     if (!probe.ok) {
@@ -344,20 +529,113 @@ CRITICAL EPISTEMIC REQUIREMENT: All recommendations must be strictly categorized
       };
     }
 
+    let finalStack = { ...resolvedStack };
+    let stackRecommendationDecision: Decision | null = null;
+
+    // If user didn't provide a stack, ask AI to recommend the optimal modernization stack
+    if (!userProvidedStack) {
+      try {
+        const stackPrompt = `You are an enterprise software architect analyzing a legacy application for modernization.
+Project: ${blueprint.project?.name || 'Application'}
+Source Artifact: ${blueprint.source?.kind || 'unknown'}
+Observed Components: ${blueprint.architecture?.length || 0}
+Database Entities: ${blueprint.databaseDesign?.length || 0}
+Key Findings: ${blueprint.findings?.slice(0, 5).map(f => f.title).join(', ') || 'none'}
+Current Inferred Stack: Frontend=${resolvedStack.frontend}, Backend=${resolvedStack.backend}, Database=${resolvedStack.database}
+
+Analyze the reverse-engineered findings and binary characteristics. If a superior modern target stack exists for this specific application (e.g., Godot / Raylib for 2D games, Flutter for cross-platform, Spring Boot for enterprise Java, Tauri for Rust desktop), recommend it with technical rationale.
+
+Respond in JSON format:
+{
+  "recommendation": "keep" | "change",
+  "frontend": "recommended frontend technology",
+  "backend": "recommended backend technology", 
+  "database": "recommended database technology",
+  "rationale": "technical justification for the recommendation"
+}`;
+
+        const stackResponse = await this.provider.generate({
+          prompt: stackPrompt,
+          systemPrompt: 'You are an expert software architect recommending optimal modernization technology stacks. Respond only with valid JSON.',
+          maxTokens: 1024,
+          temperature: 0.2,
+          metadata: {}
+        });
+
+        if (stackResponse && stackResponse.content) {
+          const sanitized = redactSensitiveData(stackResponse.content.trim());
+          try {
+            const stackRec = JSON.parse(sanitized);
+            if (stackRec.recommendation === 'change' && stackRec.frontend && stackRec.backend && stackRec.database) {
+              finalStack = {
+                frontend: stackRec.frontend,
+                backend: stackRec.backend,
+                database: stackRec.database
+              };
+
+              // Create ADR decision for stack recommendation
+              const nextSeq = (blueprint.decisions?.length || 0) + 1;
+              const decisionId = `DEC-${String(nextSeq).padStart(4, '0')}`;
+              stackRecommendationDecision = {
+                decisionId,
+                title: `AI Target Stack Recommendation (${this.detectedProvider?.providerName || 'Universal AI'})`,
+                context: `User did not specify target stack; AI analyzed findings and recommended optimal modernization stack.`,
+                decision: `Adopt ${stackRec.frontend} + ${stackRec.backend} + ${stackRec.database} based on: ${stackRec.rationale}`,
+                alternatives: [
+                  {
+                    option: `Keep inferred stack (${resolvedStack.frontend} + ${resolvedStack.backend} + ${resolvedStack.database})`,
+                    rationale: 'Conservative approach matching artifact format defaults'
+                  }
+                ],
+                implications: [
+                  `Frontend: ${stackRec.frontend}`,
+                  `Backend: ${stackRec.backend}`,
+                  `Database: ${stackRec.database}`,
+                  `Rationale: ${stackRec.rationale}`
+                ],
+                status: 'proposed',
+                relatedIds: []
+              };
+            }
+          } catch (parseErr) {
+            this.logger.warn(`Failed to parse AI stack recommendation: ${parseErr}`);
+          }
+        }
+      } catch (stackErr) {
+        this.logger.warn(`AI stack recommendation failed: ${stackErr}`);
+      }
+    }
+
     try {
       // 1. Resolve Gaps & Architecture Risk Advisory
-      const { resolvedGaps, advisoryMarkdown } = await this.resolveGaps(blueprint, resolvedStack, options);
+      const { resolvedGaps, advisoryMarkdown } = await this.resolveGaps(blueprint, finalStack, options);
 
       // 2. Generate Deep Architectural Documentation with timeout and retries
       let architectureNarrative = '';
       let databaseDDL = '';
       let firstPromptInstructions = '';
 
+      // Build domain-specific guardrails
+      let domainGuardrails = '';
+      if (isGameOrMobile) {
+        domainGuardrails = `
+CRITICAL DOMAIN GUARDRAILS FOR GAME/MOBILE TARGET (${projectDomain}):
+- NEVER generate SaaS user authentication (JWT, cookies, OAuth, password hashing, sessions)
+- NEVER generate BullMQ queues, Redis, or cloud microservices unless multiplayer dedicated server code is explicitly observed
+- NEVER generate REST API contracts with bearer authentication for core game systems
+- NEVER generate MongoDB/PostgreSQL SaaS User entities with email/passwordHash/JWT
+- INSTEAD specify: 60 FPS fixed-timestep game loop, touch input handling (virtual joystick), sprite/Canvas rendering
+- INSTEAD specify: Local persistence via Android Room SQLite / Jetpack DataStore
+- INSTEAD specify: Game entities (GameSettings, PlayerProfile, MatchStats) not SaaS User
+- INSTEAD specify: Native platform subsystems (Audio: Oboe/SoundPool, Input: MotionEvent, Assets: AssetManager)`;
+      }
+
       const deepPrompt = `You are an enterprise software architect producing comprehensive modernization specifications.
 Project: ${blueprint.project?.name || 'Application'}
 Observed Components: ${blueprint.architecture?.length || 0}
 Database Entities: ${blueprint.databaseDesign?.length || 0}
-Target Stack: Frontend=${resolvedStack.frontend}, Backend=${resolvedStack.backend}, Database=${resolvedStack.database}
+Target Stack: Frontend=${finalStack.frontend}, Backend=${finalStack.backend}, Database=${finalStack.database}
+Domain: ${projectDomain}${domainGuardrails}
 
 Provide exhaustive architectural guidance in markdown with:
 1. Full component boundaries, state flow, and legacy-to-modern translation rationale.
@@ -403,13 +681,18 @@ CRITICAL EPISTEMIC RULE: All architectural proposals must be classified as "prop
       }
 
       // Add proposed decision to record target stack migration advice
-      const nextSeq = (blueprint.decisions?.length || 0) + 1;
+      const allDecisions = [...(blueprint.decisions || [])];
+      if (stackRecommendationDecision) {
+        allDecisions.push(stackRecommendationDecision);
+      }
+
+      const nextSeq = allDecisions.length + 1;
       const decisionId = `DEC-${String(nextSeq).padStart(4, '0')}`;
       const aiDecision: Decision = {
         decisionId,
         title: `AI Target Stack Migration Advice (${this.detectedProvider?.providerName || 'Universal AI'})`,
-        context: `Modernizing legacy architecture into ${resolvedStack.frontend} + ${resolvedStack.backend} + ${resolvedStack.database}.`,
-        decision: architectureNarrative ? architectureNarrative.slice(0, 500) : `Adopt ${resolvedStack.backend} modular architecture with ${resolvedStack.frontend} presentation tier.`,
+        context: `Modernizing legacy architecture into ${finalStack.frontend} + ${finalStack.backend} + ${finalStack.database}.`,
+        decision: architectureNarrative ? architectureNarrative.slice(0, 500) : `Adopt ${finalStack.backend} modular architecture with ${finalStack.frontend} presentation tier.`,
         alternatives: [
           {
             option: 'Retain legacy architecture patterns',
@@ -423,6 +706,8 @@ CRITICAL EPISTEMIC RULE: All architectural proposals must be classified as "prop
         status: 'proposed',
         relatedIds: []
       };
+
+      allDecisions.push(aiDecision);
 
       const existingDescription = blueprint.project?.description || '';
 
@@ -438,9 +723,10 @@ CRITICAL EPISTEMIC RULE: All architectural proposals must be classified as "prop
         ...blueprint,
         project: {
           ...blueprint.project,
+          targetStack: finalStack,
           description: existingDescription
         },
-        decisions: [...(blueprint.decisions || []), aiDecision],
+        decisions: allDecisions,
         resolvedGaps,
         aiEnrichment
       };

@@ -130,7 +130,10 @@ export class CapabilitiesService {
         available: this.aiService?.isAvailable() ?? false,
         providerId: this.aiService?.getDetectedProvider()?.providerId,
         providerName: this.aiService?.getDetectedProvider()?.providerName,
-        model: this.aiService?.getDetectedProvider()?.defaultModel,
+        model: this.aiService?.getActiveModel() || this.aiService?.getDetectedProvider()?.defaultModel,
+        modelSource: this.aiService?.getModelSource(),
+        supportedModels: this.aiService?.getSupportedModels() || this.aiService?.getDetectedProvider()?.supportedModels,
+        latencyMs: this.aiService?.getLastLatencyMs(),
         isLocal: this.aiService?.getDetectedProvider()?.isLocal ?? false
       }
     };

@@ -92,6 +92,23 @@ Users frequently rotate between different AI providers (NVIDIA NIM, Anthropic, O
 - **Operator Observability:**
   - Log active model selection and deprecation warnings with redacted, privacy-safe diagnostics.
 
+### Subphase 8.11: Multi-Stage Capability Induction & Dual-Perspective Blueprint Synthesis (Human & Agent)
+- **Goal:** Eliminate mechanical 1:1 finding transposition (e.g., turning Android OS permissions, Win32 mutexes, or compilation DEX chunks into user-facing features). Implement a 4-stage semantic synthesis pipeline that produces human-friendly product documentation (PRDs, user stories, Mermaid workflows) and agent-executable software contracts (TypeScript DTOs, file boundaries, Gherkin acceptance criteria) across all 7 supported formats.
+- **Stage 1 — Deterministic Pre-LLM Noise Filter & Triage (`packages/blueprint/src/triage.ts`):**
+  - Implement `triageFindings(findings, artifactFormat)` to categorize findings into `businessSignals`, `platformPrimitives`, and `excludedBoilerplate`.
+  - Strip framework plumbing, compiler artifacts, and advertising SDKs (e.g., `com.braze.*`, `com.adjust.*`, `com.google.android.gms.*`, `classes.dex`, `pe section:`, `__webpack_require__`).
+- **Stage 2 — Domain & Capability Induction (LLM):**
+  - Deduce high-level application domain (e.g., Food & Beverage QSR, 2D Retro Game, IDE Developer Tool, FinTech Ledger).
+  - Cluster low-level reverse-engineered signals into 3–6 cohesive "Product Capabilities / Epics" (`CAP-0001`, `CAP-0002`).
+- **Stage 3 — Feature & Architecture Synthesis (Evidence Grounding):**
+  - Elevate technical signals into real user capabilities (e.g., Pizza Configurator, Real-time Delivery Tracker, Sprite Animation Engine).
+  - Ground each synthesized capability back to low-level evidence IDs (`EV-xxxx`) to preserve strict epistemic traceability.
+- **Stage 4 — Dual-Perspective Document Generation:**
+  - **Human Deliverables:** High-level PRD narrative, user journeys, executive summaries, and Mermaid sequence/state diagrams.
+  - **Agent Deliverables:** Machine-readable component boundaries, typed TypeScript models/DTOs, explicit target file paths, and verifiable Gherkin acceptance criteria.
+- **Offline Deterministic Fallback:**
+  - When AI is disabled or unavailable, cluster remaining business signals into cohesive functional categories with meaningful names rather than dumping raw compiler tokens.
+
 ---
 
 ## 4. Security & Epistemic Boundaries

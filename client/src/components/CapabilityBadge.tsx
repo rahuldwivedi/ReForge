@@ -70,11 +70,15 @@ export function CapabilityBadge() {
         </span>
         {capabilities.aiProvider?.available ? (
           <span
-            title={`Connected to ${capabilities.aiProvider.providerName} (${capabilities.aiProvider.model})`}
+            title={
+              capabilities.aiProvider.modelSource === 'fallback_cascade'
+                ? `⚡ Active: ${capabilities.aiProvider.model} (auto-selected via fallback cascade)`
+                : `Connected to ${capabilities.aiProvider.providerName} (${capabilities.aiProvider.model})`
+            }
             style={{
-              backgroundColor: 'rgba(168, 85, 247, 0.15)',
-              color: '#c084fc',
-              border: '1px solid rgba(168, 85, 247, 0.3)',
+              backgroundColor: capabilities.aiProvider.modelSource === 'fallback_cascade' ? 'rgba(234, 179, 8, 0.15)' : 'rgba(168, 85, 247, 0.15)',
+              color: capabilities.aiProvider.modelSource === 'fallback_cascade' ? '#facc15' : '#c084fc',
+              border: capabilities.aiProvider.modelSource === 'fallback_cascade' ? '1px solid rgba(234, 179, 8, 0.3)' : '1px solid rgba(168, 85, 247, 0.3)',
               padding: '2px 8px',
               borderRadius: '4px',
               fontSize: '0.75rem',
@@ -84,7 +88,11 @@ export function CapabilityBadge() {
               gap: '0.25rem'
             }}
           >
-            ⚡ AI: {capabilities.aiProvider.providerName} ({capabilities.aiProvider.model}) Ready
+            {capabilities.aiProvider.modelSource === 'fallback_cascade' ? (
+              <>⚡ AI: {capabilities.aiProvider.providerName} ({capabilities.aiProvider.model}) <span style={{ opacity: 0.85, fontSize: '0.7rem' }}>[Auto-Recovered]</span></>
+            ) : (
+              <>⚡ AI: {capabilities.aiProvider.providerName} ({capabilities.aiProvider.model}) Ready</>
+            )}
           </span>
         ) : (
           <span

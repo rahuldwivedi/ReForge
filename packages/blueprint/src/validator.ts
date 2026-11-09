@@ -707,6 +707,40 @@ export function validateBlueprint(blueprint: Blueprint): ValidationReport {
     }
   }
 
+  // V-031: ScreenSpec route should not contain kernel/OS artifacts (::, ->, .dll)
+  for (const screen of blueprint.screenSpecs) {
+    if (screen.route) {
+      const route = screen.route;
+      if (route.includes('::') || route.includes('->') || route.toLowerCase().includes('.dll')) {
+        issues.push(createIssue(
+          'V-031',
+          'error',
+          `Screen route contains kernel/OS artifact patterns (::, ->, .dll): ${route}`,
+          'screenSpec',
+          screen.screenId,
+          'Remove OS/kernel artifacts from screen route; use clean REST-style paths'
+        ));
+      }
+    }
+  }
+
+  // V-032: P0 feature titles should not begin with "PE Section:"
+  for (const feature of blueprint.features) {
+    if (feature.priority === 'P0' && feature.title.startsWith('PE Section:')) {
+      issues.push(createIssue(
+        'V-032',
+        'warning',
+        `P0 feature title begins with "PE Section:" — PE/ELF section headers should not be elevated to P0 business features: ${feature.title}`,
+        'feature',
+        feature.featureId,
+        'Reclassify PE section findings as platform_primitive or exclude from P0 features'
+      ));
+    }
+  }
+
+  // V-033: All task requirementId references must resolve (already covered by V-011, but ensure no orphan tasks)
+  // This is already validated by V-011 and V-019, so no additional check needed here
+
   // Categorize issues
   const errors = issues.filter(i => i.severity === 'error');
   const warnings = issues.filter(i => i.severity === 'warning');

@@ -6,7 +6,7 @@ import { ProjectsService } from '../projects/projects.service.js';
 import { AnalysisService } from '../analysis/analysis.service.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { assembleBlueprint, validateBlueprint, generateQualityReport, BlueprintAssemblyInput, AssemblyResult } from '@reforge/blueprint';
-import { Blueprint, QualityReport } from '@reforge/contracts';
+import { Blueprint, QualityReport, getDefaultStackForArtifact, SourceArtifactFormat, TargetStack } from '@reforge/contracts';
 import { createProviderManager, ModelConsentSchema, type AIProviderManager, type ModelConsent } from '@reforge/ai-provider';
 import { AIService } from '../ai/ai.service.js';
 
@@ -141,14 +141,44 @@ export class BlueprintService {
       limitations: e.limitations
     }));
 
-    // Resolve target stack: prefer blueprint DTO override if provided, then project stack, then standard defaults
-    const resolvedStack = {
-      frontend: dto.targetStack?.frontend?.trim() || project.targetStack?.frontend || 'React',
-      backend: dto.targetStack?.backend?.trim() || project.targetStack?.backend || 'NestJS',
-      database: dto.targetStack?.database?.trim() || project.targetStack?.database || 'MongoDB'
-    };
+    // Determine if user explicitly provided a target stack
+    const userProvidedStack = !!(dto.targetStack?.frontend?.trim() || dto.targetStack?.backend?.trim() || dto.targetStack?.database?.trim());
 
-    if (dto.targetStack?.frontend || dto.targetStack?.backend || dto.targetStack?.database) {
+    // Resolve target stack with artifact-aware defaults
+    let resolvedStack: TargetStack;
+    if (userProvidedStack) {
+      // User explicitly provided stack values - use those with project/artifact fallbacks
+      resolvedStack = {
+        frontend: dto.targetStack!.frontend?.trim() || project.targetStack?.frontend || '',
+        backend: dto.targetStack!.backend?.trim() || project.targetStack?.backend || '',
+        database: dto.targetStack!.database?.trim() || project.targetStack?.database || ''
+      };
+    } else if (project.targetStack?.frontend || project.targetStack?.backend || project.targetStack?.database) {
+      // Project has a saved stack (from previous blueprint generation) - use it
+      resolvedStack = {
+        frontend: project.targetStack.frontend || '',
+        backend: project.targetStack.backend || '',
+        database: project.targetStack.database || ''
+      };
+    } else {
+      // No user override and no project stack - infer from artifact format
+      const artifactFormat = artifact.detectedFormat as SourceArtifactFormat;
+      resolvedStack = getDefaultStackForArtifact(artifactFormat, project.name, project.description);
+    }
+
+    // Ensure all fields have values (fallback to artifact-aware defaults if partial)
+    if (!resolvedStack.frontend || !resolvedStack.backend || !resolvedStack.database) {
+      const artifactFormat = artifact.detectedFormat as SourceArtifactFormat;
+      const defaults = getDefaultStackForArtifact(artifactFormat, project.name, project.description);
+      resolvedStack = {
+        frontend: resolvedStack.frontend || defaults.frontend,
+        backend: resolvedStack.backend || defaults.backend,
+        database: resolvedStack.database || defaults.database
+      };
+    }
+
+    // Save resolved stack to project if user provided explicit values
+    if (userProvidedStack) {
       await this.projectsService.update(ownerId, projectId, { targetStack: resolvedStack }).catch(() => {});
     }
 
@@ -177,6 +207,9 @@ export class BlueprintService {
 
     // Assemble blueprint (deterministic by default)
     const result = assembleBlueprint(input);
+
+    // Store whether user explicitly provided stack for AI recommendation logic
+    (result.blueprint as any)._userProvidedStack = userProvidedStack;
 
     // If AI is enabled and provider is available, enrich blueprint with LLM reasoning
     if (enableAI && this.aiService) {

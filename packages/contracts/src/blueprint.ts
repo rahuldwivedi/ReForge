@@ -4,6 +4,99 @@ import { RequirementSchema } from './requirement.js';
 import { DevelopmentTaskSchema } from './task.js';
 import { EvidenceRecordSchema } from './evidence.js';
 
+export type SourceArtifactFormat = 
+  | 'javascript_bundle'
+  | 'electron_asar'
+  | 'zip_archive'
+  | 'tar_archive'
+  | 'android_apk'
+  | 'java_jar'
+  | 'windows_pe'
+  | 'debian_package'
+  | 'macos_dmg'
+  | 'macos_app_bundle'
+  | 'unknown';
+
+export interface TargetStack {
+  frontend: string;
+  backend: string;
+  database: string;
+}
+
+export function getDefaultStackForArtifact(
+  format: SourceArtifactFormat,
+  projectName?: string,
+  description?: string
+): TargetStack {
+  const nameDesc = `${projectName || ''} ${description || ''}`.toLowerCase();
+  const isMobilePort = nameDesc.includes('apk') || nameDesc.includes('android');
+  const isGame = /game|2d|arcade|shooter|cs\b/.test(nameDesc);
+
+  switch (format) {
+    case 'android_apk':
+      return {
+        frontend: isGame ? 'Android (SurfaceView / Canvas)' : 'Android (Kotlin / Jetpack Compose)',
+        backend: 'Native Android (Kotlin Coroutines)',
+        database: 'Room (SQLite) / Jetpack DataStore'
+      };
+    case 'windows_pe':
+      if (isMobilePort) {
+        return {
+          frontend: 'Android (Kotlin / SurfaceView)',
+          backend: 'Native Android',
+          database: 'Room (SQLite)'
+        };
+      }
+      if (isGame) {
+        return {
+          frontend: 'C++ / SDL2 / DirectX',
+          backend: 'C++ Native Desktop Engine',
+          database: 'Local File Storage / SQLite'
+        };
+      }
+      return {
+        frontend: 'C# (.NET 8 / WinUI 3)',
+        backend: 'Native Desktop Runtime',
+        database: 'SQLite / Local AppData'
+      };
+    case 'debian_package':
+      return {
+        frontend: 'Linux Native (GTK4 / Qt6)',
+        backend: 'Rust / C++',
+        database: 'SQLite'
+      };
+    case 'macos_dmg':
+    case 'macos_app_bundle':
+      return {
+        frontend: 'macOS Native (Swift / SwiftUI)',
+        backend: 'Swift Native Runtime',
+        database: 'SwiftData / SQLite'
+      };
+    case 'java_jar':
+      return {
+        frontend: 'JavaFX / Web UI',
+        backend: 'Java 21 (Spring Boot 3)',
+        database: 'PostgreSQL / H2'
+      };
+    case 'electron_asar':
+      return {
+        frontend: 'Electron + React (TypeScript)',
+        backend: 'Node.js Main Process',
+        database: 'SQLite / Local Storage'
+      };
+    case 'javascript_bundle':
+    case 'zip_archive':
+    case 'tar_archive':
+    case 'unknown':
+    default:
+      return {
+        frontend: 'React + Vite (TypeScript)',
+        backend: 'NestJS',
+        database: 'PostgreSQL'
+      };
+  }
+}
+
 export const PhaseSchema = z.object({
   id: z.string().regex(/^P\d+$/, 'Phase id must match P0-P9 format'),
   name: z.string().min(1),
@@ -226,6 +319,10 @@ export const GenerationMetadataSchema = z.object({
 });
 export type GenerationMetadata = z.infer<typeof GenerationMetadataSchema>;
 
+export type ProjectDomain = 'game_2d' | 'mobile_native' | 'desktop_utility' | 'web_saas';
+
+export const ProjectDomainSchema = z.enum(['game_2d', 'mobile_native', 'desktop_utility', 'web_saas']);
+
 export const BlueprintSchema = z.object({
   schemaVersion: z.string().regex(/^\d+\.\d+\.\d+$/, 'schemaVersion must follow semver'),
   blueprintId: z.string().regex(/^BP-\d+$/, 'blueprintId must match BP-XXXX format'),
@@ -233,7 +330,8 @@ export const BlueprintSchema = z.object({
     name: z.string().min(1).max(120),
     description: z.string().default(''),
     targetStack: z.record(z.any()).default({}),
-    intendedUse: z.string().min(1)
+    intendedUse: z.string().min(1),
+    domain: ProjectDomainSchema.optional()
   }),
   source: z.object({
     kind: z.string().min(1),

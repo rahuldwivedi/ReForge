@@ -198,7 +198,11 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
     );
 
     // Verify enrichment
-    expect(enriched.project.description).toContain('[Proposed Architecture Narrative via NVIDIA NIM');
+    // Description should remain clean (not polluted with AI meta-headers)
+    expect(enriched.project.description).toBe('Existing desktop app');
+    // Architecture narrative should be in aiEnrichment
+    expect(enriched.aiEnrichment?.architectureNarrative).toBeDefined();
+    expect(enriched.aiEnrichment?.architectureNarrative).toContain('Mock response for:');
     expect(enriched.decisions.length).toBe(1);
     expect(enriched.decisions[0].decisionId).toBe('DEC-0001');
     expect(enriched.decisions[0].status).toBe('proposed');
@@ -655,5 +659,66 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
     // Original data preserved
     expect(reEnriched.project.name).toBe('Retry App');
     expect(reEnriched.blueprintId).toBe('BP-0005');
+  });
+
+  it('8.12: Fallback cascade automatically switches model when primary model returns 410 Gone', async () => {
+    const candidate1 = 'meta/llama-3.1-70b-instruct';
+    const candidate2 = 'meta/llama-3.3-70b-instruct';
+
+    aiService.setProviderFactory((model: string) => {
+      return {
+        name: 'mock',
+        supportedModels: [candidate1, candidate2],
+        async initialize() {},
+        async validateConfig() { return true; },
+        async estimateCost() { return { promptTokens: 0, completionTokens: 0, estimatedCostUsd: 0, currency: 'USD' }; },
+        async close() {},
+        async generate() {
+          if (model === candidate1) {
+            throw new Error('HTTP 410 Gone: The requested model has been decommissioned.');
+          }
+          return {
+            content: 'pong',
+            model: candidate2,
+            provider: 'NVIDIA NIM',
+            metadata: {}
+          };
+        }
+      } as any;
+    });
+
+    const primaryMock = aiService.createProvider({
+      providerId: 'nvidia-nim',
+      providerName: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: candidate1,
+      supportedModels: [candidate1, candidate2],
+      protocol: 'openai-compatible'
+    }, candidate1);
+
+    aiService.setProvider(
+      primaryMock,
+      {
+        providerId: 'nvidia-nim',
+        providerName: 'NVIDIA NIM',
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+        defaultModel: candidate1,
+        supportedModels: [candidate1, candidate2],
+        protocol: 'openai-compatible'
+      },
+      'default'
+    );
+
+    const probe = await aiService.probeConnection(5000);
+    expect(probe.ok).toBe(true);
+    expect(probe.switched).toBe(true);
+    expect(probe.model).toBe(candidate2);
+    expect(probe.modelSource).toBe('fallback_cascade');
+    expect(aiService.getModelSource()).toBe('fallback_cascade');
+    expect(aiService.getDetectedProvider()?.defaultModel).toBe(candidate2);
+    expect(aiService.getActiveModel()).toBe(candidate2);
+
+    // Clean up custom factory
+    aiService.setProviderFactory(undefined);
   });
 });

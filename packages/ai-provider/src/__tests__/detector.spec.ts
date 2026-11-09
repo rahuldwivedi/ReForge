@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { detectProviderFromKey } from '../../dist/index.js';
+import { detectProviderFromKey, resolveModelForProvider, filterAndRankModels } from '../../dist/index.js';
 
 console.log('Running @reforge/ai-provider detector test suite...');
 
@@ -104,4 +104,75 @@ console.log('✓ Test 10: Unknown key fallback probe works');
 assert.throws(() => detectProviderFromKey('unrecognized-random-key'), /Unrecognized AI API key/);
 console.log('✓ Test 11: Unknown key without fallback throws error');
 
-console.log('ALL @reforge/ai-provider DETECTOR TESTS PASSED (11/11).');
+// Test 12: Provider-specific env var override precedence (NVIDIA_AI_MODEL over AI_MODEL)
+const nimProvider = detectProviderFromKey('nvapi-test1234');
+// A. Provider-specific override
+const resNim1 = resolveModelForProvider(nimProvider, {
+  NVIDIA_AI_MODEL: 'custom-nvidia-nim-model',
+  AI_MODEL: 'generic-fallback-model'
+});
+assert.strictEqual(resNim1.model, 'custom-nvidia-nim-model');
+assert.strictEqual(resNim1.modelSource, 'configured_override');
+assert.strictEqual(resNim1.isExplicitOverride, true);
+
+// B. Global AI_MODEL override
+const resNim2 = resolveModelForProvider(nimProvider, {
+  AI_MODEL: 'generic-ai-model'
+});
+assert.strictEqual(resNim2.model, 'generic-ai-model');
+assert.strictEqual(resNim2.modelSource, 'configured_override');
+assert.strictEqual(resNim2.isExplicitOverride, true);
+
+// C. Factory default
+const resNim3 = resolveModelForProvider(nimProvider, {});
+assert.strictEqual(resNim3.model, nimProvider.defaultModel);
+assert.strictEqual(resNim3.modelSource, 'default');
+assert.strictEqual(resNim3.isExplicitOverride, false);
+console.log('✓ Test 12: Provider-specific override precedence works (NVIDIA_AI_MODEL > AI_MODEL > default)');
+
+// Test 13: All providers support their specific env vars
+const groqProvider = detectProviderFromKey('gsk_1234');
+assert.strictEqual(resolveModelForProvider(groqProvider, { GROQ_AI_MODEL: 'groq-custom' }).model, 'groq-custom');
+
+const oaiProvider = detectProviderFromKey('sk-proj-1234');
+assert.strictEqual(resolveModelForProvider(oaiProvider, { OPENAI_AI_MODEL: 'oai-custom' }).model, 'oai-custom');
+
+const gemProvider = detectProviderFromKey('AIzaSy1234');
+assert.strictEqual(resolveModelForProvider(gemProvider, { GEMINI_AI_MODEL: 'gem-custom' }).model, 'gem-custom');
+
+const antProvider = detectProviderFromKey('sk-ant-1234');
+assert.strictEqual(resolveModelForProvider(antProvider, { ANTHROPIC_AI_MODEL: 'ant-custom' }).model, 'ant-custom');
+
+const routerProvider = detectProviderFromKey('sk-or-v1-1234');
+assert.strictEqual(resolveModelForProvider(routerProvider, { OPENROUTER_AI_MODEL: 'router-custom' }).model, 'router-custom');
+
+const ollamaProvider = detectProviderFromKey('ollama');
+assert.strictEqual(resolveModelForProvider(ollamaProvider, { OLLAMA_AI_MODEL: 'ollama-custom' }).model, 'ollama-custom');
+console.log('✓ Test 13: All provider-specific env var mappings work');
+
+// Test 14: Candidate catalog filtering & ranking
+const mockCatalog = [
+  'openai/clip-vit-base-patch32',         // should exclude (clip)
+  'text-embedding-ada-002',              // should exclude (embed)
+  'whisper-large-v3',                    // should exclude (whisper)
+  'meta/llama-guard-3-8b',               // should exclude (guard)
+  'elevenlabs/tts-v2',                   // should exclude (tts)
+  'meta/reward-model-70b',               // should exclude (reward)
+  'nvidia/nemotron-3.5-bolt-e4b',        // should keep (nemotron)
+  'meta/llama-3.3-70b-instruct',         // should keep (llama-3.3)
+  'meta/llama-3.1-8b-instruct',          // should keep (llama-3.1)
+  'mistralai/mistral-large',             // should keep (mistral)
+  'qwen/qwen-2.5-coder-32b',             // should keep (qwen, coder)
+  'deepseek-ai/deepseek-coder-v2'        // should keep (coder, deepseek)
+];
+
+const filtered = filterAndRankModels(mockCatalog);
+assert.strictEqual(filtered.length, 6, 'Should keep exactly 6 valid models');
+assert.ok(!filtered.some(m => m.includes('clip') || m.includes('embed') || m.includes('whisper') || m.includes('guard')));
+assert.ok(filtered.includes('nvidia/nemotron-3.5-bolt-e4b'));
+assert.ok(filtered.includes('meta/llama-3.3-70b-instruct'));
+assert.ok(filtered.includes('qwen/qwen-2.5-coder-32b'));
+assert.ok(filtered.includes('deepseek-ai/deepseek-coder-v2'));
+console.log('✓ Test 14: Candidate catalog filtering & ranking excludes non-code/vision/audio and ranks code/chat models');
+
+console.log('ALL @reforge/ai-provider DETECTOR TESTS PASSED (14/14).');

@@ -30,6 +30,60 @@ const STATUS_LABELS: Record<string, string> = {
   blocked: 'Blocked'
 };
 
+function getStackPlaceholders(format: string): { frontend: string; backend: string; database: string } {
+  
+  switch (format) {
+    case 'android_apk':
+      return {
+        frontend: 'Android (Kotlin / Jetpack Compose)',
+        backend: 'Native Android (Jetpack Lifecycle)',
+        database: 'Room (SQLite) / Jetpack DataStore'
+      };
+    case 'windows_pe':
+      // Can't detect mobile port from format alone; show both options
+      return {
+        frontend: 'C# (.NET 8 / WinUI 3) ·or· Android (Kotlin / SurfaceView)',
+        backend: 'Native Desktop Runtime ·or· Native Android',
+        database: 'SQLite / Local Storage ·or· Room (SQLite)'
+      };
+    case 'debian_package':
+      return {
+        frontend: 'Linux Native (GTK4 / Qt6)',
+        backend: 'Rust / C++',
+        database: 'SQLite'
+      };
+    case 'macos_dmg':
+    case 'macos_app_bundle':
+      return {
+        frontend: 'macOS Native (Swift / SwiftUI)',
+        backend: 'Swift Native Runtime',
+        database: 'SwiftData / SQLite'
+      };
+    case 'java_jar':
+      return {
+        frontend: 'JavaFX / Web Client',
+        backend: 'Java 21 (Spring Boot 3)',
+        database: 'PostgreSQL / H2'
+      };
+    case 'electron_asar':
+      return {
+        frontend: 'Electron + React (TypeScript)',
+        backend: 'Node.js Main Process',
+        database: 'SQLite / Local Storage'
+      };
+    case 'javascript_bundle':
+    case 'zip_archive':
+    case 'tar_archive':
+    case 'unknown':
+    default:
+      return {
+        frontend: 'React + Vite (TypeScript)',
+        backend: 'NestJS',
+        database: 'PostgreSQL'
+      };
+  }
+}
+
 export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   projectId,
   projectName,
@@ -70,7 +124,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
       }
     }
   });
-  const [sourceArtifacts, setSourceArtifacts] = useState<Array<{ _id: string; originalFilename: string }>>([]);
+  const [sourceArtifacts, setSourceArtifacts] = useState<Array<{ _id: string; originalFilename: string; detectedFormat: string }>>([]);
   const [findings, setFindings] = useState<Array<{ findingId: string; title: string; reviewStatus: string }>>([]);
   const [showGenerateModal, setShowGenerateModal] = useState(initialShowGenerateModal ?? false);
   const [acceptingAll, setAcceptingAll] = useState(false);
@@ -215,9 +269,10 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
       const res = await api.listArtifacts(token, projectId);
       setSourceArtifacts(res.artifacts);
       if (res.artifacts.length > 0) {
+        const firstArtifact = res.artifacts[0];
         setGenerateForm(prev => ({
           ...prev,
-          sourceArtifactId: prev.sourceArtifactId || res.artifacts[0]._id
+          sourceArtifactId: prev.sourceArtifactId || firstArtifact._id
         }));
       }
     } catch (err) {
@@ -540,10 +595,10 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
           textAlign: 'center'
         }}>
           {enrichingRetry
-            ? '⚡ AI is re-synthesizing deep architectural blueprints & narratives...'
+            ? 'AI is re-synthesizing deep architectural blueprints & narratives...'
             : generateForm.generationOptions?.enableAI
-              ? '⚡ AI is synthesizing deep architectural blueprint & documents...'
-              : '🛡️ Synthesizing deterministic blueprint & documents...'}
+              ? 'AI is synthesizing deep architectural blueprint & documents...'
+              : 'Synthesizing deterministic blueprint & documents...'}
         </div>
         <div style={{
           fontSize: '0.9375rem',
@@ -650,7 +705,10 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                   <select
                     className="form-control"
                     value={generateForm.sourceArtifactId}
-                    onChange={e => setGenerateForm({ ...generateForm, sourceArtifactId: e.target.value })}
+                    onChange={e => {
+                      const artifactId = e.target.value;
+                      setGenerateForm({ ...generateForm, sourceArtifactId: artifactId });
+                    }}
                     required
                   >
                     <option value="">Select artifact...</option>
@@ -739,7 +797,9 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                       <input
                         type="text"
                         className="form-control"
-                        placeholder="e.g. React / Next.js"
+                        placeholder={getStackPlaceholders(
+                          sourceArtifacts.find(a => a._id === generateForm.sourceArtifactId)?.detectedFormat || ''
+                        ).frontend}
                         value={generateForm.targetStack?.frontend || ''}
                         onChange={e => setGenerateForm({
                           ...generateForm,
@@ -752,7 +812,9 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                       <input
                         type="text"
                         className="form-control"
-                        placeholder="e.g. NestJS / FastAPI"
+                        placeholder={getStackPlaceholders(
+                          sourceArtifacts.find(a => a._id === generateForm.sourceArtifactId)?.detectedFormat || ''
+                        ).backend}
                         value={generateForm.targetStack?.backend || ''}
                         onChange={e => setGenerateForm({
                           ...generateForm,
@@ -765,7 +827,9 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                       <input
                         type="text"
                         className="form-control"
-                        placeholder="e.g. PostgreSQL / MongoDB"
+                        placeholder={getStackPlaceholders(
+                          sourceArtifacts.find(a => a._id === generateForm.sourceArtifactId)?.detectedFormat || ''
+                        ).database}
                         value={generateForm.targetStack?.database || ''}
                         onChange={e => setGenerateForm({
                           ...generateForm,

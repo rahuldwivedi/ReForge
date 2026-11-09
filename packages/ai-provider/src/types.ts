@@ -16,6 +16,8 @@ export type ModelProviderConfig = z.infer<typeof ModelProviderConfigSchema>;
 
 export type AIProtocol = 'openai-compatible' | 'anthropic' | 'gemini' | 'ollama';
 
+export type ModelSource = 'configured_override' | 'fallback_cascade' | 'dynamic_discovered' | 'default';
+
 export const DetectedProviderInfoSchema = z.object({
   providerId: z.string(),
   providerName: z.string(),

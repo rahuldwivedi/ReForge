@@ -68,13 +68,21 @@ export class ProjectsService {
       throw new ConflictException(`Project with slug "${slug}" already exists for this user`);
     }
 
+    // Only set targetStack if user explicitly provided it; otherwise leave undefined
+    // so it can be dynamically inferred from the uploaded artifact format later
+    const targetStack = dto.targetStack && (
+      dto.targetStack.frontend || 
+      dto.targetStack.backend || 
+      dto.targetStack.database
+    ) ? dto.targetStack : undefined;
+
     const project = new this.projectModel({
       ownerId: new Types.ObjectId(ownerId),
       name: dto.name.trim(),
       slug,
       description: dto.description || '',
       intendedUse: dto.intendedUse || 'authorized study',
-      targetStack: dto.targetStack || { frontend: 'React', backend: 'NestJS', database: 'MongoDB' },
+      targetStack,
       visibility: 'private',
       status: 'active'
     });

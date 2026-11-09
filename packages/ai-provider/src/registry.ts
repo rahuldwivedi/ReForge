@@ -78,6 +78,9 @@ providerRegistry.register('anthropic', async () => new AnthropicAIProvider());
 providerRegistry.register('gemini', async () => new GeminiAIProvider());
 
 export function createProviderForDetected(detected: DetectedProviderInfo): AIProvider {
+  if (detected.providerId === 'mock' || (detected.protocol as string) === 'mock') {
+    return new MockAIProvider();
+  }
   if (detected.protocol === 'anthropic') {
     return new AnthropicAIProvider();
   }

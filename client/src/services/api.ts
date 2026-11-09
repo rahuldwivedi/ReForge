@@ -136,6 +136,9 @@ export interface Capabilities {
     providerId?: string;
     providerName?: string;
     model?: string;
+    modelSource?: 'configured_override' | 'fallback_cascade' | 'dynamic_discovered' | 'default';
+    supportedModels?: string[];
+    latencyMs?: number;
     isLocal?: boolean;
   };
 }

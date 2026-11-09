@@ -1,4 +1,4 @@
-import { DetectedProviderInfo } from './types.js';
+import { DetectedProviderInfo, ModelSource } from './types.js';
 
 /**
  * Detects the AI provider, endpoints, and default models based on API key prefix or signature.
@@ -182,4 +182,60 @@ function buildFallback(fallback: Partial<DetectedProviderInfo>): DetectedProvide
     requiresCustomHeaders: fallback.requiresCustomHeaders,
     isLocal: fallback.isLocal ?? false
   };
+}
+
+/**
+ * Resolves the active model for a detected provider, prioritizing provider-specific
+ * environment variable overrides over global AI_MODEL and defaults.
+ *
+ * Checks:
+ * - nvidia-nim  -> process.env.NVIDIA_AI_MODEL
+ * - groq        -> process.env.GROQ_AI_MODEL
+ * - openai      -> process.env.OPENAI_AI_MODEL
+ * - gemini      -> process.env.GEMINI_AI_MODEL
+ * - anthropic   -> process.env.ANTHROPIC_AI_MODEL
+ * - openrouter  -> process.env.OPENROUTER_AI_MODEL
+ * - ollama      -> process.env.OLLAMA_AI_MODEL
+ * - Fallback    -> process.env.AI_MODEL -> provider.defaultModel
+ */
+export function resolveModelForProvider(
+  provider: DetectedProviderInfo,
+  env: Record<string, string | undefined> = process.env
+): { model: string; modelSource: ModelSource; isExplicitOverride: boolean } {
+  let override: string | undefined;
+
+  switch (provider.providerId) {
+    case 'nvidia-nim':
+      override = env.NVIDIA_AI_MODEL?.trim();
+      break;
+    case 'groq':
+      override = env.GROQ_AI_MODEL?.trim();
+      break;
+    case 'openai':
+      override = env.OPENAI_AI_MODEL?.trim();
+      break;
+    case 'gemini':
+      override = env.GEMINI_AI_MODEL?.trim();
+      break;
+    case 'anthropic':
+      override = env.ANTHROPIC_AI_MODEL?.trim();
+      break;
+    case 'openrouter':
+      override = env.OPENROUTER_AI_MODEL?.trim();
+      break;
+    case 'ollama':
+      override = env.OLLAMA_AI_MODEL?.trim();
+      break;
+  }
+
+  if (override) {
+    return { model: override, modelSource: 'configured_override', isExplicitOverride: true };
+  }
+
+  const globalOverride = env.AI_MODEL?.trim();
+  if (globalOverride) {
+    return { model: globalOverride, modelSource: 'configured_override', isExplicitOverride: true };
+  }
+
+  return { model: provider.defaultModel, modelSource: 'default', isExplicitOverride: false };
 }

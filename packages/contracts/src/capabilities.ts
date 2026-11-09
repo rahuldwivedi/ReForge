@@ -27,6 +27,9 @@ export const CapabilitiesResponseSchema = z.object({
     providerId: z.string().optional(),
     providerName: z.string().optional(),
     model: z.string().optional(),
+    modelSource: z.enum(['configured_override', 'fallback_cascade', 'dynamic_discovered', 'default']).optional(),
+    supportedModels: z.array(z.string()).optional(),
+    latencyMs: z.number().optional(),
     isLocal: z.boolean().optional()
   }).optional()
 });
