@@ -7,6 +7,7 @@ import { InvestigationDashboard } from './components/InvestigationDashboard.tsx'
 import { BlueprintDashboard } from './components/BlueprintDashboard.tsx';
 import { NotificationCenter } from './components/NotificationCenter.tsx';
 import { ConfirmationModal } from './components/ConfirmationModal.tsx';
+import { LandingPage } from './components/LandingPage.tsx';
 
 export function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem('reforge_token'));
@@ -19,6 +20,7 @@ export function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [showAuthModal, setShowAuthModal] = useState(false);
 
   // Create project form states
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -32,9 +34,15 @@ export function App() {
   const [jobs, setJobs] = useState<AnalysisJob[]>([]);
   const [blueprintCount, setBlueprintCount] = useState(0);
   const [showUploadModal, setShowUploadModal] = useState(false);
-  const [activeNavTab, setActiveNavTab] = useState<'projects' | 'blueprints'>('projects');
+  const [activeNavTab, setActiveNavTab] = useState<'projects' | 'blueprints' | 'showcase'>('projects');
   const [openBlueprintModal, setOpenBlueprintModal] = useState(false);
   const [investigationVersion, setInvestigationVersion] = useState(0);
+
+  // Project visibility & publishing states
+  const [showPublishModal, setShowPublishModal] = useState(false);
+  const [attestationChecked, setAttestationChecked] = useState(false);
+  const [publishSuccessMsg, setPublishSuccessMsg] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
   
   // Project inline editing state
   const [editingProjectName, setEditingProjectName] = useState(false);
@@ -279,6 +287,56 @@ export function App() {
     setEditingProjectDesc(false);
   }
 
+  // Publishing & Visibility Workflow Handlers
+  async function handleToggleVisibility() {
+    if (!token || !selectedProject) return;
+
+    if (selectedProject.visibility !== 'public') {
+      setAttestationChecked(false);
+      setShowPublishModal(true);
+      return;
+    }
+
+    // Toggle from public to private
+    try {
+      setError(null);
+      const res = await api.updateProjectVisibility(token, selectedProject._id, 'private');
+      setSelectedProject(res.project);
+      setProjects((prev) => prev.map((p) => (p._id === res.project._id ? res.project : p)));
+      setPublishSuccessMsg('Project is now Private and unlisted from the Community Showcase.');
+      setTimeout(() => setPublishSuccessMsg(null), 4000);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
+  async function handleConfirmPublish() {
+    if (!token || !selectedProject || !attestationChecked) return;
+    try {
+      setError(null);
+      const res = await api.updateProjectVisibility(token, selectedProject._id, 'public');
+      setSelectedProject(res.project);
+      setProjects((prev) => prev.map((p) => (p._id === res.project._id ? res.project : p)));
+      setShowPublishModal(false);
+      setPublishSuccessMsg('🚀 Project successfully published to the Community Showcase!');
+      setTimeout(() => setPublishSuccessMsg(null), 6000);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
+  function handleCopyShowcaseLink() {
+    if (!selectedProject) return;
+    const url = `${window.location.origin}/#showcase?project=${selectedProject._id}`;
+    navigator.clipboard.writeText(url).then(() => {
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    }).catch(() => {
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    });
+  }
+
   return (
     <div>
       <header className="header">
@@ -317,6 +375,13 @@ export function App() {
               >
                 Blueprints
               </button>
+              <button
+                type="button"
+                className={`nav-tab ${activeNavTab === 'showcase' ? 'active' : ''}`}
+                onClick={() => setActiveNavTab('showcase')}
+              >
+                🌐 Showcase
+              </button>
             </nav>
           )}
         </div>
@@ -332,14 +397,19 @@ export function App() {
               </button>
             </div>
           ) : (
-            <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-              Sign in to manage projects
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <button
+                className="btn btn-primary"
+                onClick={() => setShowAuthModal(true)}
+              >
+                Sign In / Register
+              </button>
+            </div>
           )}
         </div>
       </header>
 
-      <main className="container">
+      <main className={!user && !showAuthModal ? '' : 'container'}>
         {error && (
           <div className="card" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', borderColor: 'var(--danger)', color: '#fca5a5' }}>
             {error}
@@ -347,74 +417,99 @@ export function App() {
         )}
 
         {!user ? (
-          <div className="card" style={{ maxWidth: '420px', margin: '4rem auto' }}>
-            <div style={{ textAlign: 'center', marginBottom: '1.25rem' }}>
-              <img
-                src="/reforge-icon.png"
-                alt="ReForge Logo"
-                style={{
-                  width: '64px',
-                  height: '64px',
-                  borderRadius: '14px',
-                  margin: '0 auto',
-                  display: 'block',
-                  boxShadow: '0 8px 24px rgba(6, 182, 212, 0.25)'
-                }}
-              />
-            </div>
-            <h2 style={{ marginBottom: '1.5rem', textAlign: 'center' }}>
-              {authMode === 'login' ? 'Sign In to ReForge' : 'Create an Account'}
-            </h2>
-            <form onSubmit={handleAuthSubmit}>
-              <div className="form-group">
-                <label>Email Address</label>
-                <input
-                  type="email"
-                  className="form-control"
-                  required
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                />
-              </div>
-              <div className="form-group">
-                <label>Password</label>
-                <input
-                  type="password"
-                  className="form-control"
-                  required
-                  minLength={6}
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                />
-              </div>
-              <button type="submit" className="btn" style={{ width: '100%', marginTop: '0.5rem' }}>
-                {authMode === 'login' ? 'Sign In' : 'Register'}
+          showAuthModal ? (
+            <div className="container" style={{ padding: '2rem 1rem' }}>
+              <button
+                className="btn btn-secondary"
+                style={{ marginBottom: '1.5rem' }}
+                onClick={() => setShowAuthModal(false)}
+              >
+                ← Back to Showcase & Landing Page
               </button>
-            </form>
-            <div style={{ marginTop: '1rem', textAlign: 'center', fontSize: '0.875rem' }}>
-              {authMode === 'login' ? (
-                <span>
-                  Don't have an account?{' '}
-                  <button
-                    style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer' }}
-                    onClick={() => setAuthMode('register')}
-                  >
-                    Register
+              <div className="card" style={{ maxWidth: '420px', margin: '2rem auto' }}>
+                <div style={{ textAlign: 'center', marginBottom: '1.25rem' }}>
+                  <img
+                    src="/reforge-icon.png"
+                    alt="ReForge Logo"
+                    style={{
+                      width: '64px',
+                      height: '64px',
+                      borderRadius: '14px',
+                      margin: '0 auto',
+                      display: 'block',
+                      boxShadow: '0 8px 24px rgba(6, 182, 212, 0.25)'
+                    }}
+                  />
+                </div>
+                <h2 style={{ marginBottom: '1.5rem', textAlign: 'center' }}>
+                  {authMode === 'login' ? 'Sign In to ReForge' : 'Create an Account'}
+                </h2>
+                <form onSubmit={handleAuthSubmit}>
+                  <div className="form-group">
+                    <label>Email Address</label>
+                    <input
+                      type="email"
+                      className="form-control"
+                      required
+                      value={authEmail}
+                      onChange={(e) => setAuthEmail(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Password</label>
+                    <input
+                      type="password"
+                      className="form-control"
+                      required
+                      minLength={6}
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                    />
+                  </div>
+                  <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '0.5rem' }}>
+                    {authMode === 'login' ? 'Sign In' : 'Register'}
                   </button>
-                </span>
-              ) : (
-                <span>
-                  Already have an account?{' '}
-                  <button
-                    style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer' }}
-                    onClick={() => setAuthMode('login')}
-                  >
-                    Sign In
-                  </button>
-                </span>
-              )}
+                </form>
+                <div style={{ marginTop: '1rem', textAlign: 'center', fontSize: '0.875rem' }}>
+                  {authMode === 'login' ? (
+                    <span>
+                      Don't have an account?{' '}
+                      <button
+                        style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer' }}
+                        onClick={() => setAuthMode('register')}
+                      >
+                        Register
+                      </button>
+                    </span>
+                  ) : (
+                    <span>
+                      Already have an account?{' '}
+                      <button
+                        style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer' }}
+                        onClick={() => setAuthMode('login')}
+                      >
+                        Sign In
+                      </button>
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
+          ) : (
+            <LandingPage
+              onLaunchConsole={() => setShowAuthModal(true)}
+              onSignIn={() => {
+                setAuthMode('login');
+                setShowAuthModal(true);
+              }}
+              isAuthenticated={false}
+            />
+          )
+        ) : activeNavTab === 'showcase' ? (
+          <LandingPage
+            onLaunchConsole={() => setActiveNavTab('projects')}
+            isAuthenticated={true}
+          />
         ) : activeNavTab === 'blueprints' ? (
           selectedProject ? (
             <div>
@@ -512,7 +607,7 @@ export function App() {
                     </p>
                   )}
                 </div>
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
                   <button
                     className="btn"
                     onClick={() => setShowUploadModal(true)}
@@ -520,11 +615,29 @@ export function App() {
                   >
                     <span>📤</span> Submit Artifact
                   </button>
+                  <button
+                    className={selectedProject.visibility === 'public' ? 'btn btn-secondary' : 'btn btn-primary'}
+                    onClick={handleToggleVisibility}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.375rem' }}
+                  >
+                    <span>{selectedProject.visibility === 'public' ? '🔒 Make Private' : '🌐 Publish to Showcase'}</span>
+                  </button>
                   <button className="btn btn-danger" onClick={() => handleDeleteProject(selectedProject)}>
                     Delete Project
                   </button>
                 </div>
               </div>
+
+              {publishSuccessMsg && (
+                <div style={{ marginTop: '1rem', padding: '0.75rem 1rem', borderRadius: '6px', backgroundColor: 'rgba(34, 197, 94, 0.12)', border: '1px solid var(--success)', color: '#86efac', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>{publishSuccessMsg}</span>
+                  {selectedProject.visibility === 'public' && (
+                    <button className="btn btn-secondary btn-sm" onClick={handleCopyShowcaseLink}>
+                      {copiedLink ? '✓ Copied' : '🔗 Copy Showcase Link'}
+                    </button>
+                  )}
+                </div>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginTop: '1rem', borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
                 <div>
@@ -535,12 +648,86 @@ export function App() {
                 </div>
                 <div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-                    Visibility
+                    Visibility & Community Showcase
                   </div>
-                  <div style={{ marginTop: '0.25rem' }} className="badge">{selectedProject.visibility}</div>
+                  <div style={{ marginTop: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <span
+                      className="badge"
+                      style={{
+                        backgroundColor: selectedProject.visibility === 'public' ? 'rgba(34, 197, 94, 0.15)' : 'rgba(100, 116, 139, 0.2)',
+                        color: selectedProject.visibility === 'public' ? '#22c55e' : 'var(--text-secondary)',
+                        border: selectedProject.visibility === 'public' ? '1px solid rgba(34, 197, 94, 0.3)' : '1px solid var(--border)',
+                        fontWeight: 600
+                      }}
+                    >
+                      {selectedProject.visibility === 'public' ? '🌐 Public Showcase' : '🔒 Private Workspace'}
+                    </span>
+                    {selectedProject.visibility === 'public' && (
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        onClick={handleCopyShowcaseLink}
+                        style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}
+                      >
+                        {copiedLink ? '✓ Copied Link' : '🔗 Copy Public Link'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
+
+            {showPublishModal && (
+              <div className="modal-backdrop" onClick={() => setShowPublishModal(false)}>
+                <div
+                  className="modal"
+                  style={{ maxWidth: '560px', width: '100%', padding: '1.75rem' }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
+                    <span style={{ fontSize: '1.8rem' }}>🌐</span>
+                    <div>
+                      <h3 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>
+                        Publish to Public Showcase
+                      </h3>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                        {selectedProject.name}
+                      </div>
+                    </div>
+                  </div>
+
+                  <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '1.25rem' }}>
+                    Publishing makes this project's blueprint, architectural documentation, and export ZIP package accessible to all visitors and coding agents without authentication.
+                  </p>
+
+                  <div style={{ backgroundColor: 'rgba(56, 189, 248, 0.08)', border: '1px solid rgba(56, 189, 248, 0.25)', borderRadius: '8px', padding: '1rem', marginBottom: '1.25rem' }}>
+                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem', cursor: 'pointer', fontSize: '0.85rem', lineHeight: 1.4 }}>
+                      <input
+                        type="checkbox"
+                        checked={attestationChecked}
+                        onChange={(e) => setAttestationChecked(e.target.checked)}
+                        style={{ marginTop: '0.2rem' }}
+                      />
+                      <span>
+                        <strong>Lawful Use & Authorization Attestation:</strong> I confirm that I am the authorized rights holder or have explicit permission to publish this reverse-engineered blueprint for lawful modernization and research.
+                      </span>
+                    </label>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                    <button className="btn btn-secondary" onClick={() => setShowPublishModal(false)}>
+                      Cancel
+                    </button>
+                    <button
+                      className="btn btn-primary"
+                      onClick={handleConfirmPublish}
+                      disabled={!attestationChecked}
+                    >
+                      🚀 Publish to Showcase
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {showUploadModal && (
               <div className="modal-backdrop" onClick={() => setShowUploadModal(false)}>
@@ -576,6 +763,8 @@ export function App() {
               key={`${selectedProject._id}-${investigationVersion}`}
               token={token!}
               projectId={selectedProject._id}
+              projectVisibility={selectedProject.visibility}
+              onToggleVisibility={handleToggleVisibility}
               jobs={jobs}
               onGenerateBlueprint={() => {
                 if (blueprintCount > 0) {

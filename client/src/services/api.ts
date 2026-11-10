@@ -14,6 +14,60 @@ export interface Project {
   createdAt: string;
 }
 
+export interface PublicBlueprintSummary {
+  projectId: string;
+  name: string;
+  slug: string;
+  description: string;
+  intendedUse?: string;
+  targetStack?: {
+    frontend?: string;
+    backend?: string;
+    database?: string;
+  };
+  sourceFormat?: string;
+  findingsCount: number;
+  observedCount: number;
+  inferredCount: number;
+  featuresCount: number;
+  tasksCount: number;
+  revision: number;
+  generatedAt?: string;
+  updatedAt?: string;
+}
+
+export interface PublicBlueprintDetail {
+  project: {
+    id: string;
+    name: string;
+    slug: string;
+    description: string;
+    intendedUse?: string;
+    targetStack?: {
+      frontend?: string;
+      backend?: string;
+      database?: string;
+    };
+    visibility: 'public';
+    updatedAt?: string;
+  };
+  blueprint?: {
+    blueprintId: string;
+    revision: number;
+    generatedAt: string;
+    proposedStack?: any;
+    findingsSummary?: {
+      total: number;
+      observed: number;
+      inferred: number;
+      unknown: number;
+    };
+    featuresCount?: number;
+    tasksCount?: number;
+  };
+  documents: string[];
+}
+
 export interface User {
   id: string;
   email: string;
@@ -887,6 +941,68 @@ export const api = {
     });
     if (!res.ok) {
       const err = await extractErrorMessage(res, 'Failed to update task status');
+      throw new Error(err);
+    }
+    return res.json();
+  },
+
+  // Public Showcase API methods
+  async listPublicBlueprints(): Promise<{ blueprints: PublicBlueprintSummary[] }> {
+    const res = await fetch(`${API_BASE}/public/blueprints`);
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch public blueprints');
+      throw new Error(err);
+    }
+    return res.json();
+  },
+
+  async getPublicBlueprint(projectId: string): Promise<PublicBlueprintDetail> {
+    const res = await fetch(`${API_BASE}/public/blueprints/${projectId}`);
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch public blueprint detail');
+      throw new Error(err);
+    }
+    return res.json();
+  },
+
+  async getPublicBlueprintDocuments(projectId: string): Promise<{ documents: string[] }> {
+    const res = await fetch(`${API_BASE}/public/blueprints/${projectId}/documents`);
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch public blueprint documents');
+      throw new Error(err);
+    }
+    return res.json();
+  },
+
+  async getPublicBlueprintDocument(projectId: string, documentPath: string): Promise<{ content: string }> {
+    const res = await fetch(`${API_BASE}/public/blueprints/${projectId}/documents/${documentPath}`);
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to fetch public blueprint document');
+      throw new Error(err);
+    }
+    return res.json();
+  },
+
+  async downloadPublicBlueprintZip(projectId: string): Promise<Blob> {
+    const res = await fetch(`${API_BASE}/public/blueprints/${projectId}/download`);
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to download public blueprint ZIP');
+      throw new Error(err);
+    }
+    return res.blob();
+  },
+
+  async updateProjectVisibility(token: string, projectId: string, visibility: 'private' | 'public'): Promise<{ project: Project }> {
+    const res = await fetch(`${API_BASE}/projects/${projectId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ visibility })
+    });
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to update project visibility');
       throw new Error(err);
     }
     return res.json();

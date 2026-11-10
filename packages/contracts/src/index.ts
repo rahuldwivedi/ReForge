@@ -5,6 +5,7 @@ export * from './requirement.js';
 export * from './task.js';
 export * from './job.js';
 export * from './blueprint.js';
+export * from './public-showcase.js';
 export * from './policy.js';
 export * from './artifact.js';
 export * from './capabilities.js';

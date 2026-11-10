@@ -25,6 +25,7 @@ export interface UpdateProjectDto {
   name?: string;
   description?: string;
   intendedUse?: string;
+  visibility?: 'private' | 'public';
   targetStack?: {
     frontend?: string;
     backend?: string;
@@ -137,6 +138,7 @@ export class ProjectsService {
 
     if (dto.description !== undefined) project.description = dto.description;
     if (dto.intendedUse !== undefined) project.intendedUse = dto.intendedUse;
+    if (dto.visibility !== undefined) project.visibility = dto.visibility;
     if (dto.targetStack) {
       project.targetStack = {
         ...project.targetStack,
@@ -146,6 +148,35 @@ export class ProjectsService {
 
     project.version += 1;
     return project.save();
+  }
+
+  async findPublicById(projectId: string): Promise<ProjectDocument> {
+    if (!Types.ObjectId.isValid(projectId)) {
+      throw new NotFoundException('Public project not found');
+    }
+
+    const project = await this.projectModel.findOne({
+      _id: new Types.ObjectId(projectId),
+      visibility: 'public',
+      status: { $ne: 'tombstoned' }
+    }).exec();
+
+    if (!project) {
+      throw new NotFoundException('Public project not found');
+    }
+
+    return project;
+  }
+
+  async listPublicProjects(limit = 20): Promise<ProjectDocument[]> {
+    return this.projectModel
+      .find({
+        visibility: 'public',
+        status: { $ne: 'tombstoned' }
+      })
+      .sort({ updatedAt: -1 })
+      .limit(limit)
+      .exec();
   }
 
   async delete(ownerId: string, projectId: string): Promise<void> {

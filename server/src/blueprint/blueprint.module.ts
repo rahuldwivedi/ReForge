@@ -9,6 +9,7 @@ import { ProgressTrackerService } from './progress-tracker.service.js';
 import { BlueprintController } from './blueprint.controller.js';
 import { BlueprintExportController } from './blueprint-export.controller.js';
 import { ProgressTrackerController } from './blueprint-export.controller.js';
+import { PublicBlueprintController } from './public-blueprint.controller.js';
 import { ProjectsModule } from '../projects/projects.module.js';
 import { AnalysisModule } from '../analysis/analysis.module.js';
 import { SourcesModule } from '../sources/sources.module.js';
@@ -30,7 +31,12 @@ import { AIModule } from '../ai/ai.module.js';
     JobsModule,
     AIModule
   ],
-  controllers: [BlueprintController, BlueprintExportController, ProgressTrackerController],
+  controllers: [
+    BlueprintController,
+    BlueprintExportController,
+    ProgressTrackerController,
+    PublicBlueprintController
+  ],
   providers: [BlueprintService, BlueprintExportService, ProgressTrackerService],
   exports: [BlueprintService, BlueprintExportService, ProgressTrackerService]
 })

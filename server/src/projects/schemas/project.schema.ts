@@ -37,7 +37,7 @@ export class Project {
   @Prop({ type: String, required: true, default: 'authorized study' })
   intendedUse!: string;
 
-  @Prop({ type: String, default: 'private', enum: ['private'] })
+  @Prop({ type: String, default: 'private', enum: ['private', 'public'] })
   visibility!: string;
 
   @Prop({ type: String, default: 'active', enum: ['active', 'archived', 'tombstoned'] })
@@ -56,3 +56,5 @@ export const ProjectSchema = SchemaFactory.createForClass(Project);
 ProjectSchema.index({ ownerId: 1, slug: 1 }, { unique: true });
 // Fast query index for user projects
 ProjectSchema.index({ ownerId: 1, status: 1, createdAt: -1 });
+// High-throughput query index for public showcase
+ProjectSchema.index({ visibility: 1, status: 1, updatedAt: -1 });

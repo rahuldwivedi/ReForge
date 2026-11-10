@@ -10,6 +10,8 @@ import {
 interface InvestigationDashboardProps {
   token: string;
   projectId: string;
+  projectVisibility?: string;
+  onToggleVisibility?: () => void;
   jobs?: AnalysisJob[];
   onGenerateBlueprint?: () => void;
   blueprintCount?: number;
@@ -18,6 +20,8 @@ interface InvestigationDashboardProps {
 export function InvestigationDashboard({
   token,
   projectId,
+  projectVisibility,
+  onToggleVisibility,
   jobs = [],
   onGenerateBlueprint,
   blueprintCount = 0
@@ -230,6 +234,33 @@ export function InvestigationDashboard({
               <span style={{ display: 'inline-block', animation: 'spin 1.5s linear infinite' }}>🔄</span>
               {activeJob.status === 'queued' ? 'Analysis Queued...' : `Analyzing ${activeJob.progressPercent}%...`}
             </span>
+          )}
+          {projectVisibility && (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                backgroundColor: projectVisibility === 'public' ? 'rgba(34, 197, 94, 0.12)' : 'rgba(100, 116, 139, 0.15)',
+                color: projectVisibility === 'public' ? '#22c55e' : 'var(--text-secondary)',
+                border: projectVisibility === 'public' ? '1px solid rgba(34, 197, 94, 0.3)' : '1px solid var(--border)',
+                fontSize: '0.8125rem',
+                padding: '0.35rem 0.65rem',
+                borderRadius: '6px',
+                fontWeight: 600
+              }}
+            >
+              {projectVisibility === 'public' ? '🌐 Public' : '🔒 Private'}
+            </span>
+          )}
+          {onToggleVisibility && (
+            <button
+              className="btn btn-secondary"
+              onClick={onToggleVisibility}
+              style={{ fontSize: '0.8125rem' }}
+            >
+              {projectVisibility === 'public' ? 'Make Private' : 'Publish to Showcase'}
+            </button>
           )}
           {onGenerateBlueprint && (
             <button className="btn btn-primary" onClick={onGenerateBlueprint}>

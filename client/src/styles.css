@@ -964,3 +964,21 @@ body {
       border-radius: 50% 50% 70% 30% / 52% 62% 38% 48%;
    }
 }
+
+/* Phase 9 Public Showcase & Landing Page Styles */
+.landing-nav-link {
+  transition: color 0.15s ease;
+}
+.landing-nav-link:hover {
+  color: var(--accent) !important;
+}
+
+.showcase-card {
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.showcase-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 189, 248, 0.45);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+
