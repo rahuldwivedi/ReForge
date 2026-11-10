@@ -129,7 +129,13 @@ export const FeatureSchema = z.object({
   sourceFindingIds: z.array(z.string()).default([]),
   epistemicStatus: z.enum(['observed', 'inferred', 'proposed', 'unknown']),
   acceptanceCriteria: z.array(z.string().min(1)).default([]),
-  relatedRequirementIds: z.array(z.string()).default([])
+  relatedRequirementIds: z.array(z.string()).default([]),
+  humanOverview: z.string().optional(),
+  agentSpec: z.object({
+    componentPath: z.string().optional(),
+    stateModel: z.string().optional(),
+    testCriteria: z.array(z.string()).optional()
+  }).optional()
 });
 export type Feature = z.infer<typeof FeatureSchema>;
 

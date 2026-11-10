@@ -521,4 +521,73 @@ assert.ok(promptInstructionsDoc.content.includes('Pinned Dependencies & Tooling 
 assert.ok(promptInstructionsDoc.content.includes('Target Repository Directory Structure'), 'First prompt must include directory structure');
 console.log('✓ Test 19: First Prompt contains scaffolding instructions, pinned dependencies, and directory tree');
 
-console.log('ALL @reforge/docs-renderer TESTS PASSED SUCCESSFULLY (19/19).');
+// Test 20: Dual-Perspective Document Rendering (FEATURE-INVENTORY.md & PRD.md)
+const dualBp = {
+  ...testBlueprint,
+  features: [
+    {
+      featureId: 'FEAT-0001',
+      title: 'CAP-0001: Notes Management Matrix',
+      description: 'End-to-end management of user notes with real-time editing.',
+      category: 'feature',
+      priority: 'P0',
+      sourceFindingIds: ['F-0001'],
+      epistemicStatus: 'proposed',
+      acceptanceCriteria: ['Given user is logged in, When note created, Then note is persisted'],
+      relatedRequirementIds: ['REQ-0001'],
+      humanOverview: 'Allows users to seamlessly create, edit, and organize notes with instant search.',
+      agentSpec: {
+        componentPath: 'client/src/features/notes/NotesEditor.tsx',
+        stateModel: 'INoteEditorState',
+        testCriteria: [
+          'Given user inputs title, When save clicked, Then note saved to database',
+          'Given network failure, When saving note, Then local offline draft is preserved'
+        ]
+      }
+    }
+  ],
+  tasks: [
+    {
+      taskId: 'T-0001',
+      phaseId: 'P1',
+      title: 'Initialize project structure',
+      description: 'Set up monorepo and dependencies',
+      requirementIds: ['REQ-0001'],
+      dependsOn: [],
+      acceptanceCriteria: ['Build passes'],
+      status: 'not_started',
+      executionOrder: 1
+    },
+    {
+      taskId: 'T-0002',
+      phaseId: 'P1',
+      title: 'Implement Permission ACCESS_ADSERVICES_AD_ID',
+      description: 'Mock ad services permission',
+      requirementIds: ['REQ-0001'],
+      dependsOn: [],
+      acceptanceCriteria: ['Dummy test'],
+      status: 'not_started',
+      executionOrder: 2
+    }
+  ]
+};
+
+const dualDocs = renderAllDocuments(dualBp);
+const featInv = dualDocs.find(d => d.path === '01-ANALYSIS/FEATURE-INVENTORY.md');
+assert.ok(featInv, 'FEATURE-INVENTORY.md must exist');
+assert.ok(featInv.content.includes('> **Human Overview:** Allows users to seamlessly create'), 'Must include styled Human Overview');
+assert.ok(featInv.content.includes('### Agent Specification & Contract'), 'Must include Agent Specification & Contract header');
+assert.ok(featInv.content.includes('`client/src/features/notes/NotesEditor.tsx`'), 'Must include target component path');
+assert.ok(featInv.content.includes('`INoteEditorState`'), 'Must include state model interface');
+
+const prdDoc = dualDocs.find(d => d.path === '02-REQUIREMENTS/PRD.md');
+assert.ok(prdDoc, 'PRD.md must exist');
+assert.ok(prdDoc.content.includes('> **Human Overview:**'), 'PRD must include Human Overview');
+assert.ok(prdDoc.content.includes('### Agent Specification & Contract'), 'PRD must include Agent Specification & Contract');
+
+const dualFirstPromptDoc = dualDocs.find(d => d.path === '00-START-HERE/FIRST-PROMPT.md');
+assert.ok(!dualFirstPromptDoc.content.includes('Implement Permission ACCESS_ADSERVICES_AD_ID'), 'First prompt must filter out ACCESS_ADSERVICES boilerplate task');
+
+console.log('✓ Test 20: Dual-Perspective Document Rendering & Boilerplate Task Exclusion passed');
+
+console.log('ALL @reforge/docs-renderer TESTS PASSED SUCCESSFULLY (20/20).');

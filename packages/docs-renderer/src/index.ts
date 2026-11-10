@@ -191,8 +191,23 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
   lines.push(`- **Blueprint Version:** ${blueprint.blueprintId} (${blueprint.schemaVersion})`);
   lines.push(`- **Generated:** ${formatDate(blueprint.generation?.generatedAt || new Date().toISOString())}`);
   lines.push('');
+  lines.push(`## Architectural Execution Directives & Scope Boundaries`);
+  lines.push(`- **Capability-Driven Implementation:** Build high-level domain capabilities using explicitly specified component file boundaries and TypeScript/state models.`);
+  lines.push(`- **Anti-Hallucination Guardrail:** Strictly prohibited: Do NOT attempt to implement low-level OS permissions (e.g., \`android.permission.ACCESS_ADSERVICES_AD_ID\`), PE section headers, or mock native OS kernel libraries.`);
+  lines.push(`- **Acceptance Verification:** Every task must satisfy verifiable acceptance criteria before being marked complete.`);
+  lines.push('');
   lines.push(`## Phase 1 Tasks`);
-  const phase1Tasks = blueprint.tasks.filter(t => t.phaseId === 'P1');
+  const isBoilerplateTask = (title: string, desc: string) => {
+    const text = `${title} ${desc}`.toLowerCase();
+    return (
+      text.includes('access_adservices') ||
+      text.includes('android.permission.') ||
+      text.includes('pe section:') ||
+      text.includes('classes.dex') ||
+      text.includes('__webpack_require__')
+    );
+  };
+  const phase1Tasks = blueprint.tasks.filter(t => t.phaseId === 'P1' && !isBoilerplateTask(t.title, t.description));
   for (const task of phase1Tasks) {
     lines.push(`- [ ] **${task.taskId}** ${task.title}`);
     if (task.description) lines.push(`  - ${task.description}`);
@@ -451,7 +466,31 @@ export function renderFeatureInventory(blueprint: Blueprint): string {
     lines.push(`- **Description:** ${feature.description}`);
     lines.push(`- **Source Findings:** ${feature.sourceFindingIds.map(f => `\`${f}\``).join(', ') || 'None'}`);
     lines.push(`- **Related Requirements:** ${feature.relatedRequirementIds.map(r => `\`${r}\``).join(', ') || 'None'}`);
+
+    if (feature.humanOverview) {
+      lines.push('');
+      lines.push(`> **Human Overview:** ${feature.humanOverview}`);
+    }
+
+    if (feature.agentSpec) {
+      lines.push('');
+      lines.push(`### Agent Specification & Contract`);
+      if (feature.agentSpec.componentPath) {
+        lines.push(`- **Target Component:** \`${feature.agentSpec.componentPath}\``);
+      }
+      if (feature.agentSpec.stateModel) {
+        lines.push(`- **State Model / Interface:** \`${feature.agentSpec.stateModel}\``);
+      }
+      if (feature.agentSpec.testCriteria && feature.agentSpec.testCriteria.length > 0) {
+        lines.push(`- **Acceptance Verification (Gherkin):**`);
+        for (const tc of feature.agentSpec.testCriteria) {
+          lines.push(`  - [ ] ${tc}`);
+        }
+      }
+    }
+
     if (feature.acceptanceCriteria.length > 0) {
+      lines.push('');
       lines.push(`- **Acceptance Criteria:**`);
       for (const ac of feature.acceptanceCriteria) {
         lines.push(`  - ${ac}`);
@@ -608,7 +647,28 @@ export function renderPRD(blueprint: Blueprint): string {
   for (const feature of blueprint.features) {
     lines.push(`### ${feature.featureId}: ${feature.title} [${feature.priority}]`);
     lines.push(`${feature.description}`);
+    if (feature.humanOverview) {
+      lines.push('');
+      lines.push(`> **Human Overview:** ${feature.humanOverview}`);
+    }
+    if (feature.agentSpec) {
+      lines.push('');
+      lines.push(`### Agent Specification & Contract`);
+      if (feature.agentSpec.componentPath) {
+        lines.push(`- **Target Component:** \`${feature.agentSpec.componentPath}\``);
+      }
+      if (feature.agentSpec.stateModel) {
+        lines.push(`- **State Model / Interface:** \`${feature.agentSpec.stateModel}\``);
+      }
+      if (feature.agentSpec.testCriteria && feature.agentSpec.testCriteria.length > 0) {
+        lines.push(`- **Acceptance Verification (Gherkin):**`);
+        for (const tc of feature.agentSpec.testCriteria) {
+          lines.push(`  - [ ] ${tc}`);
+        }
+      }
+    }
     if (feature.acceptanceCriteria.length > 0) {
+      lines.push('');
       lines.push(`**Acceptance Criteria:**`);
       for (const ac of feature.acceptanceCriteria) lines.push(`- ${ac}`);
     }
@@ -1453,8 +1513,20 @@ export function renderPhasePrompts(blueprint: Blueprint): string {
   lines.push('');
   lines.push(`These prompts are designed to be given to a coding agent at the start of each phase.`);
   lines.push('');
+
+  const isBoilerplateTask = (title: string, desc: string) => {
+    const text = `${title} ${desc}`.toLowerCase();
+    return (
+      text.includes('access_adservices') ||
+      text.includes('android.permission.') ||
+      text.includes('pe section:') ||
+      text.includes('classes.dex') ||
+      text.includes('__webpack_require__')
+    );
+  };
+
   for (const phase of blueprint.phases) {
-    const phaseTasks = blueprint.tasks.filter(t => t.phaseId === phase.id);
+    const phaseTasks = blueprint.tasks.filter(t => t.phaseId === phase.id && !isBoilerplateTask(t.title, t.description));
     lines.push(`## Phase ${phase.id}: ${phase.name}`);
     lines.push('');
     lines.push(`**Prompt:**`);
@@ -1468,6 +1540,10 @@ export function renderPhasePrompts(blueprint: Blueprint): string {
       lines.push(`- ${task.taskId}: ${task.title}`);
       lines.push(`  Acceptance: ${task.acceptanceCriteria.join('; ')}`);
     }
+    lines.push('');
+    lines.push(`**Scope Boundaries & Anti-Hallucination Guardrails:**`);
+    lines.push(`- Build only domain capabilities adhering to the Agent Specification & Contract.`);
+    lines.push(`- Strictly prohibited: Do NOT implement OS plumbing, low-level permissions (e.g., ACCESS_ADSERVICES_AD_ID), or compiler headers.`);
     lines.push('');
     if (phase.exitCriteria.length > 0) {
       lines.push(`**Exit Criteria:**`);

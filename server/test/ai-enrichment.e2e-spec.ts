@@ -721,4 +721,216 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
     // Clean up custom factory
     aiService.setProviderFactory(undefined);
   });
+
+  it('8.13: Capability induction clusters low-level APK signals into high-level business capabilities with evidence grounding', async () => {
+    const mockApkBlueprint: any = {
+      blueprintId: 'BP-6446',
+      schemaVersion: '1.0.0',
+      project: {
+        projectId: 'proj-dominos-001',
+        name: "Domino's Pizza Delivery",
+        description: 'Mobile food ordering and delivery application',
+        targetStack: { frontend: 'Android', backend: 'Kotlin', database: 'Room' },
+        domain: 'mobile_native'
+      },
+      source: {
+        sourceArtifactId: 'art-apk-001',
+        kind: 'android_apk',
+        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        analysisStatus: 'completed'
+      },
+      findings: [
+        {
+          findingId: 'F-0001',
+          category: 'feature',
+          title: 'Activity: com.dominos.order.PizzaCustomizerActivity',
+          statement: 'Android Activity component handling custom pizza building',
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: 'Observed in AndroidManifest.xml',
+          evidenceIds: ['EV-0001'],
+          limitations: []
+        },
+        {
+          findingId: 'F-0002',
+          category: 'feature',
+          title: 'Activity: com.dominos.delivery.TrackerActivity',
+          statement: 'Android Activity component handling GPS delivery tracking',
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: 'Observed in AndroidManifest.xml',
+          evidenceIds: ['EV-0002'],
+          limitations: []
+        },
+        {
+          findingId: 'F-0003',
+          category: 'feature',
+          title: 'Service: com.braze.push.BrazeFirebaseMessagingService',
+          statement: 'Third-party tracking service for mobile push analytics',
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: 'Observed in AndroidManifest.xml',
+          evidenceIds: ['EV-0003'],
+          limitations: []
+        },
+        {
+          findingId: 'F-0004',
+          category: 'security',
+          title: 'Permission: android.permission.ACCESS_ADSERVICES_AD_ID',
+          statement: 'Advertising identifier permission for ad attribution',
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: 'Observed in AndroidManifest.xml',
+          evidenceIds: ['EV-0004'],
+          limitations: []
+        },
+        {
+          findingId: 'F-0005',
+          category: 'feature',
+          title: 'Classes: classes2.dex',
+          statement: 'Compiled secondary dex bytecode container',
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: 'Observed zip archive entries',
+          evidenceIds: ['EV-0005'],
+          limitations: []
+        }
+      ],
+      evidence: [
+        { evidenceId: 'EV-0001', sourceArtifactId: 'art-apk-001', sourceLocator: { filePath: 'AndroidManifest.xml', symbol: 'PizzaCustomizerActivity' }, observationType: 'ast_structure', tool: 'REA', toolVersion: '6.9.0', digest: 'a1b2c3d4', dataSnippet: '<activity name=".PizzaCustomizerActivity"/>', limitations: [] },
+        { evidenceId: 'EV-0002', sourceArtifactId: 'art-apk-001', sourceLocator: { filePath: 'AndroidManifest.xml', symbol: 'TrackerActivity' }, observationType: 'ast_structure', tool: 'REA', toolVersion: '6.9.0', digest: 'b2c3d4e5', dataSnippet: '<activity name=".TrackerActivity"/>', limitations: [] },
+        { evidenceId: 'EV-0003', sourceArtifactId: 'art-apk-001', sourceLocator: { filePath: 'AndroidManifest.xml', symbol: 'BrazeFirebaseMessagingService' }, observationType: 'ast_structure', tool: 'REA', toolVersion: '6.9.0', digest: 'c3d4e5f6', dataSnippet: '<service name="com.braze..."/>', limitations: [] },
+        { evidenceId: 'EV-0004', sourceArtifactId: 'art-apk-001', sourceLocator: { filePath: 'AndroidManifest.xml', symbol: 'ACCESS_ADSERVICES_AD_ID' }, observationType: 'ast_structure', tool: 'REA', toolVersion: '6.9.0', digest: 'd4e5f6a1', dataSnippet: '<uses-permission name="...ACCESS_ADSERVICES_AD_ID"/>', limitations: [] },
+        { evidenceId: 'EV-0005', sourceArtifactId: 'art-apk-001', sourceLocator: { filePath: 'classes2.dex' }, observationType: 'binary_signature', tool: 'REA', toolVersion: '6.9.0', digest: 'e5f6a1b2', dataSnippet: 'classes2.dex', limitations: [] }
+      ],
+      features: [],
+      requirements: [],
+      tasks: [
+        { taskId: 'T-0001', phaseId: 'P1', title: 'Initialize Android structure', description: 'Setup Gradle', requirementIds: [], dependsOn: [], acceptanceCriteria: ['Build passes'], status: 'not_started', executionOrder: 1 }
+      ],
+      phases: [
+        { id: 'P1', name: 'Foundation', description: 'Core scaffolding', dependsOn: [], exitCriteria: ['App builds'] }
+      ],
+      screenSpecs: [],
+      userWorkflows: [],
+      architecture: [],
+      databaseDesign: [],
+      apiContracts: [],
+      businessRules: [],
+      testSpecifications: [],
+      decisions: [],
+      unknowns: [],
+      blockers: [],
+      gaps: [],
+      quality: { status: 'pass', errors: [], warnings: [], score: 100 },
+      generation: { generatorVersion: '1.0.0', generatedAt: new Date().toISOString(), deterministic: true }
+    };
+
+    const mockCapabilitiesJson = JSON.stringify({
+      domain: 'Food & Beverage QSR',
+      capabilities: [
+        {
+          capabilityId: 'CAP-0001',
+          title: 'CAP-0001: Pizza Customization Matrix',
+          category: 'feature',
+          priority: 'P0',
+          humanSummary: 'Allows customers to configure pizza crust, sauce, and toppings with live price updates.',
+          agentSpec: {
+            componentPath: 'app/src/main/java/com/dominos/ui/PizzaBuilder.kt',
+            stateModel: 'PizzaCustomizationState',
+            testCriteria: [
+              'Given a base pizza, When topping added, Then price increments accordingly',
+              'Given selected crust, When size changed, Then pricing recalculates'
+            ]
+          },
+          sourceFindingIds: ['F-0001']
+        },
+        {
+          capabilityId: 'CAP-0002',
+          title: 'CAP-0002: Real-Time Order Lifecycle Tracker',
+          category: 'feature',
+          priority: 'P0',
+          humanSummary: 'Live GPS delivery tracking displaying driver location and estimated arrival time.',
+          agentSpec: {
+            componentPath: 'app/src/main/java/com/dominos/ui/DeliveryTracker.kt',
+            stateModel: 'DeliveryStatusState',
+            testCriteria: [
+              'Given driver assigned, When location updates, Then map marker moves',
+              'Given order completed, When delivered, Then receipt screen displays'
+            ]
+          },
+          sourceFindingIds: ['F-0002']
+        }
+      ]
+    });
+
+    const mock = {
+      name: 'mock',
+      supportedModels: ['mock-model'],
+      async initialize() {},
+      async validateConfig() { return true; },
+      async estimateCost() { return { promptTokens: 0, completionTokens: 0, estimatedCostUsd: 0, currency: 'USD' }; },
+      async close() {},
+      async generate(req: any) {
+        if (req.prompt.includes('domain and capability induction')) {
+          return { content: mockCapabilitiesJson, model: 'mock-model', provider: 'mock', metadata: {} };
+        }
+        if (req.prompt.includes('recommendation')) {
+          return { content: JSON.stringify({ recommendation: 'keep' }), model: 'mock-model', provider: 'mock', metadata: {} };
+        }
+        return { content: 'Deep architecture narrative and specifications', model: 'mock-model', provider: 'mock', metadata: {} };
+      }
+    };
+
+    aiService.setProvider(mock as any, {
+      providerId: 'nvidia-nim',
+      providerName: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: 'mock-model',
+      supportedModels: ['mock-model'],
+      protocol: 'openai-compatible'
+    });
+
+    const enriched = await aiService.enrichBlueprint(
+      mockApkBlueprint,
+      { frontend: 'Android', backend: 'Kotlin', database: 'Room' },
+      { enableAI: true }
+    );
+
+    // 1. Verify Domain Induction
+    expect(enriched.aiEnrichment?.domain).toBe('Food & Beverage QSR');
+    expect(enriched.project.domain).toBe('Food & Beverage QSR');
+
+    // 2. Verify Clustered Capabilities
+    expect(enriched.features.length).toBe(2);
+    const feat1 = enriched.features[0];
+    const feat2 = enriched.features[1];
+
+    expect(feat1.title).toContain('Pizza Customization Matrix');
+    expect(feat1.epistemicStatus).toBe('proposed');
+    expect(feat1.sourceFindingIds).toEqual(['F-0001']);
+    expect(feat1.humanOverview).toContain('Allows customers to configure pizza crust');
+    expect(feat1.agentSpec?.componentPath).toBe('app/src/main/java/com/dominos/ui/PizzaBuilder.kt');
+    expect(feat1.agentSpec?.stateModel).toBe('PizzaCustomizationState');
+    expect(feat1.agentSpec?.testCriteria?.length).toBe(2);
+
+    expect(feat2.title).toContain('Real-Time Order Lifecycle Tracker');
+    expect(feat2.epistemicStatus).toBe('proposed');
+    expect(feat2.sourceFindingIds).toEqual(['F-0002']);
+    expect(feat2.humanOverview).toContain('Live GPS delivery tracking');
+    expect(feat2.agentSpec?.componentPath).toBe('app/src/main/java/com/dominos/ui/DeliveryTracker.kt');
+
+    // 3. Verify Boilerplate Exclusion
+    for (const feat of enriched.features) {
+      expect(feat.title).not.toContain('Braze');
+      expect(feat.title).not.toContain('ACCESS_ADSERVICES');
+      expect(feat.title).not.toContain('classes2.dex');
+    }
+
+    // 4. Verify Requirements Alignment
+    expect(enriched.requirements.length).toBe(2);
+    expect(enriched.requirements[0].epistemicStatus).toBe('proposed');
+    expect(enriched.requirements[0].sourceFindingIds).toEqual(['F-0001']);
+    expect(enriched.requirements[1].sourceFindingIds).toEqual(['F-0002']);
+  });
 });

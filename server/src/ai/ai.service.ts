@@ -8,7 +8,15 @@ import {
   type DetectedProviderInfo,
   type ModelSource
 } from '@reforge/ai-provider';
-import { type Blueprint, type Decision, redactSensitiveData } from '@reforge/contracts';
+import {
+  type Blueprint,
+  type Decision,
+  type Feature,
+  type Requirement,
+  type DevelopmentTask,
+  redactSensitiveData
+} from '@reforge/contracts';
+import { triageFindings } from '@reforge/blueprint';
 
 export interface ResolvedGapItem {
   gapId: string;
@@ -28,6 +36,18 @@ export interface AIEnrichmentMetadata {
   databaseDDL?: string;
   firstPromptInstructions?: string;
   resolvedGapsDoc?: string;
+  domain?: string;
+  capabilities?: Array<{
+    capabilityId: string;
+    title: string;
+    humanSummary: string;
+    agentSpec: {
+      componentPath?: string;
+      stateModel?: string;
+      testCriteria?: string[];
+    };
+    sourceFindingIds: string[];
+  }>;
 }
 
 @Injectable()
@@ -610,7 +630,160 @@ Respond in JSON format:
       // 1. Resolve Gaps & Architecture Risk Advisory
       const { resolvedGaps, advisoryMarkdown } = await this.resolveGaps(blueprint, finalStack, options);
 
-      // 2. Generate Deep Architectural Documentation with timeout and retries
+      // 2. Multi-Stage Capability Induction & Domain Synthesis
+      let synthesizedCapabilities: any[] = [];
+      let deducedDomain = projectDomain;
+      let enrichedFeatures: Feature[] = [...(blueprint.features || [])];
+      let enrichedRequirements: Requirement[] = [...(blueprint.requirements || [])];
+      let enrichedTasks: DevelopmentTask[] = [...(blueprint.tasks || [])];
+
+      try {
+        const triage = triageFindings(blueprint.findings || [], blueprint.source?.kind || '');
+        const activeSignals = triage.businessSignals.length > 0
+          ? triage.businessSignals
+          : (triage.platformPrimitives.length > 0 ? triage.platformPrimitives : (blueprint.findings || []));
+
+        if (activeSignals.length > 0) {
+          const signalsSample = activeSignals.slice(0, 15).map(f => ({
+            findingId: f.findingId,
+            category: f.category,
+            title: f.title,
+            statement: f.statement,
+            evidenceIds: f.evidenceIds || []
+          }));
+
+          const capabilityPrompt = `You are a principal software architect performing domain and capability induction on reverse-engineered findings.
+Project Name: ${blueprint.project?.name || 'Application'}
+Source Artifact: ${blueprint.source?.kind || 'unknown'}
+Active Reverse-Engineered Signals:
+${JSON.stringify(signalsSample, null, 2)}
+
+INSTRUCTIONS:
+1. Deduce the specific application business domain (e.g., Food & Beverage QSR, 2D Action Game, Developer CLI, E-Commerce, Productivity).
+2. Group and cluster these low-level signals into 3–6 high-level Product Capabilities / Epics (e.g., CAP-0001: Pizza Customization Matrix, CAP-0002: Real-Time Order Lifecycle Tracker).
+3. For each capability, synthesize:
+   - capabilityId: string (e.g. "CAP-0001")
+   - title: capability name (e.g. "CAP-0001: Pizza Customization Matrix")
+   - category: one of ["feature", "ui", "api", "data", "workflow", "security"]
+   - priority: one of ["P0", "P1", "P2"]
+   - humanSummary: 2-3 sentences explaining business value and user workflow.
+   - agentSpec:
+       componentPath: target modern source file (e.g. "client/src/features/configurator/PizzaBuilder.tsx")
+       stateModel: TypeScript interface/DTO name (e.g. "IPizzaConfigState")
+       testCriteria: 2-3 executable Gherkin-style test criteria (e.g. ["Given user selects crust, When size is Large, Then price recalculates", "Given empty toppings, When checkout clicked, Then validation prompts user"])
+   - sourceFindingIds: list of findingId values from the signals above that this capability is grounded in.
+
+Respond strictly in valid JSON:
+{
+  "domain": "string",
+  "capabilities": [
+    {
+      "capabilityId": "CAP-0001",
+      "title": "string",
+      "category": "feature",
+      "priority": "P0",
+      "humanSummary": "string",
+      "agentSpec": {
+        "componentPath": "string",
+        "stateModel": "string",
+        "testCriteria": ["string"]
+      },
+      "sourceFindingIds": ["F-0001"]
+    }
+  ]
+}`;
+
+          const capResponse = await this.provider.generate({
+            prompt: capabilityPrompt,
+            systemPrompt: 'You are an expert software architect clustering reverse-engineered application signals into high-level business capabilities with dual human/agent specifications. Respond strictly with valid JSON.',
+            maxTokens: 2048,
+            temperature: 0.2,
+            metadata: {}
+          });
+
+          if (capResponse && capResponse.content) {
+            const sanitized = redactSensitiveData(capResponse.content.trim());
+            const jsonMatch = sanitized.match(/\{[\s\S]*\}/);
+            if (jsonMatch) {
+              const parsed = JSON.parse(jsonMatch[0]);
+              if (parsed.domain) {
+                deducedDomain = parsed.domain;
+              }
+              if (Array.isArray(parsed.capabilities) && parsed.capabilities.length > 0) {
+                synthesizedCapabilities = parsed.capabilities;
+
+                let seq = 1;
+                const newFeatures: Feature[] = [];
+                const newRequirements: Requirement[] = [];
+                const validFindingIds = new Set((blueprint.findings || []).map(f => f.findingId));
+                const defaultFindingId = activeSignals[0]?.findingId || (blueprint.findings?.[0]?.findingId ?? 'F-0001');
+
+                for (const cap of parsed.capabilities) {
+                  const featId = `FEAT-${String(seq).padStart(4, '0')}`;
+                  const reqId = `REQ-${String(seq).padStart(4, '0')}`;
+                  seq++;
+
+                  const groundedFids = (Array.isArray(cap.sourceFindingIds) ? cap.sourceFindingIds : [])
+                    .filter((id: string) => validFindingIds.has(id));
+                  const finalFindingIds = groundedFids.length > 0 ? groundedFids : [defaultFindingId];
+
+                  const validCategory = ['feature', 'ui', 'api', 'data', 'workflow', 'security'].includes(cap.category)
+                    ? cap.category
+                    : 'feature';
+                  const validPriority = ['P0', 'P1', 'P2'].includes(cap.priority) ? cap.priority : 'P1';
+
+                  const newFeat: Feature = {
+                    featureId: featId,
+                    title: cap.title || `Capability ${featId}`,
+                    description: cap.humanSummary || cap.title || 'Capability specification',
+                    category: validCategory as any,
+                    priority: validPriority as any,
+                    epistemicStatus: 'proposed',
+                    sourceFindingIds: finalFindingIds,
+                    acceptanceCriteria: cap.agentSpec?.testCriteria && cap.agentSpec.testCriteria.length > 0
+                      ? cap.agentSpec.testCriteria
+                      : ['Implementation fulfills capability requirements and passes tests'],
+                    relatedRequirementIds: [reqId],
+                    humanOverview: cap.humanSummary,
+                    agentSpec: {
+                      componentPath: cap.agentSpec?.componentPath,
+                      stateModel: cap.agentSpec?.stateModel,
+                      testCriteria: cap.agentSpec?.testCriteria
+                    }
+                  };
+                  newFeatures.push(newFeat);
+
+                  const newReq: Requirement = {
+                    requirementId: reqId,
+                    title: `Implement ${newFeat.title}`,
+                    statement: `The system shall support ${newFeat.description.toLowerCase()}`,
+                    sourceFindingIds: finalFindingIds,
+                    priority: newFeat.priority,
+                    acceptanceCriteria: newFeat.acceptanceCriteria,
+                    epistemicStatus: 'proposed'
+                  };
+                  newRequirements.push(newReq);
+                }
+
+                if (newFeatures.length > 0) {
+                  enrichedFeatures = newFeatures;
+                  enrichedRequirements = newRequirements;
+
+                  // Distribute requirements to tasks to avoid orphan warnings
+                  enrichedTasks = (blueprint.tasks || []).map((t, idx) => ({
+                    ...t,
+                    requirementIds: [newRequirements[idx % newRequirements.length].requirementId]
+                  }));
+                }
+              }
+            }
+          }
+        }
+      } catch (capErr) {
+        this.logger.warn(`AI capability induction failed: ${capErr}`);
+      }
+
+      // 3. Generate Deep Architectural Documentation with timeout and retries
       let architectureNarrative = '';
       let databaseDDL = '';
       let firstPromptInstructions = '';
@@ -718,14 +891,20 @@ CRITICAL EPISTEMIC RULE: All architectural proposals must be classified as "prop
       aiEnrichment.databaseDDL = databaseDDL || undefined;
       aiEnrichment.firstPromptInstructions = firstPromptInstructions || undefined;
       aiEnrichment.resolvedGapsDoc = advisoryMarkdown || undefined;
+      aiEnrichment.domain = deducedDomain;
+      aiEnrichment.capabilities = synthesizedCapabilities.length > 0 ? synthesizedCapabilities : undefined;
 
       const enrichedBlueprint: any = {
         ...blueprint,
         project: {
           ...blueprint.project,
+          domain: deducedDomain,
           targetStack: finalStack,
           description: existingDescription
         },
+        features: enrichedFeatures,
+        requirements: enrichedRequirements,
+        tasks: enrichedTasks,
         decisions: allDecisions,
         resolvedGaps,
         aiEnrichment

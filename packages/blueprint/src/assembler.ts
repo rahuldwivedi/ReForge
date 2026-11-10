@@ -26,6 +26,7 @@ import {
   ProjectDomain
 } from '@reforge/contracts';
 import { NormalizationResult } from '@reforge/evidence';
+import { triageFindings } from './triage.js';
 
 export interface BlueprintAssemblyInput {
   projectId: string;
@@ -172,17 +173,30 @@ function groupFindingsByCategory(findings: Finding[]): Map<string, Finding[]> {
   return map;
 }
 
-function deriveFeatures(findings: Finding[], evidence: EvidenceRecord[], domain: ProjectDomainType): Feature[] {
+function deriveFeatures(
+  findings: Finding[],
+  evidence: EvidenceRecord[],
+  domain: ProjectDomainType,
+  artifactKind: string = ''
+): Feature[] {
   const features: Feature[] = [];
   let seq = 1;
-  const evidenceIds = new Set(evidence.map(e => e.evidenceId));
   const findingMap = new Map(findings.map(f => [f.findingId, f]));
+
+  // 1. Deterministic triage
+  const triage = triageFindings(findings, artifactKind);
+  // Prioritize businessSignals, fallback to platformPrimitives if empty
+  const candidateFindings = triage.businessSignals.length > 0
+    ? triage.businessSignals
+    : (triage.platformPrimitives.length > 0
+        ? triage.platformPrimitives
+        : findings.filter(f => !triage.excludedBoilerplate.includes(f)));
 
   // Patterns to identify PE/ELF section headers and OS primitives
   const peSectionPattern = /^pe\s+section:\s+/i;
   const osPrimitivePattern = /(kernel32|user32|gdi32|advapi32|ntdll|libc|libm|pthread|import:|pe\s+section)/i;
 
-  for (const finding of findings) {
+  for (const finding of candidateFindings) {
     const isPESection = peSectionPattern.test(finding.title) || peSectionPattern.test(finding.statement);
     const isOSPrimitive = osPrimitivePattern.test(finding.title) || osPrimitivePattern.test(finding.statement);
     
@@ -200,18 +214,35 @@ function deriveFeatures(findings: Finding[], evidence: EvidenceRecord[], domain:
       security: 'security'
     };
 
+    const category = categoryMap[finding.category] || 'feature';
+    const cleanTitle = finding.title.replace(/^(Screen|API|IPC Channel|ContextBridge API|Package Manifest):\s*/i, '').trim();
+
+    // Dual-perspective fallback defaults
+    const humanOverview = `Provides ${cleanTitle.toLowerCase()} capability for users, ensuring expected domain workflow behavior and business continuity.`;
+    const componentName = cleanTitle.replace(/[^a-zA-Z0-9]/g, '');
+    const agentSpec = {
+      componentPath: category === 'ui' ? `client/src/features/${componentName || 'Component'}.tsx` : `src/${category}/${componentName || 'Service'}.ts`,
+      stateModel: `I${componentName || 'Domain'}State`,
+      testCriteria: [
+        `Given the application is running, When ${cleanTitle.toLowerCase()} is invoked, Then state transitions correctly.`,
+        `Given invalid inputs, When processed, Then errors are handled gracefully without application crash.`
+      ]
+    };
+
     const feature: Feature = {
       featureId: generateId('FEAT', seq++),
       title: finding.title,
       description: finding.statement,
-      category: categoryMap[finding.category] || 'feature',
+      category,
       priority: finding.confidence >= 0.9 ? 'P0' : finding.confidence >= 0.7 ? 'P1' : 'P2',
       sourceFindingIds: [finding.findingId],
       epistemicStatus: finding.epistemicStatus,
       acceptanceCriteria: finding.limitations.length > 0
         ? [`Address limitations: ${finding.limitations.join('; ')}`]
         : ['Implementation matches observed behavior'],
-      relatedRequirementIds: []
+      relatedRequirementIds: [],
+      humanOverview,
+      agentSpec
     };
     features.push(feature);
   }
@@ -1199,7 +1230,7 @@ export function assembleBlueprint(input: BlueprintAssemblyInput): AssemblyResult
   );
 
   // Derive all blueprint components
-  const features = deriveFeatures(acceptedFindings, input.evidence, domain);
+  const features = deriveFeatures(acceptedFindings, input.evidence, domain, input.sourceArtifact?.kind);
   const requirements = deriveRequirements(features, acceptedFindings);
   const screenSpecs = deriveScreenSpecs(acceptedFindings, input.evidence, domain);
   const userWorkflows = deriveUserWorkflows(acceptedFindings, input.evidence);
