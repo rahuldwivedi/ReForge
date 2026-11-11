@@ -17,6 +17,7 @@ import { ProjectWorkspacePage } from '../pages/app/ProjectWorkspacePage.tsx';
 import { InvestigationPage } from '../pages/app/InvestigationPage.tsx';
 import { BlueprintPage } from '../pages/app/BlueprintPage.tsx';
 import { ProjectProvider } from '../context/ProjectContext.tsx';
+import { ArtifactUploadForm } from '../components/ArtifactUploadForm.tsx';
 
 describe('Route Guards, Layouts & SaaS Pages', () => {
   let container: HTMLDivElement;
@@ -415,6 +416,30 @@ describe('Route Guards, Layouts & SaaS Pages', () => {
       });
 
       expect(container.textContent).toContain('Check your inbox');
+    });
+
+    it('ArtifactUploadForm renders auto-analysis checkbox checked by default and ephemeral guarantee', async () => {
+      const root = createRoot(container);
+      const onUploadSuccess = vi.fn();
+
+      await act(async () => {
+        root.render(
+          <ArtifactUploadForm
+            token="test-token"
+            projectId="proj-123"
+            onUploadSuccess={onUploadSuccess}
+            onCancel={vi.fn()}
+          />
+        );
+      });
+
+      expect(container.textContent).toContain('Automatically initiate AST investigation upon upload');
+      expect(container.textContent).toContain('Ephemeral Intake Guarantee');
+
+      const checkboxes = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+      const autoCheckbox = Array.from(checkboxes).find(cb => cb.parentElement?.textContent?.includes('Automatically initiate AST investigation'));
+      expect(autoCheckbox).toBeDefined();
+      expect(autoCheckbox?.checked).toBe(true);
     });
   });
 });

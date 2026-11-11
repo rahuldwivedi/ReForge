@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException, ForbiddenException, Inject, Optional } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException, Inject, Optional, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as fs from 'node:fs';
@@ -17,6 +17,7 @@ import { getProjectRoot } from '../jobs/redis-connection.js';
 
 @Injectable()
 export class SourcesService {
+  private readonly logger = new Logger(SourcesService.name);
   private readonly storageRoot: string;
   private readonly tmpRoot: string;
 
@@ -136,6 +137,22 @@ export class SourcesService {
     artifact.status = 'deleted';
     await artifact.save();
 
+    // Safely unlink physical binary if present and no active references remain
+    if (artifact.storagePath && fs.existsSync(artifact.storagePath)) {
+      try {
+        const otherReferences = await this.artifactModel.countDocuments({
+          _id: { $ne: artifact._id },
+          storagePath: artifact.storagePath,
+          status: { $ne: 'deleted' }
+        }).exec();
+        if (otherReferences === 0) {
+          this.safeUnlink(artifact.storagePath);
+        }
+      } catch (err: any) {
+        this.logger.warn(`Failed to unlink storagePath ${artifact.storagePath} during artifact deletion: ${err.message}`);
+      }
+    }
+
     // Cascade delete all findings and evidence records produced from this artifact
     await this.findingModel.deleteMany({ sourceArtifactId: artifactId, projectId }).exec();
     await this.evidenceModel.deleteMany({ sourceArtifactId: artifactId, projectId }).exec();
@@ -185,6 +202,9 @@ export class SourcesService {
   }
 
   getStoragePath(artifact: SourceArtifactDocument): string {
+    if (artifact.storageState === 'purged' || !artifact.storagePath || !fs.existsSync(artifact.storagePath)) {
+      throw new BadRequestException('Source binary has been purged under the zero-retention policy.');
+    }
     return artifact.storagePath;
   }
 

@@ -512,7 +512,32 @@ assert.ok(t18DbDoc, 'Database schema doc must exist');
 assert.ok(t18DbDoc.content.includes('erDiagram'), 'Database doc must contain Mermaid erDiagram');
 assert.ok(t18DbDoc.content.includes('CREATE TABLE'), 'Database doc must contain PostgreSQL DDL');
 assert.ok(t18DbDoc.content.includes('Schema'), 'Database doc must contain Mongoose/Document schema');
-console.log('✓ Test 18: Database Schema contains Mermaid ER diagram, PostgreSQL DDL, and Mongoose schemas');
+
+// Verify PostgreSQL DDL deduplication: exactly one id UUID PRIMARY KEY, exactly one created_at, zero duplicate column declarations
+const createTableMatch = t18DbDoc.content.match(/CREATE TABLE IF NOT EXISTS note \(([\s\S]*?)\);/);
+assert.ok(createTableMatch, 'Must find CREATE TABLE statement for note');
+const tableBody = createTableMatch[1];
+const idPrimaryMatches = tableBody.match(/id UUID PRIMARY KEY/g) || [];
+assert.strictEqual(idPrimaryMatches.length, 1, 'PostgreSQL DDL must contain exactly one id UUID PRIMARY KEY');
+assert.ok(!tableBody.includes('id VARCHAR'), 'PostgreSQL DDL must not contain duplicate id VARCHAR column');
+const createdAtMatches = tableBody.match(/created_at TIMESTAMPTZ/g) || [];
+assert.strictEqual(createdAtMatches.length, 1, 'PostgreSQL DDL must contain exactly one created_at column');
+const updatedAtMatches = tableBody.match(/updated_at TIMESTAMPTZ/g) || [];
+assert.strictEqual(updatedAtMatches.length, 1, 'PostgreSQL DDL must contain exactly one updated_at column');
+
+// Verify zero duplicate column declarations in any CREATE TABLE block
+const allCreateTableBlocks = t18DbDoc.content.matchAll(/CREATE TABLE IF NOT EXISTS \w+ \(([\s\S]*?)\);/g);
+for (const match of allCreateTableBlocks) {
+  const lines = match[1].split('\n').map(l => l.trim()).filter(Boolean);
+  const colNames = lines.map(l => l.split(/\s+/)[0].toLowerCase());
+  const colSet = new Set();
+  for (const col of colNames) {
+    assert.ok(!colSet.has(col), `PostgreSQL DDL column "${col}" must not be duplicated`);
+    colSet.add(col);
+  }
+}
+
+console.log('✓ Test 18: Database Schema contains Mermaid ER diagram, clean deduplicated PostgreSQL DDL, and Mongoose schemas');
 
 // Test 19: FIRST-PROMPT.md scaffolding & pinned dependencies validation
 const promptInstructionsDoc = docs.find(d => d.path === '00-START-HERE/FIRST-PROMPT.md');

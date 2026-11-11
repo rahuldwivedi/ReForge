@@ -358,4 +358,99 @@ for (const p of apiPaths) {
 }
 console.log('✓ Test 11: Android OS components filtered from database schema and clean REST contracts derived');
 
-console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (11/11).');
+// ==========================================
+// Test 12: Raw OS permissions consolidation & task cleanup
+// ==========================================
+const permFindings = [
+  {
+    findingId: 'F-PERM-01',
+    category: 'security',
+    title: 'Permission: android.permission.REQUEST_DELETE_PACKAGES',
+    statement: 'Application requests permission to delete packages.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-PERM-02',
+    category: 'security',
+    title: 'Permission: android.permission.QUERY_ALL_PACKAGES',
+    statement: 'Application requests permission to query installed packages.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0002'],
+    limitations: []
+  },
+  {
+    findingId: 'F-FEAT-01',
+    category: 'feature',
+    title: 'Package Manager Core Activity',
+    statement: 'User manages and views application packages.',
+    epistemicStatus: 'observed',
+    confidence: 0.95,
+    confidenceBasis: 'AST decompilation',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  }
+];
+
+const permInput = {
+  projectId: 'PRJ-PERM-01',
+  projectName: 'Package Manager',
+  projectDescription: 'Package manager application',
+  targetStack: {
+    frontend: 'React',
+    backend: 'Node.js',
+    database: 'PostgreSQL'
+  },
+  intendedUse: 'authorized_modernization',
+  sourceArtifact: {
+    kind: 'android_apk',
+    sha256: 'b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3',
+    analysisStatus: 'completed',
+    reaVersion: '6.9.0'
+  },
+  findings: permFindings,
+  evidence: testEvidence.slice(0, 2),
+  reviewedFindingIds: ['F-PERM-01', 'F-PERM-02', 'F-FEAT-01'],
+  userCorrections: new Map(),
+  generationOptions: { deterministic: true }
+};
+
+const permResult = assembleBlueprint(permInput);
+
+// Verify that individual raw permissions are NOT separate features
+const rawPermFeatures = permResult.blueprint.features.filter(f =>
+  f.title.includes('android.permission.') || f.title.startsWith('Permission:')
+);
+assert.strictEqual(rawPermFeatures.length, 0, 'Must not emit individual 1:1 features for raw OS permissions');
+
+// Verify consolidated capability feature exists
+const consolidatedFeature = permResult.blueprint.features.find(f =>
+  f.title === 'Runtime Permissions & Device Security Integration'
+);
+assert.ok(consolidatedFeature, 'Must emit consolidated "Runtime Permissions & Device Security Integration" feature');
+assert.strictEqual(consolidatedFeature.category, 'security');
+assert.strictEqual(consolidatedFeature.priority, 'P1');
+assert.deepStrictEqual(consolidatedFeature.sourceFindingIds, ['F-PERM-01', 'F-PERM-02']);
+assert.strictEqual(consolidatedFeature.agentSpec.componentPath, 'src/security/PermissionManager.ts');
+
+// Verify that task breakdown does NOT contain raw permission tasks
+const rawPermTasks = permResult.blueprint.tasks.filter(t =>
+  t.title.includes('android.permission.') || t.title.startsWith('Implement Permission:')
+);
+assert.strictEqual(rawPermTasks.length, 0, 'Task breakdown must contain zero raw permission tasks');
+
+// Verify that the consolidated task is present
+const consolidatedTask = permResult.blueprint.tasks.find(t =>
+  t.title.includes('Runtime Permissions & Device Security Integration')
+);
+assert.ok(consolidatedTask, 'Task breakdown must contain consolidated capability task');
+assert.strictEqual(consolidatedTask.phaseId, 'P3');
+
+console.log('✓ Test 12: Raw permissions consolidated into unified security capability and zero raw permission tasks in breakdown');
+
+console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (12/12).');

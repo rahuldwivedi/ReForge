@@ -17,6 +17,7 @@ export const ProjectWorkspacePage: React.FC = () => {
     artifacts,
     setArtifacts,
     jobs,
+    setJobs,
     reloadJobs,
     reloadArtifacts,
     updateProject,
@@ -330,8 +331,11 @@ export const ProjectWorkspacePage: React.FC = () => {
             <ArtifactUploadForm
               token={token}
               projectId={activeProject._id}
-              onUploadSuccess={(newArt) => {
+              onUploadSuccess={(newArt, newJob) => {
                 setArtifacts((prev) => [newArt, ...prev]);
+                if (newJob) {
+                  setJobs((prev) => [newJob, ...prev]);
+                }
                 setShowUploadModal(false);
               }}
               onCancel={() => setShowUploadModal(false)}

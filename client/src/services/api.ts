@@ -145,6 +145,9 @@ export interface SourceArtifact {
   sha256: string;
   detectedFormat: string;
   status: string;
+  storageState?: 'stored' | 'purged';
+  purgedAt?: string;
+  retentionPolicy?: 'zero_retention' | 'persistent';
   entryCount: number;
   uncompressedSizeBytes: number;
   createdAt: string;
@@ -585,6 +588,19 @@ export const api = {
       throw new Error(err);
     }
     return res.json();
+  },
+
+  async createAnalysisJob(
+    token: string,
+    projectId: string,
+    sourceArtifactId: string,
+    kind: string = 'analysis.run'
+  ): Promise<{ job: AnalysisJob; message: string }> {
+    return this.createJob(token, projectId, {
+      sourceArtifactId,
+      kind,
+      idempotencyKey: `auto-run-${sourceArtifactId}-${Date.now()}`
+    });
   },
 
   async listJobs(token: string, projectId: string): Promise<{ jobs: AnalysisJob[] }> {

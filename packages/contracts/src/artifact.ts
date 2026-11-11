@@ -24,6 +24,12 @@ export const ArtifactStatusSchema = z.enum([
 ]);
 export type ArtifactStatus = z.infer<typeof ArtifactStatusSchema>;
 
+export const StorageStateSchema = z.enum(['stored', 'purged']);
+export type StorageState = z.infer<typeof StorageStateSchema>;
+
+export const RetentionPolicySchema = z.enum(['zero_retention', 'persistent']);
+export type RetentionPolicy = z.infer<typeof RetentionPolicySchema>;
+
 export const SourceArtifactSchema = z.object({
   id: z.string().min(1),
   projectId: z.string().min(1),
@@ -33,7 +39,10 @@ export const SourceArtifactSchema = z.object({
   sha256: z.string().length(64),
   detectedFormat: DetectedFormatSchema,
   status: ArtifactStatusSchema.default('uploaded'),
-  storagePath: z.string().min(1),
+  storageState: StorageStateSchema.default('stored'),
+  storagePath: z.string().optional(),
+  purgedAt: z.coerce.date().optional(),
+  retentionPolicy: RetentionPolicySchema.default('zero_retention'),
   attestation: AuthorizationAttestationSchema,
   createdAt: z.date().default(() => new Date()),
   updatedAt: z.date().default(() => new Date())

@@ -196,6 +196,15 @@ function deriveFeatures(
   // Patterns to identify PE/ELF section headers and OS primitives
   const peSectionPattern = /^pe\s+section:\s+/i;
   const osPrimitivePattern = /(kernel32|user32|gdi32|advapi32|ntdll|libc|libm|pthread|import:|pe\s+section)/i;
+  const rawPermPattern = /^permission:\s+/i;
+  const androidPermPattern = /android\.permission\./i;
+
+  // Collect raw permission findings to consolidate (excluding boilerplate)
+  const rawPermissionFindings = findings.filter(f =>
+    !triage.excludedBoilerplate.includes(f) &&
+    f.category === 'security' &&
+    (rawPermPattern.test(f.title) || androidPermPattern.test(f.title))
+  );
 
   for (const finding of candidateFindings) {
     const isPESection = peSectionPattern.test(finding.title) || peSectionPattern.test(finding.statement);
@@ -203,6 +212,13 @@ function deriveFeatures(
     
     // Skip PE section headers and OS kernel primitives entirely for all domains
     if (isPESection || isOSPrimitive) {
+      continue;
+    }
+
+    const isRawPermission = 
+      finding.category === 'security' && 
+      (rawPermPattern.test(finding.title) || androidPermPattern.test(finding.title));
+    if (isRawPermission) {
       continue;
     }
 
@@ -248,6 +264,32 @@ function deriveFeatures(
     features.push(feature);
   }
 
+  if (rawPermissionFindings.length > 0) {
+    const allObserved = rawPermissionFindings.every(f => f.epistemicStatus === 'observed');
+    features.push({
+      featureId: generateId('FEAT', seq++),
+      title: 'Runtime Permissions & Device Security Integration',
+      description: 'Manage runtime permissions, security boundaries, and privileged device capabilities',
+      category: 'security',
+      priority: 'P1',
+      sourceFindingIds: rawPermissionFindings.map(f => f.findingId),
+      epistemicStatus: allObserved ? 'observed' : 'inferred',
+      acceptanceCriteria: [
+        'Runtime permission check and request workflows are implemented',
+        'Device security boundaries and isolation are verified prior to privileged operations'
+      ],
+      relatedRequirementIds: [],
+      humanOverview: 'Integrates runtime permission handling and security enforcement required for device operation.',
+      agentSpec: {
+        componentPath: 'src/security/PermissionManager.ts',
+        stateModel: 'IPermissionState',
+        testCriteria: [
+          'Given required permissions, When checked, Then runtime status is verified'
+        ]
+      }
+    });
+  }
+
   return features;
 }
 
@@ -258,8 +300,8 @@ function deriveRequirements(features: Feature[], findings: Finding[]): Requireme
 
   for (const feature of features) {
     const sourceFinding = feature.sourceFindingIds[0];
-    const finding = findingMap.get(sourceFinding);
-    if (!finding) continue;
+    const finding = sourceFinding ? findingMap.get(sourceFinding) : undefined;
+    if (!finding && feature.sourceFindingIds.length === 0) continue;
 
     const req: Requirement = {
       requirementId: generateId('REQ', seq++),
@@ -268,8 +310,10 @@ function deriveRequirements(features: Feature[], findings: Finding[]): Requireme
       sourceFindingIds: feature.sourceFindingIds,
       priority: feature.priority,
       acceptanceCriteria: feature.acceptanceCriteria,
-      epistemicStatus: finding.epistemicStatus === 'observed' ? 'observed' :
-                       finding.epistemicStatus === 'inferred' ? 'inferred' : 'proposed'
+      epistemicStatus: (feature.epistemicStatus && feature.epistemicStatus !== 'unknown') ? feature.epistemicStatus : (
+        finding?.epistemicStatus === 'observed' ? 'observed' :
+        finding?.epistemicStatus === 'inferred' ? 'inferred' : 'proposed'
+      )
     };
     requirements.push(req);
 
@@ -1633,8 +1677,12 @@ function deriveTasks(
   });
 
   // Phase P2: Core domain tasks
+  const rawPermPattern = /(permission:\s*android\.permission\.|android\.permission\.)/i;
   const p0Requirements = requirements.filter(r => r.priority === 'P0');
   for (const req of p0Requirements) {
+    if (rawPermPattern.test(req.title) || rawPermPattern.test(req.statement)) {
+      continue;
+    }
     tasks.push({
       taskId: generateId('T', seq++),
       phaseId: 'P2',
@@ -1651,6 +1699,9 @@ function deriveTasks(
   // Phase P3: Remaining feature tasks
   const p1Requirements = requirements.filter(r => r.priority === 'P1');
   for (const req of p1Requirements) {
+    if (rawPermPattern.test(req.title) || rawPermPattern.test(req.statement)) {
+      continue;
+    }
     tasks.push({
       taskId: generateId('T', seq++),
       phaseId: 'P3',

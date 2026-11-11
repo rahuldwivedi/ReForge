@@ -754,9 +754,13 @@ export function App() {
                   <ArtifactUploadForm
                     token={token!}
                     projectId={selectedProject._id}
-                    onUploadSuccess={(newArt) => {
+                    onUploadSuccess={(newArt, newJob) => {
                       setArtifacts((prev) => [newArt, ...prev]);
+                      if (newJob) {
+                        setJobs((prev) => [newJob, ...prev]);
+                      }
                       setShowUploadModal(false);
+                      loadJobs(selectedProject._id);
                     }}
                     onCancel={() => setShowUploadModal(false)}
                   />

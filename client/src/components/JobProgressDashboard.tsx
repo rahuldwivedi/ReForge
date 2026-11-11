@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, type AnalysisJob, type SourceArtifact } from '../services/api.ts';
 import { ConfirmationModal } from './ConfirmationModal.tsx';
+import { FormatIcon } from './FormatIcon.tsx';
 
 interface JobProgressDashboardProps {
   token: string;
@@ -114,8 +115,9 @@ export function JobProgressDashboard({
                 >
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <FormatIcon format={art.detectedFormat} size={16} />
                       <span style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
-                        📦 {art.originalFilename}
+                        {art.originalFilename}
                       </span>
                       {activeJob && (
                         <span
@@ -145,6 +147,26 @@ export function JobProgressDashboard({
                           ✓ Analyzed
                         </span>
                       )}
+                      {art.storageState === 'purged' && (
+                        <span
+                          title="Source binary has been permanently purged from server storage following successful AST extraction. Re-upload file to re-run analysis."
+                          style={{
+                            backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                            color: '#34d399',
+                            border: '1px solid rgba(16, 185, 129, 0.3)',
+                            fontSize: '0.7rem',
+                            padding: '2px 8px',
+                            borderRadius: '4px',
+                            fontWeight: 600,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                            cursor: 'help'
+                          }}
+                        >
+                          🔒 Zero-Retention (Purged)
+                        </span>
+                      )}
                     </div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
                       Format: <strong>{art.detectedFormat}</strong> • Size: {(art.sizeBytes / (1024 * 1024)).toFixed(2)} MB
@@ -155,14 +177,22 @@ export function JobProgressDashboard({
                   <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                     <button
                       className="btn btn-secondary"
-                      style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem' }}
+                      style={{
+                        fontSize: '0.75rem',
+                        padding: '0.35rem 0.65rem',
+                        opacity: art.storageState === 'purged' ? 0.6 : 1,
+                        cursor: art.storageState === 'purged' ? 'not-allowed' : 'pointer'
+                      }}
                       onClick={() => handleStartJob(art._id)}
-                      disabled={submittingForArtifact === art._id || !!activeJob}
+                      disabled={submittingForArtifact === art._id || !!activeJob || art.storageState === 'purged'}
+                      title={art.storageState === 'purged' ? 'Source binary has been purged under zero-retention policy. Re-upload file to re-run analysis.' : undefined}
                     >
                       {submittingForArtifact === art._id
                         ? 'Queueing...'
                         : activeJob
                         ? 'Analyzing...'
+                        : art.storageState === 'purged'
+                        ? '🔒 Binary Purged'
                         : '🚀 Analyze'}
                     </button>
                     <button

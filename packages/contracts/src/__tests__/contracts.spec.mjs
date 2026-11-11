@@ -513,6 +513,38 @@ for (const fmt of newFormats) {
 }
 console.log('✓ Test 9b: New DetectedFormat values accepted');
 
+// Test 9c: SourceArtifactSchema Phase 11 zero-retention purged state validation
+const purgedArtifact = {
+  id: 'art-002',
+  projectId: 'proj-123',
+  ownerId: 'user-456',
+  originalFilename: 'app-release.apk',
+  sizeBytes: 52428800,
+  sha256: 'b'.repeat(64),
+  detectedFormat: 'android_apk',
+  status: 'validated',
+  storageState: 'purged',
+  purgedAt: new Date().toISOString(),
+  retentionPolicy: 'zero_retention',
+  attestation: validAttestation
+  // storagePath omitted (purged)
+};
+const purgedRes = SourceArtifactSchema.safeParse(purgedArtifact);
+assert.strictEqual(purgedRes.success, true, 'Purged SourceArtifact without storagePath must pass');
+if (purgedRes.success) {
+  assert.strictEqual(purgedRes.data.storageState, 'purged');
+  assert.strictEqual(purgedRes.data.storagePath, undefined);
+  assert.ok(purgedRes.data.purgedAt instanceof Date);
+  assert.strictEqual(purgedRes.data.retentionPolicy, 'zero_retention');
+}
+
+const invalidStorageStateArtifact = {
+  ...purgedArtifact,
+  storageState: 'non_existent_state'
+};
+assert.strictEqual(SourceArtifactSchema.safeParse(invalidStorageStateArtifact).success, false, 'Invalid storageState must fail');
+console.log('✓ Test 9c: Zero-retention purged artifact schema validation passed');
+
 // Test 10: CapabilitiesResponseSchema validation
 const validCapabilities = {
   engine: 'REA',

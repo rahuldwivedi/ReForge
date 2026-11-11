@@ -77,8 +77,32 @@ export class AnalysisProcessor extends WorkerHost {
         throw new Error(`Source artifact ${sourceArtifactId} not found`);
       }
 
-      if (!fs.existsSync(artifact.storagePath)) {
-        throw new Error(`Source artifact file missing from storage path: ${artifact.storagePath}`);
+      if (kind === 'analysis.run') {
+        if (!artifact.storagePath || !fs.existsSync(artifact.storagePath)) {
+          // If artifact was already analyzed and purged under zero-retention policy, reuse existing evidence graph
+          if (artifact.storageState === 'purged') {
+            const existingFindings = await this.analysisService.listFindings(ownerId, projectId);
+            if (existingFindings.length > 0) {
+              dbJob.progressPercent = 100;
+              dbJob.status = 'completed';
+              dbJob.stage = 'review';
+              dbJob.currentMilestone = 'Investigation complete: Artifact previously analyzed under zero-retention policy';
+              dbJob.resultRef = `evidence://${jobId}`;
+              dbJob.logs.push(
+                `[${new Date().toISOString()}] Re-analysis idempotency: Raw binary was purged under zero-retention policy. Existing evidence graph retained (${existingFindings.length} findings).`
+              );
+              await dbJob.save();
+
+              return {
+                status: 'completed',
+                jobId,
+                findingsCount: existingFindings.length,
+                resultRef: dbJob.resultRef
+              };
+            }
+          }
+          throw new Error(`Source artifact file missing from storage path: ${artifact.storagePath || 'purged'}`);
+        }
       }
 
       if (kind === 'blueprint.generate') {
@@ -170,7 +194,38 @@ export class AnalysisProcessor extends WorkerHost {
         }
         await dbJob.save();
 
-        // Step 4: Finalize Job
+        // Step 4: Phase 11 Zero-Retention Binary Purge
+        if (artifact.storagePath && fs.existsSync(artifact.storagePath)) {
+          try {
+            const otherReferences = await this.artifactModel.countDocuments({
+              _id: { $ne: artifact._id },
+              storagePath: artifact.storagePath,
+              storageState: 'stored'
+            }).exec();
+            if (otherReferences === 0) {
+              fs.unlinkSync(artifact.storagePath);
+            }
+          } catch (unlinkErr: any) {
+            this.logger.warn(`Failed to unlink purged binary ${artifact.storagePath}: ${unlinkErr.message}`);
+          }
+        }
+
+        await this.artifactModel.updateOne(
+          { _id: artifact._id },
+          {
+            $set: {
+              storageState: 'purged',
+              purgedAt: new Date()
+            },
+            $unset: {
+              storagePath: 1
+            }
+          }
+        );
+
+        dbJob.logs.push(`[${new Date().toISOString()}] Zero-retention policy: raw binary purged from storage.`);
+
+        // Step 5: Finalize Job
         dbJob.progressPercent = 100;
         dbJob.status = 'completed';
         dbJob.stage = 'review';
@@ -209,6 +264,37 @@ export class AnalysisProcessor extends WorkerHost {
       if (err.message === 'JOB_CANCELED') {
         this.logger.warn(`Job ${jobId} aborted due to cancellation request.`);
         return { status: 'canceled' };
+      }
+
+      // Phase 11: Terminal failure cleanup to prevent disk leaks on corrupt/rejected binaries
+      try {
+        if (sourceArtifactId && projectId) {
+          const failedArtifact = await this.artifactModel.findOne({ _id: sourceArtifactId, projectId }).exec();
+          if (failedArtifact && failedArtifact.storagePath && fs.existsSync(failedArtifact.storagePath)) {
+            const otherRefs = await this.artifactModel.countDocuments({
+              _id: { $ne: failedArtifact._id },
+              storagePath: failedArtifact.storagePath,
+              storageState: 'stored'
+            }).exec();
+            if (otherRefs === 0) {
+              fs.unlinkSync(failedArtifact.storagePath);
+            }
+            await this.artifactModel.updateOne(
+              { _id: failedArtifact._id },
+              {
+                $set: {
+                  storageState: 'purged',
+                  purgedAt: new Date()
+                },
+                $unset: {
+                  storagePath: 1
+                }
+              }
+            );
+          }
+        }
+      } catch (cleanupErr: any) {
+        this.logger.warn(`Failed terminal zero-retention cleanup for artifact ${sourceArtifactId}: ${cleanupErr.message}`);
       }
 
       this.logger.error(`Job ${jobId} execution failed: ${err.message}`, err.stack);

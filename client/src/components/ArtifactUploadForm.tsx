@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { api, type SourceArtifact } from '../services/api.ts';
+import { api, type SourceArtifact, type AnalysisJob } from '../services/api.ts';
 
-interface ArtifactUploadFormProps {
+export interface ArtifactUploadFormProps {
   token: string;
   projectId: string;
-  onUploadSuccess: (artifact: SourceArtifact) => void;
+  onUploadSuccess: (artifact: SourceArtifact, job?: AnalysisJob) => void;
   onCancel?: () => void;
 }
 
@@ -14,6 +14,8 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess, onCancel
   const [lawfulUseAck, setLawfulUseAck] = useState(false);
   const [rightsHolderAck, setRightsHolderAck] = useState(false);
   const [ipOwnershipAck, setIpOwnershipAck] = useState(false);
+  const [autoAnalyze, setAutoAnalyze] = useState(true);
+  const [uploadStage, setUploadStage] = useState<'idle' | 'uploading' | 'initiating_job'>('idle');
 
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -32,6 +34,7 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess, onCancel
 
     try {
       setUploading(true);
+      setUploadStage('uploading');
       setError(null);
       setUploadProgress(30);
 
@@ -42,13 +45,26 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess, onCancel
         ipOwnershipAcknowledged: true
       });
 
+      let createdJob: AnalysisJob | undefined;
+      if (autoAnalyze) {
+        setUploadStage('initiating_job');
+        try {
+          const jobRes = await api.createAnalysisJob(token, projectId, res.artifact._id, 'analysis.run');
+          createdJob = jobRes.job;
+        } catch (jobErr: any) {
+          console.warn('Auto-analysis trigger failed:', jobErr);
+          // Do not fail upload if job queueing fails; user can manually click Analyze
+        }
+      }
+
       setUploadProgress(100);
-      onUploadSuccess(res.artifact);
+      onUploadSuccess(res.artifact, createdJob);
       setFile(null);
     } catch (err: any) {
       setError(err.message || 'Artifact upload failed');
     } finally {
       setUploading(false);
+      setUploadStage('idle');
     }
   }
 
@@ -122,6 +138,26 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess, onCancel
               Selected: <strong>{file.name}</strong> ({(file.size / (1024 * 1024)).toFixed(2)} MB)
             </div>
           )}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              marginTop: '0.65rem',
+              padding: '0.45rem 0.75rem',
+              backgroundColor: 'rgba(16, 185, 129, 0.08)',
+              border: '1px solid rgba(16, 185, 129, 0.25)',
+              borderRadius: '6px',
+              fontSize: '0.75rem',
+              color: '#34d399',
+              lineHeight: 1.4
+            }}
+          >
+            <span>🛡️</span>
+            <span>
+              <strong>Ephemeral Intake Guarantee:</strong> Raw binaries are permanently purged immediately after AST investigation completes.
+            </span>
+          </div>
         </div>
 
         <div className="form-group">
@@ -182,10 +218,22 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess, onCancel
           </div>
         </div>
 
+        {/* Phase 11 / Zero-Touch Automated Analysis Option */}
+        <div style={{ marginBottom: '1.25rem' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.85rem' }}>
+            <input
+              type="checkbox"
+              checked={autoAnalyze}
+              onChange={(e) => setAutoAnalyze(e.target.checked)}
+            />
+            <span>🚀 Automatically initiate AST investigation upon upload (Recommended)</span>
+          </label>
+        </div>
+
         {uploading && (
           <div style={{ marginBottom: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
-              <span>Uploading & validating archive integrity...</span>
+              <span>{uploadStage === 'initiating_job' ? 'Starting AST investigation job...' : 'Uploading & validating archive integrity...'}</span>
               <span>{uploadProgress}%</span>
             </div>
             <div style={{ width: '100%', height: '6px', backgroundColor: 'var(--border)', borderRadius: '3px', overflow: 'hidden' }}>
@@ -211,7 +259,11 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess, onCancel
             disabled={!isFormValid || uploading}
             style={{ opacity: isFormValid && !uploading ? 1 : 0.6 }}
           >
-            {uploading ? 'Processing Intake...' : 'Submit & Verify Artifact'}
+            {uploadStage === 'initiating_job'
+              ? 'Starting Analysis...'
+              : uploading
+              ? 'Processing Intake...'
+              : 'Submit & Verify Artifact'}
           </button>
         </div>
       </form>

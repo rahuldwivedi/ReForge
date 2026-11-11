@@ -42,8 +42,17 @@ export class SourceArtifact {
   @Prop({ type: String, required: true, enum: ['uploaded', 'validated', 'rejected', 'deleted'], default: 'uploaded' })
   status!: string;
 
-  @Prop({ type: String, required: true })
-  storagePath!: string;
+  @Prop({ type: String, enum: ['stored', 'purged'], default: 'stored', index: true })
+  storageState!: 'stored' | 'purged';
+
+  @Prop({ type: String, required: false })
+  storagePath?: string;
+
+  @Prop({ type: Date, required: false })
+  purgedAt?: Date;
+
+  @Prop({ type: String, enum: ['zero_retention', 'persistent'], default: 'zero_retention' })
+  retentionPolicy!: 'zero_retention' | 'persistent';
 
   @Prop({ type: MongooseSchema.Types.Mixed, required: true })
   attestation!: {

@@ -1377,8 +1377,23 @@ export function renderDatabaseSchema(blueprint: Blueprint): string {
       const tableName = entity.name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
       lines.push(`CREATE TABLE IF NOT EXISTS ${tableName} (`);
       lines.push('  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),');
+      const seenCols = new Set<string>(['id', '_id', 'created_at', 'createdat', 'updated_at', 'updatedat']);
       for (const attr of entity.attributes) {
         const colName = attr.name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+        
+        // CRITICAL FIX: Skip columns that duplicate the primary key or standard audit timestamps
+        if (
+          colName === 'id' ||
+          colName === '_id' ||
+          colName === 'created_at' ||
+          colName === 'createdat' ||
+          colName === 'updated_at' ||
+          colName === 'updatedat' ||
+          seenCols.has(colName)
+        ) {
+          continue;
+        }
+        seenCols.add(colName);
         const colType = attr.type === 'number' ? 'INTEGER' : attr.type === 'boolean' ? 'BOOLEAN' : attr.type === 'date' ? 'TIMESTAMPTZ' : 'VARCHAR(255)';
         const nullable = attr.required ? 'NOT NULL' : '';
         lines.push(`  ${colName} ${colType} ${nullable},`.replace(/\s+,/, ','));
