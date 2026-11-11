@@ -1,16 +1,20 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
-import { Injectable, Logger, Inject } from '@nestjs/common';
+import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AnalysisJobModel, AnalysisJobDocument } from './schemas/analysis-job.schema.js';
 import { SourceArtifact, SourceArtifactDocument } from '../sources/schemas/source-artifact.schema.js';
 import { AnalysisService } from '../analysis/analysis.service.js';
+import { BlueprintService } from '../blueprint/blueprint.service.js';
 import { canTransitionJob } from '@reforge/core';
 import * as fs from 'node:fs';
 import { runWithCorrelationId } from '../observability/correlation-context.js';
 
-@Processor('analysis-jobs')
+@Processor('analysis-jobs', {
+  lockDuration: 300000,
+  stalledInterval: 60000
+})
 @Injectable()
 export class AnalysisProcessor extends WorkerHost {
   private readonly logger = new Logger(AnalysisProcessor.name);
@@ -21,7 +25,9 @@ export class AnalysisProcessor extends WorkerHost {
     @InjectModel(SourceArtifact.name)
     private readonly artifactModel: Model<SourceArtifactDocument>,
     @Inject(AnalysisService)
-    private readonly analysisService: AnalysisService
+    private readonly analysisService: AnalysisService,
+    @Inject(forwardRef(() => BlueprintService))
+    private readonly blueprintService: BlueprintService
   ) {
     super();
   }
@@ -75,7 +81,67 @@ export class AnalysisProcessor extends WorkerHost {
         throw new Error(`Source artifact file missing from storage path: ${artifact.storagePath}`);
       }
 
-      if (kind === 'analysis.run') {
+      if (kind === 'blueprint.generate') {
+        const payload = bullJob.data.payload || {};
+
+        // Stage 1: Identity Triage
+        await this.checkCancellation(jobId);
+        dbJob.stage = 'identity_triage';
+        dbJob.progressPercent = 20;
+        dbJob.currentMilestone = 'Verifying binary identity and empirical package manifest';
+        dbJob.logs.push(`[${new Date().toISOString()}] Stage 0: Identity triage and manifest verification`);
+        await dbJob.save();
+
+        // Stage 2: Noise Filtering
+        await this.checkCancellation(jobId);
+        dbJob.stage = 'noise_filtering';
+        dbJob.progressPercent = 40;
+        dbJob.currentMilestone = 'Filtering OS and framework boilerplate from feature candidates';
+        dbJob.logs.push(`[${new Date().toISOString()}] Stage 1: Noise filtering OS primitives`);
+        await dbJob.save();
+
+        // Stage 3: Capability Induction
+        await this.checkCancellation(jobId);
+        dbJob.stage = 'capability_induction';
+        dbJob.progressPercent = 60;
+        dbJob.currentMilestone = 'Synthesizing application domain capabilities and architecture';
+        dbJob.logs.push(`[${new Date().toISOString()}] Stage 2: Capability induction and blueprint assembly`);
+        await dbJob.save();
+
+        const result = await this.blueprintService.generateBlueprint(ownerId, projectId, payload);
+
+        // Stage 4: Schema Synthesis
+        await this.checkCancellation(jobId);
+        dbJob.stage = 'schema_synthesis';
+        dbJob.progressPercent = 80;
+        dbJob.currentMilestone = 'Generating dynamic entity schemas and API contracts';
+        dbJob.logs.push(`[${new Date().toISOString()}] Stage 3: Dynamic entity schema synthesized`);
+        await dbJob.save();
+
+        // Stage 5: Doc Rendering
+        await this.checkCancellation(jobId);
+        dbJob.stage = 'doc_rendering';
+        dbJob.progressPercent = 90;
+        dbJob.currentMilestone = 'Rendering dual-perspective architecture documentation';
+        dbJob.logs.push(`[${new Date().toISOString()}] Stage 4: Architecture documentation rendered`);
+        await dbJob.save();
+
+        // Finalize
+        dbJob.stage = 'completed';
+        dbJob.status = 'completed';
+        dbJob.progressPercent = 100;
+        dbJob.currentMilestone = `Blueprint generation complete: ${result.blueprint.blueprintId}`;
+        dbJob.resultRef = result.blueprint.blueprintId;
+        dbJob.logs.push(`[${new Date().toISOString()}] Blueprint generated successfully: ${result.blueprint.blueprintId}`);
+        await dbJob.save();
+
+        return {
+          status: 'completed',
+          jobId,
+          blueprintId: result.blueprint.blueprintId,
+          quality: result.qualityReport
+        };
+      } else if (kind === 'analysis.run') {
         // Step 2: Spawning REA 6.9.0 static analysis
         await this.checkCancellation(jobId);
         dbJob.progressPercent = 50;

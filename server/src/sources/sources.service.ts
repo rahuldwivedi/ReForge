@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException, ForbiddenException, Inject } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException, Inject, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as fs from 'node:fs';
@@ -7,6 +7,9 @@ import * as crypto from 'node:crypto';
 import { SourceArtifact, SourceArtifactDocument } from './schemas/source-artifact.schema.js';
 import { FindingModel, FindingDocument } from '../analysis/schemas/finding.schema.js';
 import { EvidenceRecordModel, EvidenceRecordDocument } from '../analysis/schemas/evidence-record.schema.js';
+import { BlueprintModel, BlueprintDocument } from '../blueprint/schemas/blueprint.schema.js';
+import { BlueprintExportModel, BlueprintExportDocument } from '../blueprint/schemas/blueprint-export.schema.js';
+import { ProgressTrackerModel, ProgressTrackerDocument } from '../blueprint/schemas/progress-tracker.schema.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { ArchiveInspector } from './archive-inspector.js';
 import { AuthorizationAttestationSchema } from '@reforge/contracts';
@@ -25,7 +28,13 @@ export class SourcesService {
     @InjectModel(EvidenceRecordModel.name)
     private readonly evidenceModel: Model<EvidenceRecordDocument>,
     @Inject(ProjectsService)
-    private readonly projectsService: ProjectsService
+    private readonly projectsService: ProjectsService,
+    @Optional() @InjectModel(BlueprintModel.name)
+    private readonly blueprintModel?: Model<BlueprintDocument>,
+    @Optional() @InjectModel(BlueprintExportModel.name)
+    private readonly exportModel?: Model<BlueprintExportDocument>,
+    @Optional() @InjectModel(ProgressTrackerModel.name)
+    private readonly trackerModel?: Model<ProgressTrackerDocument>
   ) {
     const root = getProjectRoot();
     this.storageRoot = path.resolve(root, 'storage', 'artifacts');
@@ -130,6 +139,47 @@ export class SourcesService {
     // Cascade delete all findings and evidence records produced from this artifact
     await this.findingModel.deleteMany({ sourceArtifactId: artifactId, projectId }).exec();
     await this.evidenceModel.deleteMany({ sourceArtifactId: artifactId, projectId }).exec();
+
+    // Cascade delete any blueprints (and exports/trackers/disk files) produced from this artifact
+    if (this.blueprintModel) {
+      const activeRemaining = await this.artifactModel.countDocuments({
+        projectId,
+        status: { $ne: 'deleted' },
+        _id: { $ne: artifact._id }
+      }).exec();
+
+      const query: any = activeRemaining === 0
+        ? { projectId }
+        : { projectId, 'source.sha256': artifact.sha256 };
+
+      const orphanBps = await this.blueprintModel.find(query).exec();
+      const exportsDir = path.resolve(getProjectRoot(), 'storage', 'exports');
+
+      for (const bp of orphanBps) {
+        const targetIds = Array.from(new Set([bp.blueprintId, bp._id.toString()]));
+        if (this.exportModel) {
+          const exports = await this.exportModel.find({ projectId, blueprintId: { $in: targetIds } }).exec();
+          for (const exp of exports) {
+            if (exp.storagePath && fs.existsSync(exp.storagePath)) {
+              try { fs.unlinkSync(exp.storagePath); } catch {}
+            }
+            const zipPath = path.join(exportsDir, `${exp.exportId}.zip`);
+            if (fs.existsSync(zipPath)) {
+              try { fs.unlinkSync(zipPath); } catch {}
+            }
+            const folderPath = path.join(exportsDir, exp.exportId);
+            if (fs.existsSync(folderPath)) {
+              try { fs.rmSync(folderPath, { recursive: true, force: true }); } catch {}
+            }
+          }
+          await this.exportModel.deleteMany({ projectId, blueprintId: { $in: targetIds } }).exec();
+        }
+        if (this.trackerModel) {
+          await this.trackerModel.deleteMany({ projectId, blueprintId: { $in: targetIds } }).exec();
+        }
+        await this.blueprintModel.deleteOne({ _id: bp._id }).exec();
+      }
+    }
 
     return artifact;
   }

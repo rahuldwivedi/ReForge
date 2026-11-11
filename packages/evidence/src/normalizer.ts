@@ -29,7 +29,18 @@ interface MakeEvidenceOptions {
   symbol?: string;
   startOffset?: number;
   endOffset?: number;
-  observationType?: 'ast_export' | 'string_literal' | 'ipc_channel' | 'network_call' | 'config_manifest';
+  observationType?:
+    | 'ast_export'
+    | 'string_literal'
+    | 'ipc_channel'
+    | 'network_call'
+    | 'config_manifest'
+    | 'android_permission'
+    | 'android_activity'
+    | 'android_service'
+    | 'android_receiver'
+    | 'android_provider'
+    | string;
   tool?: string;
   toolVersion?: string;
   digest?: string;
@@ -133,6 +144,93 @@ export function normalizeReaEvidence(
   for (const record of records) {
     if (Array.isArray(record?.limitations)) {
       warnings.push(...record.limitations);
+    }
+
+    // Ingest native REA JADX findings when permissions or components are present
+    const normalizedResult = record?.normalized_result;
+    const hasJadxPermissions = Array.isArray(normalizedResult?.permissions) && normalizedResult.permissions.length > 0;
+    const hasJadxComponents = Array.isArray(normalizedResult?.components?.items) && normalizedResult.components.items.length > 0;
+
+    if (hasJadxPermissions || hasJadxComponents) {
+      if (hasJadxPermissions) {
+        for (const perm of normalizedResult.permissions) {
+          const permStr = String(perm || '').trim();
+          if (!permStr) continue;
+
+          const ev = mkEv({
+            filePath: 'AndroidManifest.xml',
+            symbol: permStr,
+            observationType: 'android_permission',
+            dataSnippet: JSON.stringify({ permission: permStr }, null, 2),
+            tool: 'REA',
+            toolVersion: '6.9.0'
+          });
+
+          mkFi({
+            category: 'security',
+            title: `Permission: ${permStr}`,
+            statement: `Android application declares permission "${permStr}".`,
+            epistemicStatus: 'observed',
+            confidence: 1.0,
+            confidenceBasis: 'Observed declared permission in AndroidManifest.xml via REA JADX analysis',
+            evidenceIds: [ev.evidenceId]
+          });
+        }
+      }
+
+      if (hasJadxComponents) {
+        for (const comp of normalizedResult.components.items) {
+          const declaredName = comp?.declared_name || comp?.name || 'unknown-component';
+          const kind = (comp?.kind || 'component').toLowerCase();
+          const exported = comp?.exported;
+          const actions: string[] = Array.isArray(comp?.actions) ? comp.actions : [];
+          const location = comp?.location || {};
+          const startLine = typeof location.line === 'number' && location.line >= 0 ? location.line : undefined;
+          const offset = typeof location.offset === 'number' && location.offset >= 0 ? location.offset : undefined;
+
+          if (actions.includes('android.intent.action.MAIN')) {
+            entrypointsSet.add(declaredName);
+          }
+
+          const ev = mkEv({
+            filePath: 'AndroidManifest.xml',
+            symbol: declaredName,
+            startOffset: startLine ?? offset,
+            observationType: `android_${kind}`,
+            dataSnippet: JSON.stringify(comp, null, 2),
+            tool: 'REA',
+            toolVersion: '6.9.0'
+          });
+
+          const category: FindingCategory = kind === 'activity' ? 'screen' : 'feature';
+          const exportStr = exported !== undefined && exported !== null ? ` (exported: ${exported})` : '';
+
+          mkFi({
+            category,
+            title: `Android ${kind}: ${declaredName}`,
+            statement: `Android ${kind} "${declaredName}" declared${exportStr}.`,
+            epistemicStatus: 'observed',
+            confidence: 1.0,
+            confidenceBasis: `Observed declared ${kind} in AndroidManifest.xml via REA JADX analysis`,
+            evidenceIds: [ev.evidenceId]
+          });
+
+          for (const action of actions) {
+            const actionStr = String(action || '').trim();
+            if (!actionStr) continue;
+
+            mkFi({
+              category: 'api',
+              title: `Intent Action: ${actionStr}`,
+              statement: `Intent action filter "${actionStr}" registered for Android component "${declaredName}".`,
+              epistemicStatus: 'observed',
+              confidence: 1.0,
+              confidenceBasis: `Observed intent-filter action in AndroidManifest.xml for ${declaredName}`,
+              evidenceIds: [ev.evidenceId]
+            });
+          }
+        }
+      }
     }
 
     const graph = record?.normalized_result?.graph;

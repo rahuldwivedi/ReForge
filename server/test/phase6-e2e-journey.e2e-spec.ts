@@ -199,7 +199,7 @@ describe('ReForge Phase 6.3 Unified E2E User Journey', () => {
 
   it('5. Blueprint generation', async () => {
     const res = await request(app.getHttpServer())
-      .post(`/api/v1/projects/${projectId}/blueprints/generate`)
+      .post(`/api/v1/projects/${projectId}/blueprints/generate?async=false`)
       .set('Authorization', `Bearer ${token}`)
       .send({
         sourceArtifactId: artifactId,

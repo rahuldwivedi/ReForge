@@ -1,8 +1,10 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { BlueprintModel, BlueprintModelSchema } from './schemas/blueprint.schema.js';
 import { BlueprintExportModel, BlueprintExportModelSchema } from './schemas/blueprint-export.schema.js';
 import { ProgressTrackerModel, ProgressTrackerModelSchema } from './schemas/progress-tracker.schema.js';
+import { SourceArtifact, SourceArtifactModelSchema } from '../sources/schemas/source-artifact.schema.js';
+import { Project, ProjectSchema } from '../projects/schemas/project.schema.js';
 import { BlueprintService } from './blueprint.service.js';
 import { BlueprintExportService } from './blueprint-export.service.js';
 import { ProgressTrackerService } from './progress-tracker.service.js';
@@ -22,13 +24,15 @@ import { AIModule } from '../ai/ai.module.js';
     MongooseModule.forFeature([
       { name: BlueprintModel.name, schema: BlueprintModelSchema },
       { name: BlueprintExportModel.name, schema: BlueprintExportModelSchema },
-      { name: ProgressTrackerModel.name, schema: ProgressTrackerModelSchema }
+      { name: ProgressTrackerModel.name, schema: ProgressTrackerModelSchema },
+      { name: SourceArtifact.name, schema: SourceArtifactModelSchema },
+      { name: Project.name, schema: ProjectSchema }
     ]),
     ProjectsModule,
     AnalysisModule,
     SourcesModule,
     AuthModule,
-    JobsModule,
+    forwardRef(() => JobsModule),
     AIModule
   ],
   controllers: [

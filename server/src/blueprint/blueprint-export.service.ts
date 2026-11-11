@@ -18,8 +18,15 @@ import { pipeline } from 'node:stream/promises';
 import { ZipWriter } from './zip-wrapper.js';
 import { Readable } from 'node:stream';
 
+import { getProjectRoot } from '../jobs/redis-connection.js';
+
 export interface ExportBlueprintDto {
   blueprintId: string;
+  force?: boolean;
+}
+
+export interface GenerateExportOptions {
+  force?: boolean;
 }
 
 export interface ExportManifest {
@@ -56,7 +63,7 @@ export class BlueprintExportService implements OnModuleInit {
     @Inject(SourcesService)
     private readonly sourcesService: SourcesService
   ) {
-    this.exportsDir = path.resolve(process.cwd(), 'storage', 'exports');
+    this.exportsDir = path.resolve(getProjectRoot(), 'storage', 'exports');
     if (!fs.existsSync(this.exportsDir)) {
       fs.mkdirSync(this.exportsDir, { recursive: true });
     }
@@ -77,7 +84,8 @@ export class BlueprintExportService implements OnModuleInit {
   async generateExport(
     ownerId: string,
     projectId: string,
-    dto: ExportBlueprintDto
+    dto: ExportBlueprintDto,
+    options?: GenerateExportOptions
   ): Promise<{ exportId: string; status: string }> {
     // Verify project ownership
     await this.projectsService.findById(ownerId, projectId);
@@ -85,21 +93,63 @@ export class BlueprintExportService implements OnModuleInit {
     // Get the blueprint
     const blueprintDoc = await this.blueprintService.getBlueprint(ownerId, projectId, dto.blueprintId);
 
+    const isForce = dto.force === true || options?.force === true;
+
+    // Remove any stale exports on disk for older revisions of this blueprint
+    const olderRevisionExports = await this.exportModel
+      .find({
+        projectId,
+        blueprintId: blueprintDoc.blueprintId,
+        blueprintRevision: { $ne: blueprintDoc.revision }
+      })
+      .exec();
+
+    for (const stale of olderRevisionExports) {
+      if (stale.storagePath && fs.existsSync(stale.storagePath)) {
+        try { fs.unlinkSync(stale.storagePath); } catch {}
+      }
+      const staleZip = path.join(this.exportsDir, `${stale.exportId}.zip`);
+      if (fs.existsSync(staleZip)) {
+        try { fs.unlinkSync(staleZip); } catch {}
+      }
+      const staleFolder = path.join(this.exportsDir, stale.exportId);
+      if (fs.existsSync(staleFolder)) {
+        try { fs.rmSync(staleFolder, { recursive: true, force: true }); } catch {}
+      }
+      await this.exportModel.deleteOne({ _id: stale._id }).exec();
+    }
+
     // Check if export already exists for this blueprint revision
     const existingExport = await this.exportModel
       .findOne({ projectId, blueprintId: blueprintDoc.blueprintId, blueprintRevision: blueprintDoc.revision })
       .exec();
 
     if (existingExport) {
-      // Return existing export if completed
-      if (existingExport.status === 'completed') {
-        return { exportId: existingExport.exportId, status: existingExport.status };
+      if (isForce) {
+        if (existingExport.storagePath && fs.existsSync(existingExport.storagePath)) {
+          try { fs.unlinkSync(existingExport.storagePath); } catch {}
+        }
+        const existingZip = path.join(this.exportsDir, `${existingExport.exportId}.zip`);
+        if (fs.existsSync(existingZip)) {
+          try { fs.unlinkSync(existingZip); } catch {}
+        }
+        const existingFolder = path.join(this.exportsDir, existingExport.exportId);
+        if (fs.existsSync(existingFolder)) {
+          try { fs.rmSync(existingFolder, { recursive: true, force: true }); } catch {}
+        }
+        await this.exportModel.deleteOne({ _id: existingExport._id }).exec();
+      } else {
+        // Return existing export if completed and file exists on disk (or storagePath unset)
+        if (existingExport.status === 'completed') {
+          if (!existingExport.storagePath || fs.existsSync(existingExport.storagePath)) {
+            return { exportId: existingExport.exportId, status: existingExport.status };
+          }
+          // Stale completed record without file on disk; purge and regenerate
+          await this.exportModel.deleteOne({ _id: existingExport._id }).exec();
+        } else if (existingExport.status === 'generating' || existingExport.status === 'pending') {
+          return { exportId: existingExport.exportId, status: existingExport.status };
+        }
       }
-      // If still generating, return that
-      if (existingExport.status === 'generating' || existingExport.status === 'pending') {
-        return { exportId: existingExport.exportId, status: existingExport.status };
-      }
-      // If failed, we can retry by updating status
     }
 
     // Create new export record
@@ -216,12 +266,18 @@ private async processExport(
       exportDoc.fileSizeBytes = zipBuffer.length;
       exportDoc.manifest = manifest;
       exportDoc.completedAt = new Date();
-      await exportDoc.save();
+      const docExists = await this.exportModel.exists({ _id: exportDoc._id });
+      if (docExists) {
+        await exportDoc.save();
+      }
     } catch (err: any) {
-      exportDoc.status = 'failed';
-      exportDoc.errorMessage = err.message;
-      await exportDoc.save();
-      throw err;
+      const docExists = await this.exportModel.exists({ _id: exportDoc._id }).catch(() => null);
+      if (docExists) {
+        exportDoc.status = 'failed';
+        exportDoc.errorMessage = err.message;
+        await exportDoc.save().catch(() => {});
+        throw err;
+      }
     } finally {
       // Clean up temporary export directory
       if (fs.existsSync(exportPath)) {

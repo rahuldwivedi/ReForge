@@ -624,7 +624,7 @@ describe('ReForge Phase 7 Multi-Format Intake, Isolation & E2E Suite', () => {
 
     it('generates modernization blueprint including multi-format findings', async () => {
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectId}/blueprints/generate`)
+        .post(`/api/v1/projects/${projectId}/blueprints/generate?async=false`)
         .set('Authorization', `Bearer ${userToken}`)
         .send({
           sourceArtifactId: uploadedArtifacts.apk._id,

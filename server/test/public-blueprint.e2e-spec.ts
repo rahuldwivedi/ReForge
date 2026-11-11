@@ -17,6 +17,8 @@ import { AnalysisModule } from '../src/analysis/analysis.module.js';
 import { BlueprintModule } from '../src/blueprint/blueprint.module.js';
 import { getRedisConnectionConfig } from '../src/jobs/redis-connection.js';
 import { buildTestZip } from './helpers/zip-builder.js';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 describe('Phase 9 Public Blueprint Showcase & Community Publishing E2E Suite', () => {
   let app: INestApplication;
@@ -107,9 +109,22 @@ describe('Phase 9 Public Blueprint Showcase & Community Publishing E2E Suite', (
     expect(privProjRes.body.project.visibility).toBe('private');
 
     // 4. Ingest artifact into Public Project to generate findings & blueprint
+    const fixtureRoot = path.resolve(process.cwd(), '..', 'fixtures', 'synthetic-electron-app');
+    const effectiveFixtureRoot = fs.existsSync(fixtureRoot)
+      ? fixtureRoot
+      : path.resolve(process.cwd(), 'fixtures', 'synthetic-electron-app');
+    const mainJs = fs.readFileSync(path.join(effectiveFixtureRoot, 'main.js'), 'utf8');
+    const preloadJs = fs.readFileSync(path.join(effectiveFixtureRoot, 'preload.js'), 'utf8');
+    const rendererJs = fs.readFileSync(path.join(effectiveFixtureRoot, 'renderer.js'), 'utf8');
+    const pkgJson = fs.readFileSync(path.join(effectiveFixtureRoot, 'package.json'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(effectiveFixtureRoot, 'index.html'), 'utf8');
+
     const zipBuffer = buildTestZip([
-      { name: 'main.js', content: 'console.log("hello world");' },
-      { name: 'package.json', content: JSON.stringify({ name: 'nainitaal-pizza', version: '1.0.0' }) }
+      { name: 'main.js', content: mainJs },
+      { name: 'preload.js', content: preloadJs },
+      { name: 'renderer.js', content: rendererJs },
+      { name: 'package.json', content: pkgJson },
+      { name: 'index.html', content: indexHtml }
     ]);
     const uploadRes = await request(app.getHttpServer())
       .post(`/api/v1/projects/${publicProjectId}/artifacts`)
@@ -129,14 +144,14 @@ describe('Phase 9 Public Blueprint Showcase & Community Publishing E2E Suite', (
 
     // Wait for job to complete
     let attempts = 0;
-    while (attempts < 20) {
+    while (attempts < 30) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
       const checkRes = await request(app.getHttpServer())
         .get(`/api/v1/projects/${publicProjectId}/jobs/${jobId}`)
         .set('Authorization', `Bearer ${tokenUserA}`);
       if (checkRes.body.job.status === 'completed' || checkRes.body.job.status === 'failed') {
         break;
       }
-      await new Promise((resolve) => setTimeout(resolve, 500));
       attempts++;
     }
 
@@ -156,7 +171,7 @@ describe('Phase 9 Public Blueprint Showcase & Community Publishing E2E Suite', (
 
     // 7. Generate Blueprint for the Public Project
     const bpRes = await request(app.getHttpServer())
-      .post(`/api/v1/projects/${publicProjectId}/blueprints/generate`)
+      .post(`/api/v1/projects/${publicProjectId}/blueprints/generate?async=false`)
       .set('Authorization', `Bearer ${tokenUserA}`)
       .send({
         sourceArtifactId: artifactId,

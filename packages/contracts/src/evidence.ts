@@ -17,8 +17,13 @@ export const EvidenceRecordSchema = z.object({
     'string_literal',
     'ipc_channel',
     'network_call',
-    'config_manifest'
-  ]),
+    'config_manifest',
+    'android_permission',
+    'android_activity',
+    'android_service',
+    'android_receiver',
+    'android_provider'
+  ]).or(z.string()),
   tool: z.string().min(1),
   toolVersion: z.string().min(1),
   digest: z.string().regex(/^[a-f0-9]{64}$/, 'digest must be SHA-256'),

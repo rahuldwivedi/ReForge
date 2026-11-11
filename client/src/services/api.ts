@@ -709,14 +709,17 @@ export const api = {
   },
 
   // Blueprint API methods
-  async generateBlueprint(token: string, projectId: string, data: GenerateBlueprintDto): Promise<{
-    blueprintId: string;
-    quality: BlueprintValidation;
-    fingerprint: string;
-    warnings: string[];
+  async generateBlueprint(token: string, projectId: string, data: GenerateBlueprintDto, options?: { async?: boolean }): Promise<{
+    jobId?: string;
+    status?: string;
+    blueprintId?: string;
+    quality?: BlueprintValidation;
+    fingerprint?: string;
+    warnings?: string[];
     message: string;
   }> {
-    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/generate`, {
+    const query = options?.async !== undefined ? `?async=${options.async}` : '';
+    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/generate${query}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

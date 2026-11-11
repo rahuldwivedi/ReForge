@@ -198,7 +198,7 @@ describe('ReForge Phase 6.4 Security Testing', () => {
 
     // Generate blueprint
     const blueprintRes = await request(app.getHttpServer())
-      .post(`/api/v1/projects/${projectAId}/blueprints/generate`)
+      .post(`/api/v1/projects/${projectAId}/blueprints/generate?async=false`)
       .set('Authorization', `Bearer ${tokenUserA}`)
       .send({
         sourceArtifactId: artifactAId,
@@ -635,7 +635,7 @@ describe('ReForge Phase 6.4 Security Testing', () => {
       // We test by generating a blueprint with a finding that contains injection text
       // The blueprint should sanitize/escape the content
       const blueprintRes = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectAId}/blueprints/generate`)
+        .post(`/api/v1/projects/${projectAId}/blueprints/generate?async=false`)
         .set('Authorization', `Bearer ${tokenUserA}`)
         .send({
           sourceArtifactId: artifactAId,
@@ -935,7 +935,7 @@ it('configures security headers and attempts to disable information disclosure',
         // Since we can't easily inject into existing findings, we test that
         // the blueprint generation handles arbitrary content safely
         const res = await request(app.getHttpServer())
-          .post(`/api/v1/projects/${projectAId}/blueprints/generate`)
+          .post(`/api/v1/projects/${projectAId}/blueprints/generate?async=false`)
           .set('Authorization', `Bearer ${tokenUserA}`)
           .send({
             sourceArtifactId: artifactAId,

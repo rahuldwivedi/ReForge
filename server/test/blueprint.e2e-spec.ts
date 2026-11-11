@@ -211,9 +211,56 @@ describe('ReForge Phase 4 Blueprint Generation & Security E2E Suite', () => {
   });
 
   describe('Blueprint Generation', () => {
-    it('generates a blueprint from accepted findings', async () => {
+    it('enqueues asynchronous blueprint generation (202 Accepted) and processes job to completion', async () => {
       const res = await request(app.getHttpServer())
         .post(`/api/v1/projects/${projectAId}/blueprints/generate`)
+        .set('Authorization', `Bearer ${tokenUserA}`)
+        .send({
+          sourceArtifactId: artifactAId,
+          reviewedFindingIds: [acceptedFindingId],
+          generationOptions: { deterministic: true }
+        });
+
+      expect(res.status).toBe(202);
+      expect(res.body.jobId).toBeDefined();
+      expect(res.body.status).toBe('queued');
+      expect(res.body.message).toContain('initiated');
+
+      // Poll job until completed
+      const pollStart = Date.now();
+      let jobState = res.body.status;
+      let finalJob: any = null;
+
+      while (Date.now() - pollStart < 15000) {
+        const jobRes = await request(app.getHttpServer())
+          .get(`/api/v1/projects/${projectAId}/jobs/${res.body.jobId}`)
+          .set('Authorization', `Bearer ${tokenUserA}`);
+
+        if (jobRes.status === 200 && (jobRes.body.job?.status === 'completed' || jobRes.body.job?.status === 'failed')) {
+          finalJob = jobRes.body.job;
+          jobState = jobRes.body.job.status;
+          break;
+        }
+        await new Promise(r => setTimeout(r, 200));
+      }
+
+      expect(jobState).toBe('completed');
+      expect(finalJob).toBeDefined();
+      expect(finalJob.stage).toBe('completed');
+      expect(finalJob.progressPercent).toBe(100);
+      expect(finalJob.resultRef).toBeDefined();
+
+      // Verify the generated blueprint exists
+      const bpRes = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${projectAId}/blueprints/${finalJob.resultRef}`)
+        .set('Authorization', `Bearer ${tokenUserA}`);
+      expect(bpRes.status).toBe(200);
+      expect(bpRes.body.blueprint.blueprintId).toBe(finalJob.resultRef);
+    });
+
+    it('generates a blueprint synchronously from accepted findings with ?async=false', async () => {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectAId}/blueprints/generate?async=false`)
         .set('Authorization', `Bearer ${tokenUserA}`)
         .send({
           sourceArtifactId: artifactAId,
@@ -248,7 +295,7 @@ describe('ReForge Phase 4 Blueprint Generation & Security E2E Suite', () => {
       
       // Try to generate with a rejected finding
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectAId}/blueprints/generate`)
+        .post(`/api/v1/projects/${projectAId}/blueprints/generate?async=false`)
         .set('Authorization', `Bearer ${tokenUserA}`)
         .send({
           sourceArtifactId: artifactAId,
@@ -262,7 +309,7 @@ describe('ReForge Phase 4 Blueprint Generation & Security E2E Suite', () => {
 
     it('rejects generation with unknown finding IDs', async () => {
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectAId}/blueprints/generate`)
+        .post(`/api/v1/projects/${projectAId}/blueprints/generate?async=false`)
         .set('Authorization', `Bearer ${tokenUserA}`)
         .send({
           sourceArtifactId: artifactAId,
@@ -275,7 +322,7 @@ describe('ReForge Phase 4 Blueprint Generation & Security E2E Suite', () => {
 
     it('rejects generation for another user\'s project', async () => {
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectBId}/blueprints/generate`)
+        .post(`/api/v1/projects/${projectBId}/blueprints/generate?async=false`)
         .set('Authorization', `Bearer ${tokenUserA}`)
         .send({
           sourceArtifactId: artifactAId,
@@ -400,7 +447,12 @@ describe('ReForge Phase 4 Blueprint Generation & Security E2E Suite', () => {
   });
 
   describe('Blueprint Deletion Behavior', () => {
-    it('deletes blueprint successfully', async () => {
+    it('deletes blueprint successfully with cascade deletion of exports, progress trackers and files', async () => {
+      // Generate export before deleting
+      await request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectAId}/blueprints/${blueprintAId}/exports`)
+        .set('Authorization', `Bearer ${tokenUserA}`);
+
       const res = await request(app.getHttpServer())
         .delete(`/api/v1/projects/${projectAId}/blueprints/${blueprintAId}`)
         .set('Authorization', `Bearer ${tokenUserA}`);
@@ -413,6 +465,18 @@ describe('ReForge Phase 4 Blueprint Generation & Security E2E Suite', () => {
         .set('Authorization', `Bearer ${tokenUserA}`);
 
       expect(getRes.status).toBe(404);
+
+      const exportsRes = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${projectAId}/blueprints/${blueprintAId}/exports`)
+        .set('Authorization', `Bearer ${tokenUserA}`);
+
+      expect(exportsRes.body.exports).toEqual([]);
+
+      const trackerRes = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${projectAId}/blueprints/${blueprintAId}/tracker`)
+        .set('Authorization', `Bearer ${tokenUserA}`);
+
+      expect(trackerRes.status).toBe(404);
     });
 
     it('rejects deleting another user\'s blueprint', async () => {
@@ -422,6 +486,16 @@ describe('ReForge Phase 4 Blueprint Generation & Security E2E Suite', () => {
 
       expect(res.status).toBe(404);
     });
+
+    it('purges orphan blueprints successfully via DELETE /orphans', async () => {
+      const res = await request(app.getHttpServer())
+        .delete(`/api/v1/projects/${projectAId}/blueprints/orphans`)
+        .set('Authorization', `Bearer ${tokenUserA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.deletedBlueprints).toBeDefined();
+    });
   });
 
   describe('Blueprint Concurrency & Idempotency', () => {
@@ -429,7 +503,7 @@ describe('ReForge Phase 4 Blueprint Generation & Security E2E Suite', () => {
       // Make concurrent requests with identical inputs
       const promises = Array(3).fill(null).map(() =>
         request(app.getHttpServer())
-          .post(`/api/v1/projects/${projectAId}/blueprints/generate`)
+          .post(`/api/v1/projects/${projectAId}/blueprints/generate?async=false`)
           .set('Authorization', `Bearer ${tokenUserA}`)
           .send({
             sourceArtifactId: artifactAId,

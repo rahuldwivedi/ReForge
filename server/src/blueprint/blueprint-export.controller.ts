@@ -28,9 +28,16 @@ export class BlueprintExportController {
   async generateExport(
     @Param('projectId') projectId: string,
     @Param('blueprintId') blueprintId: string,
+    @Body() body: any,
     @Req() req: any
   ) {
-    const result = await this.exportService.generateExport(req.user.id, projectId, { blueprintId });
+    const force = body?.force === true || req.query?.force === 'true';
+    const result = await this.exportService.generateExport(
+      req.user.id,
+      projectId,
+      { blueprintId, force },
+      { force }
+    );
     return {
       exportId: result.exportId,
       status: result.status,

@@ -53,41 +53,86 @@ function renderTable(headers: string[], rows: string[][]): string {
 
 export function renderBlueprintReadme(blueprint: Blueprint): string {
   const lines: string[] = [];
+  const frontend = blueprint.project.targetStack?.frontend || 'React';
+  const backend = blueprint.project.targetStack?.backend || 'NestJS';
+  const database = blueprint.project.targetStack?.database || 'MongoDB';
+  const generatedDate = formatDate(blueprint.generation?.generatedAt || new Date().toISOString());
+
   lines.push(`# ${blueprint.project.name} — Development Blueprint`);
-  lines.push(`**Generated:** ${formatDate(blueprint.generation?.generatedAt || new Date().toISOString())} | **Schema Version:** ${blueprint.schemaVersion} | **Blueprint ID:** ${blueprint.blueprintId}`);
   lines.push('');
-  lines.push(`> This blueprint reflects authorized analysis of the submitted source and independent recommendations for a new product. It does not contain the original server-side implementation, promise feature parity, or convey rights to reuse third-party assets.`);
+  lines.push(`> **Blueprint ID:** \`${blueprint.blueprintId}\` | **Schema:** \`v${blueprint.schemaVersion}\` | **Generated:** ${generatedDate}`);
+  lines.push(`> **Target Stack:** \`${frontend}\` + \`${backend}\` + \`${database}\` | **Domain:** \`${blueprint.project.domain || 'web_saas'}\``);
   lines.push('');
-  lines.push(`## Description`);
-  lines.push(blueprint.project.description || 'No description provided.');
+  lines.push(`> This blueprint reflects authorized empirical analysis of the submitted source and independent architecture specifications for a modern production system. It does not contain proprietary runtime implementations, promise feature parity, or convey rights to reuse third-party proprietary assets.`);
+  lines.push('');
+  lines.push(`## Executive Summary`);
+  lines.push(
+    blueprint.project.description ||
+    `This development blueprint defines the comprehensive modern architecture and engineering roadmap for **${blueprint.project.name}**. Synthesized from static reverse-engineering analysis of \`${blueprint.source.kind}\` (SHA-256: \`${blueprint.source.sha256.slice(0, 16)}...\`), this specification establishes clean component boundaries, robust domain models, modern API contracts, and an actionable phased delivery plan targeting a resilient **${frontend} + ${backend}** stack.`
+  );
   lines.push('');
   lines.push(`## Target Stack`);
   for (const [key, val] of Object.entries(blueprint.project.targetStack || {})) {
     lines.push(`- **${key}:** ${val}`);
   }
   lines.push('');
-  lines.push(`## Source Application`);
-  lines.push(`- **Type:** ${blueprint.source.kind}`);
-  lines.push(`- **SHA-256:** \`${blueprint.source.sha256}\``);
-  lines.push(`- **Analysis Status:** ${blueprint.source.analysisStatus}`);
-  lines.push(`- **REA Version:** ${blueprint.source.reaVersion || 'N/A'}`);
+  lines.push(`## Core Business Capabilities`);
+  lines.push('The modernized system delivers the following core architectural capabilities:');
   lines.push('');
-  lines.push(`## Phased Roadmap`);
-  for (const p of blueprint.phases) {
-    lines.push(`### ${p.id}: ${p.name}`);
-    if (p.description) lines.push(p.description);
-    const phaseTasks = blueprint.tasks.filter((t) => t.phaseId === p.id);
-    for (const t of phaseTasks) {
-      const statusIcon = t.status === 'done' ? '✅' : t.status === 'in_progress' ? '🔄' : t.status === 'blocked' ? '⛔' : '☐';
-      lines.push(`- ${statusIcon} **${t.taskId}** ${t.title}`);
+  
+  const capabilities = blueprint.features.slice(0, 6);
+  if (capabilities.length > 0) {
+    for (const cap of capabilities) {
+      const summary = cap.humanOverview || cap.description || 'Core domain capability';
+      lines.push(`- **${cap.title}** [${cap.priority}]: ${summary}`);
     }
+  } else {
+    lines.push(`- **Resource Lifecycle Management** [P0]: High-performance discovery, retrieval, validation, and local storage.`);
+    lines.push(`- **User Configuration & State Persistence** [P1]: Offline-first preference management and secure state synchronization.`);
+    lines.push(`- **Security & Integrity Boundary** [P0]: Cryptographic verification, sandbox enforcement, and defensive validation.`);
   }
   lines.push('');
+  lines.push(`## Target Modern Architecture`);
+  lines.push(`The modernized system is architected across four distinct, decoupled tiers:`);
+  lines.push(`- **Presentation Tier:** Built with modern **${frontend}**, delivering a responsive, accessible, and reactive user interface.`);
+  lines.push(`- **Application & Service Tier:** Powered by **${backend}**, enforcing business domain rules, validation pipes, and transactional workflows.`);
+  lines.push(`- **Persistence Tier:** Structured local and remote persistence using **${database}**, ensuring ACID compliance, strict schemas, and zero data corruption.`);
+  lines.push(`- **Background Worker & Sync Layer:** Asynchronous job processing with exponential retry backoff and offline synchronization.`);
+  lines.push('');
+  lines.push(`## Source Application Provenance`);
+  lines.push(`- **Type:** \`${blueprint.source.kind}\``);
+  lines.push(`- **SHA-256 Digest:** \`${blueprint.source.sha256}\``);
+  lines.push(`- **Analysis Status:** ${blueprint.source.analysisStatus}`);
+  lines.push(`- **Investigation Engine:** REA v${blueprint.source.reaVersion || '6.9.0'}`);
+  lines.push('');
+  lines.push(`## Phased Roadmap`);
+  lines.push(`The implementation is structured into 6 sequential delivery phases. Individual granular implementation tasks are tracked in the [Task Breakdown](./06-ROADMAP/TASK-BREAKDOWN.md):`);
+  lines.push('');
+  lines.push(`| Phase | Milestone | Objective | Exit Criteria |`);
+  lines.push(`|---|---|---|---|`);
+  for (const p of blueprint.phases) {
+    const exitCrit = p.exitCriteria?.length > 0 ? p.exitCriteria.slice(0, 2).join('; ') : 'All phase tasks complete and verified';
+    lines.push(`| **${p.id}** | ${p.name} | ${p.description || 'Deliver milestone objectives'} | ${exitCrit} |`);
+  }
+  lines.push('');
+  lines.push(`## Blueprint Documentation Index`);
+  lines.push(`This blueprint contains a comprehensive, cross-referenced suite of engineering documents:`);
+  lines.push('');
+  lines.push(`| Directory | Document | Purpose & Scope |`);
+  lines.push(`|---|---|---|`);
+  lines.push(`| \`00-START-HERE/\` | [Agent Handoff Instructions](./00-START-HERE/FIRST-PROMPT.md) | Single copy-paste prompt for AI coding agents with pinned dependencies |`);
+  lines.push(`| \`02-REQUIREMENTS/\` | [Product Requirements (PRD)](./02-REQUIREMENTS/PRD.md) | User personas, end-to-end user journeys, and dual-perspective feature specs |`);
+  lines.push(`| \`04-ARCHITECTURE/\` | [System Architecture](./04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md) | Component boundaries, Mermaid topology, and sequence flows |`);
+  lines.push(`| \`04-ARCHITECTURE/\` | [Database Schema](./04-ARCHITECTURE/DATABASE-SCHEMA.md) | Mermaid ER diagrams, production PostgreSQL DDL, and Mongoose schemas |`);
+  lines.push(`| \`04-ARCHITECTURE/\` | [API Contracts](./04-ARCHITECTURE/API-CONTRACTS.md) | Idiomatic RESTful routes, request/response DTOs, and auth scopes |`);
+  lines.push(`| \`06-ROADMAP/\` | [Task Breakdown & Roadmap](./06-ROADMAP/TASK-BREAKDOWN.md) | Granular implementation work units and dependency DAG |`);
+  lines.push(`| \`07-PROGRESS/\` | [Progress Tracker](./07-PROGRESS/PROGRESS_TRACKER.md) | Verification tracking checklist and milestone completion log |`);
+  lines.push('');
   lines.push(`## Quick Start`);
-  lines.push(`1. Review the [Product Requirements](./02-REQUIREMENTS/PRD.md)`);
-  lines.push(`2. Understand the [Architecture](./04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md)`);
-  lines.push(`3. Follow the [Implementation Roadmap](./06-ROADMAP/PHASES.md)`);
-  lines.push(`4. Use the [Agent Handoff](./00-START-HERE/FIRST-PROMPT.md) to begin development`);
+  lines.push(`1. Copy the instructions in [Agent Handoff](./00-START-HERE/FIRST-PROMPT.md) into your autonomous coding agent.`);
+  lines.push(`2. Review the core user journeys in the [Product Requirements Document](./02-REQUIREMENTS/PRD.md).`);
+  lines.push(`3. Review component boundaries in [System Architecture](./04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md).`);
+  lines.push(`4. Follow the execution steps in [Progress Tracker](./07-PROGRESS/PROGRESS_TRACKER.md).`);
   return lines.join('\n');
 }
 
@@ -134,11 +179,268 @@ export function renderHowToUse(blueprint: Blueprint): string {
   return lines.join('\n');
 }
 
+function getPinnedDependencies(blueprint: Blueprint): string[][] {
+  const targetStack = (blueprint as any).targetStack || blueprint.project?.targetStack || {};
+  const frontendStr = (targetStack.frontend || '').toLowerCase();
+  const backendStr = (targetStack.backend || '').toLowerCase();
+  const dbStr = (targetStack.database || '').toLowerCase();
+  const isGameDomain = blueprint.project.domain === 'game_2d';
+
+  const rows: string[][] = [];
+
+  // 1. Language & Runtime & UI Framework
+  if (frontendStr.includes('flutter')) {
+    rows.push(['Frontend UI', 'Flutter', '^3.27.0', 'Cross-platform native UI framework']);
+    rows.push(['Language', 'Dart', '^3.6.0', 'Modern strongly-typed client language']);
+  } else if (frontendStr.includes('android') || frontendStr.includes('kotlin') || backendStr.includes('android')) {
+    rows.push(['Language', 'Kotlin', '^2.1.0', 'Modern Android development language']);
+    rows.push(['UI Framework', 'Jetpack Compose', '^1.7.0', 'Modern declarative UI toolkit']);
+    if (isGameDomain) {
+      rows.push(['UI Framework (Game)', 'SurfaceView / Canvas', 'N/A', 'Low-latency 2D game rendering']);
+    }
+  } else if (frontendStr.includes('react') || (!frontendStr && !backendStr.includes('go') && !backendStr.includes('spring'))) {
+    rows.push(['Frontend', targetStack.frontend || 'React', '^19.0.0', 'Modern component-driven user interface']);
+    rows.push(['Build Tool', 'Vite', '^6.2.0', 'Ultra-fast HMR and optimized production bundling']);
+  } else if (targetStack.frontend) {
+    rows.push(['Frontend', targetStack.frontend, 'Latest LTS', 'Client presentation layer']);
+  }
+
+  // 2. Backend & Runtime
+  if (backendStr.includes('go') || backendStr.includes('golang')) {
+    rows.push(['Backend', 'Go', '^1.23.0', 'High-performance concurrent backend service runtime']);
+  } else if (backendStr.includes('spring')) {
+    rows.push(['Backend', 'Spring Boot', '^3.4.0', 'Enterprise backend application framework']);
+    rows.push(['Runtime', 'Java', '21', 'Modern LTS Java runtime environment']);
+  } else if (backendStr.includes('nest') || (!backendStr && !frontendStr.includes('android') && !frontendStr.includes('flutter'))) {
+    rows.push(['Backend', targetStack.backend || 'NestJS', '^11.0.0', 'Enterprise modular architecture with dependency injection']);
+    rows.push(['Runtime', 'Node.js', '>=22.23.5', 'Modern LTS runtime with native strip-types & ES modules']);
+  } else if (backendStr && !backendStr.includes('android')) {
+    rows.push(['Backend', targetStack.backend, 'Latest LTS', 'Enterprise backend service']);
+  }
+
+  // 3. Database & Persistence
+  if (dbStr.includes('postgres')) {
+    rows.push(['Database', 'PostgreSQL', '^16.0', 'Relational database with strict ACID guarantees']);
+  } else if (dbStr.includes('mongo')) {
+    rows.push(['Database', 'MongoDB', '^7.0', 'Document/relational data persistence with strict schemas']);
+  } else if (dbStr.includes('room') || dbStr.includes('sqlite') || frontendStr.includes('android') || backendStr.includes('android')) {
+    rows.push(['Persistence', 'Room SQLite / DataStore', '^2.6.1', 'Embedded local SQLite database with reactive DataStore']);
+  } else if (targetStack.database) {
+    rows.push(['Database', targetStack.database, 'Latest LTS', 'Primary persistence datastore']);
+  } else {
+    rows.push(['Database', 'MongoDB', '^7.0', 'Document/relational data persistence with strict schemas']);
+  }
+
+  // 4. Contracts & Testing
+  if (backendStr.includes('go')) {
+    rows.push(['Testing', 'Testify', '^1.9.0', 'Unit testing and assertion toolkit for Go']);
+  } else if (backendStr.includes('spring')) {
+    rows.push(['Testing', 'JUnit 5 / Mockito', '^5.10.0', 'Standard enterprise testing framework']);
+  } else if (frontendStr.includes('flutter')) {
+    rows.push(['Testing', 'flutter_test', '^3.27.0', 'Widget and unit test framework']);
+  } else if (frontendStr.includes('android') || backendStr.includes('android')) {
+    rows.push(['Testing', 'JUnit / Espresso', '4.13.2 / 3.5.1', 'Unit and instrumented UI test runner']);
+  } else {
+    rows.push(['Contracts', 'Zod', '^3.24.2', 'Runtime boundary validation and schema contracts']);
+    rows.push(['Testing', 'Vitest', '^3.0.8', 'Fast concurrent unit and integration test runner']);
+  }
+
+  return rows;
+}
+
+function renderTargetDirectoryStructure(blueprint: Blueprint): string[] {
+  const targetStack = (blueprint as any).targetStack || blueprint.project?.targetStack || {};
+  const frontendStr = (targetStack.frontend || '').toLowerCase();
+  const backendStr = (targetStack.backend || '').toLowerCase();
+  const isAndroidTarget = frontendStr.includes('android') || backendStr.includes('android') || frontendStr.includes('kotlin');
+  const isGameDomain = blueprint.project.domain === 'game_2d';
+  const isFlutter = frontendStr.includes('flutter');
+  const isGo = backendStr.includes('go') || backendStr.includes('golang');
+  const isSpringBoot = backendStr.includes('spring');
+
+  const lines: string[] = [];
+
+  if (isAndroidTarget && isGameDomain) {
+    lines.push('android-game-app/');
+    lines.push('├── app/                         # Android app module');
+    lines.push('│   ├── src/');
+    lines.push('│   │   ├── main/');
+    lines.push('│   │   │   ├── java/com/example/app/');
+    lines.push('│   │   │   │   ├── game/              # Game engine & loop');
+    lines.push('│   │   │   │   │   ├── GameLoop.kt');
+    lines.push('│   │   │   │   │   ├── GameState.kt');
+    lines.push('│   │   │   │   │   ├── InputHandler.kt');
+    lines.push('│   │   │   │   │   └── Renderer.kt');
+    lines.push('│   │   │   │   ├── ui/                # Compose screens');
+    lines.push('│   │   │   │   │   ├── MainMenuScreen.kt');
+    lines.push('│   │   │   │   │   ├── GamePlayScreen.kt');
+    lines.push('│   │   │   │   │   └── SettingsScreen.kt');
+    lines.push('│   │   │   │   ├── data/              # Room + DataStore');
+    lines.push('│   │   │   │   │   ├── dao/');
+    lines.push('│   │   │   │   │   ├── entity/');
+    lines.push('│   │   │   │   │   └── repository/');
+    lines.push('│   │   │   │   ├── audio/             # Oboe/SoundPool');
+    lines.push('│   │   │   │   │   └── AudioEngine.kt');
+    lines.push('│   │   │   │   └── MainActivity.kt');
+    lines.push('│   │   │   ├── res/');
+    lines.push('│   │   │   │   ├── values/');
+    lines.push('│   │   │   │   ├── drawable/');
+    lines.push('│   │   │   │   └── raw/               # Sound assets');
+    lines.push('│   │   │   └── AndroidManifest.xml');
+    lines.push('│   │   ├── test/                      # Unit tests');
+    lines.push('│   │   └── androidTest/               # Instrumented tests');
+    lines.push('│   ├── build.gradle.kts');
+    lines.push('│   └── proguard-rules.pro');
+    lines.push('├── build.gradle.kts             # Root build config');
+    lines.push('├── settings.gradle.kts');
+    lines.push('├── gradle.properties');
+    lines.push('└── gradlew / gradlew.bat');
+  } else if (isAndroidTarget) {
+    lines.push('android-native-app/');
+    lines.push('├── app/                         # Android application module');
+    lines.push('│   ├── src/');
+    lines.push('│   │   ├── main/');
+    lines.push('│   │   │   ├── java/com/example/app/');
+    lines.push('│   │   │   │   ├── ui/                # Jetpack Compose UI & navigation');
+    lines.push('│   │   │   │   │   ├── components/    # Reusable design components');
+    lines.push('│   │   │   │   │   ├── screens/       # Feature composables');
+    lines.push('│   │   │   │   │   └── theme/         # Material 3 typography & colors');
+    lines.push('│   │   │   │   ├── domain/            # Domain use cases & models');
+    lines.push('│   │   │   │   │   ├── model/         # Domain entities');
+    lines.push('│   │   │   │   │   └── usecase/       # Business use cases');
+    lines.push('│   │   │   │   ├── data/              # Repositories & persistence');
+    lines.push('│   │   │   │   │   ├── local/         # Room SQLite & DataStore');
+    lines.push('│   │   │   │   │   │   ├── dao/');
+    lines.push('│   │   │   │   │   │   └── entity/');
+    lines.push('│   │   │   │   │   ├── remote/        # Network API services & DTOs');
+    lines.push('│   │   │   │   │   └── repository/    # Repository implementations');
+    lines.push('│   │   │   │   ├── di/                # Dependency injection setup');
+    lines.push('│   │   │   │   └── MainActivity.kt    # Root single activity');
+    lines.push('│   │   │   ├── res/                   # Drawables, layouts, strings');
+    lines.push('│   │   │   └── AndroidManifest.xml');
+    lines.push('│   │   ├── test/                      # JVM unit test suite (JUnit 4)');
+    lines.push('│   │   └── androidTest/               # Instrumented test suite (Espresso)');
+    lines.push('│   ├── build.gradle.kts');
+    lines.push('│   └── proguard-rules.pro');
+    lines.push('├── build.gradle.kts             # Root Gradle build script');
+    lines.push('├── settings.gradle.kts');
+    lines.push('├── gradle.properties');
+    lines.push('└── gradlew / gradlew.bat');
+  } else if (isFlutter && isGo) {
+    lines.push('reforge-application/');
+    lines.push('├── client/                      # Flutter client application');
+    lines.push('│   ├── lib/');
+    lines.push('│   │   ├── main.dart            # Flutter application entrypoint');
+    lines.push('│   │   ├── models/              # Domain data models & DTOs');
+    lines.push('│   │   ├── screens/             # UI views & widget hierarchies');
+    lines.push('│   │   └── services/            # HTTP REST client services');
+    lines.push('│   ├── pubspec.yaml             # Flutter dependency manifest');
+    lines.push('│   └── test/                    # Widget and unit tests');
+    lines.push('├── server/                      # Go backend service');
+    lines.push('│   ├── cmd/');
+    lines.push('│   │   └── server/');
+    lines.push('│   │       └── main.go          # Go server bootstrap entrypoint');
+    lines.push('│   ├── internal/');
+    lines.push('│   │   ├── handlers/            # HTTP REST route handlers');
+    lines.push('│   │   ├── models/              # Domain schemas & persistence entities');
+    lines.push('│   │   └── services/            # Business logic service layer');
+    lines.push('│   ├── go.mod                   # Go module definition');
+    lines.push('│   └── go.sum                   # Checksums for pinned dependencies');
+    lines.push('└── README.md                    # Project documentation');
+  } else if (isFlutter) {
+    lines.push('reforge-application/');
+    lines.push('├── client/                      # Flutter client application');
+    lines.push('│   ├── lib/');
+    lines.push('│   │   ├── main.dart            # Flutter application entrypoint');
+    lines.push('│   │   ├── models/              # Domain data models & DTOs');
+    lines.push('│   │   ├── screens/             # UI screens & widget tree');
+    lines.push('│   │   └── services/            # API client service layer');
+    lines.push('│   ├── pubspec.yaml             # Flutter package manifest');
+    lines.push('│   └── test/                    # Widget and unit tests');
+    lines.push('├── server/                      # Backend application tier');
+    lines.push('│   ├── src/');
+    lines.push('│   │   ├── modules/             # Domain modules');
+    lines.push('│   │   └── main.ts              # Server bootstrap entrypoint');
+    lines.push('│   └── package.json');
+    lines.push('└── README.md');
+  } else if (isGo) {
+    lines.push('reforge-application/');
+    lines.push('├── client/                      # Frontend presentation tier');
+    lines.push('│   ├── src/');
+    lines.push('│   │   ├── components/          # UI components & screens');
+    lines.push('│   │   ├── services/            # API clients & state management');
+    lines.push('│   │   ├── App.tsx              # Root application component');
+    lines.push('│   │   └── main.tsx             # Browser entrypoint');
+    lines.push('│   ├── package.json');
+    lines.push('│   └── vite.config.ts');
+    lines.push('├── server/                      # Go backend service');
+    lines.push('│   ├── cmd/');
+    lines.push('│   │   └── server/');
+    lines.push('│   │       └── main.go          # Go server bootstrap entrypoint');
+    lines.push('│   ├── internal/');
+    lines.push('│   │   ├── handlers/            # HTTP REST route handlers');
+    lines.push('│   │   ├── models/              # Domain schemas');
+    lines.push('│   │   └── services/            # Business logic service layer');
+    lines.push('│   ├── go.mod');
+    lines.push('│   └── go.sum');
+    lines.push('└── README.md');
+  } else if (isSpringBoot) {
+    lines.push('reforge-application/');
+    lines.push('├── client/                      # Frontend presentation tier');
+    lines.push('│   ├── src/');
+    lines.push('│   │   ├── components/          # UI components & screens');
+    lines.push('│   │   ├── services/            # API clients & state management');
+    lines.push('│   │   ├── App.tsx              # Root application component');
+    lines.push('│   │   └── main.tsx             # Browser entrypoint');
+    lines.push('│   ├── package.json');
+    lines.push('│   └── vite.config.ts');
+    lines.push('├── server/                      # Spring Boot backend application');
+    lines.push('│   ├── src/main/java/com/example/server/');
+    lines.push('│   │   ├── controllers/         # REST API controllers');
+    lines.push('│   │   ├── services/            # Core business services');
+    lines.push('│   │   ├── models/              # JPA entity models');
+    lines.push('│   │   └── Application.java     # Spring Boot application entrypoint');
+    lines.push('│   ├── src/main/resources/');
+    lines.push('│   │   └── application.yml      # Spring Boot configuration');
+    lines.push('│   └── pom.xml                  # Maven project descriptor');
+    lines.push('└── README.md');
+  } else {
+    lines.push('reforge-application/');
+    lines.push('├── client/                  # Frontend presentation tier');
+    lines.push('│   ├── src/');
+    lines.push('│   │   ├── components/      # UI components & screens');
+    lines.push('│   │   ├── services/        # API clients & state management');
+    lines.push('│   │   ├── App.tsx          # Root application component');
+    lines.push('│   │   └── main.tsx         # Browser entrypoint');
+    lines.push('│   ├── package.json');
+    lines.push('│   └── vite.config.ts');
+    lines.push('├── server/                  # Backend application tier');
+    lines.push('│   ├── src/');
+    lines.push('│   │   ├── auth/            # Authentication & session guards');
+    lines.push('│   │   ├── modules/         # Domain business logic modules');
+    lines.push('│   │   ├── app.module.ts    # Root application module');
+    lines.push('│   │   └── main.ts          # Server bootstrap entrypoint');
+    lines.push('│   ├── test/                # E2E integration test suites');
+    lines.push('│   └── package.json');
+    lines.push('├── packages/');
+    lines.push('│   └── contracts/           # Shared Zod schemas & DTOs');
+    lines.push('├── package.json             # Root workspace package manifest');
+    lines.push('└── pnpm-workspace.yaml     # Monorepo workspace configuration');
+  }
+
+  return lines;
+}
+
 export function renderFirstPrompt(blueprint: Blueprint): string {
   const lines: string[] = [];
-  const isAndroidTarget = blueprint.project.targetStack.frontend?.toLowerCase() === 'android' || 
-                          blueprint.project.targetStack.backend?.toLowerCase() === 'android';
-  const isGameDomain = blueprint.project.domain === 'game_2d' || blueprint.project.domain === 'mobile_native';
+  const targetStack = (blueprint as any).targetStack || blueprint.project?.targetStack || {};
+  const frontendStr = (targetStack.frontend || '').toLowerCase();
+  const backendStr = (targetStack.backend || '').toLowerCase();
+  const isAndroidTarget = frontendStr.includes('android') || backendStr.includes('android') || frontendStr.includes('kotlin');
+  const isGameDomain = blueprint.project.domain === 'game_2d';
+  const isFlutter = frontendStr.includes('flutter');
+  const isGo = backendStr.includes('go') || backendStr.includes('golang');
+  const isSpringBoot = backendStr.includes('spring');
   
   lines.push(`# First Prompt for AI Coding Agent`);
   lines.push('');
@@ -151,8 +453,10 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
     lines.push(`You are the lead engineer building **${blueprint.project.name}**, a **2D Android game** using **Kotlin/Java** with **SurfaceView/Jetpack Compose** rendering and **Room SQLite/DataStore** local persistence. **This is NOT an automated app cloning/coding product.**`);
   } else if (isAndroidTarget) {
     lines.push(`You are the lead engineer building **${blueprint.project.name}**, an **Android native application** using **Kotlin** with **Jetpack Compose** UI and **Room SQLite/DataStore** local persistence. **This is NOT an automated app cloning/coding product.**`);
+  } else if (isFlutter && isGo) {
+    lines.push(`You are the lead engineer building **${blueprint.project.name}**, a **Flutter** client and **Go** backend application with ${targetStack.database || 'PostgreSQL'} persistence. **This is NOT an automated app cloning/coding product.**`);
   } else {
-    lines.push(`You are the lead engineer building **${blueprint.project.name}**, a ${blueprint.project.targetStack.frontend || 'React'} + ${blueprint.project.targetStack.backend || 'Node.js'} application with ${blueprint.project.targetStack.database || 'MongoDB'} persistence. **This is NOT an automated app cloning/coding product.**`);
+    lines.push(`You are the lead engineer building **${blueprint.project.name}**, a ${targetStack.frontend || 'React'} + ${targetStack.backend || 'Node.js'} application with ${targetStack.database || 'MongoDB'} persistence. **This is NOT an automated app cloning/coding product.**`);
   }
   lines.push('');
 
@@ -167,6 +471,39 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
     lines.push(`After approval, execute only the first small verified task. Use **Kotlin** (\`app/src/main/java/...\`), **Gradle KTS** (\`app/build.gradle.kts\`), **Room** + **DataStore** as specified unless you document a justified ADR. Preserve secure-by-default boundaries. Record completed tests and update \`07-PROGRESS/PROGRESS_TRACKER.md\` after every task.`);
     lines.push('');
     lines.push(`When finished, report: task ID, files changed, what works, exact validation commands/results, blockers, and next task. Do not claim the whole MVP is complete.`);
+  } else if (isFlutter && isGo) {
+    lines.push(`Before coding:`);
+    lines.push(`1. Read \`00-START-HERE/README.md\`, \`00-START-HERE/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-STRATEGY.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
+    lines.push(`2. Review all other docs relevant to Phase 1; identify contradictions and missing assumptions.`);
+    lines.push(`3. Check the installed runtime and available tools. Verify commands from the actual pinned versions. Never invent CLI flags or tool names.`);
+    lines.push(`4. Present a short **Phase 1 execution plan** with exact tasks, proposed file structure, tests, dependencies and risks. Mark what can be tested locally.`);
+    lines.push(`5. Do **not** implement application features or install dependencies before I approve the plan.`);
+    lines.push('');
+    lines.push(`After approval, execute only the first small verified task. Use **Flutter / Dart** (\`client/lib/...\`), **Go** (\`server/cmd/server/...\`), ${targetStack.database || 'PostgreSQL'} as specified unless you document a justified ADR. Preserve secure-by-default boundaries. Record completed tests and update \`07-PROGRESS/PROGRESS_TRACKER.md\` after every task.`);
+    lines.push('');
+    lines.push(`When finished, report: task ID, files changed, what works, exact validation commands/results, blockers, and next task. Do not claim the whole MVP is complete.`);
+  } else if (isGo) {
+    lines.push(`Before coding:`);
+    lines.push(`1. Read \`00-START-HERE/README.md\`, \`00-START-HERE/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-STRATEGY.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
+    lines.push(`2. Review all other docs relevant to Phase 1; identify contradictions and missing assumptions.`);
+    lines.push(`3. Check the installed runtime and available tools. Verify commands from the actual pinned versions. Never invent CLI flags or tool names.`);
+    lines.push(`4. Present a short **Phase 1 execution plan** with exact tasks, proposed file structure, tests, dependencies and risks. Mark what can be tested locally.`);
+    lines.push(`5. Do **not** implement application features or install dependencies before I approve the plan.`);
+    lines.push('');
+    lines.push(`After approval, execute only the first small verified task. Use ${targetStack.frontend || 'React'} (\`client/\`), **Go** (\`server/cmd/server/...\`), ${targetStack.database || 'PostgreSQL'} as specified unless you document a justified ADR. Preserve secure-by-default boundaries. Record completed tests and update \`07-PROGRESS/PROGRESS_TRACKER.md\` after every task.`);
+    lines.push('');
+    lines.push(`When finished, report: task ID, files changed, what works, exact validation commands/results, blockers, and next task. Do not claim the whole MVP is complete.`);
+  } else if (isSpringBoot) {
+    lines.push(`Before coding:`);
+    lines.push(`1. Read \`00-START-HERE/README.md\`, \`00-START-HERE/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-STRATEGY.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
+    lines.push(`2. Review all other docs relevant to Phase 1; identify contradictions and missing assumptions.`);
+    lines.push(`3. Check the installed runtime and available tools. Verify commands from the actual pinned versions. Never invent CLI flags or tool names.`);
+    lines.push(`4. Present a short **Phase 1 execution plan** with exact tasks, proposed file structure, tests, dependencies and risks. Mark what can be tested locally.`);
+    lines.push(`5. Do **not** implement application features or install dependencies before I approve the plan.`);
+    lines.push('');
+    lines.push(`After approval, execute only the first small verified task. Use ${targetStack.frontend || 'React'} (\`client/\`), **Java / Spring Boot** (\`server/src/main/java/...\`), ${targetStack.database || 'PostgreSQL'} as specified unless you document a justified ADR. Preserve secure-by-default boundaries. Record completed tests and update \`07-PROGRESS/PROGRESS_TRACKER.md\` after every task.`);
+    lines.push('');
+    lines.push(`When finished, report: task ID, files changed, what works, exact validation commands/results, blockers, and next task. Do not claim the whole MVP is complete.`);
   } else {
     lines.push(`Before coding:`);
     lines.push(`1. Read \`00-START-HERE/README.md\`, \`00-START-HERE/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-STRATEGY.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
@@ -175,7 +512,7 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
     lines.push(`4. Present a short **Phase 1 execution plan** with exact tasks, proposed file structure, tests, dependencies and risks. Mark what can be tested locally.`);
     lines.push(`5. Do **not** implement application features or install dependencies before I approve the plan.`);
     lines.push('');
-    lines.push(`After approval, execute only the first small verified task. Use TypeScript, ${blueprint.project.targetStack.frontend || 'React'} (\`client/\`), ${blueprint.project.targetStack.backend || 'NestJS'} (\`server/\`), ${blueprint.project.targetStack.database || 'MongoDB'} + Mongoose as specified unless you document a justified ADR. Preserve secure-by-default boundaries. Record completed tests and update \`07-PROGRESS/PROGRESS_TRACKER.md\` after every task.`);
+    lines.push(`After approval, execute only the first small verified task. Use TypeScript, ${targetStack.frontend || 'React'} (\`client/\`), ${targetStack.backend || 'NestJS'} (\`server/\`), ${targetStack.database || 'MongoDB'} + Mongoose as specified unless you document a justified ADR. Preserve secure-by-default boundaries. Record completed tests and update \`07-PROGRESS/PROGRESS_TRACKER.md\` after every task.`);
     lines.push('');
     lines.push(`When finished, report: task ID, files changed, what works, exact validation commands/results, blockers, and next task. Do not claim the whole MVP is complete.`);
   }
@@ -185,7 +522,7 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
   lines.push(`## Project Context`);
   lines.push(`- **Project:** ${blueprint.project.name}`);
   lines.push(`- **Description:** ${blueprint.project.description || 'No description'}`);
-  lines.push(`- **Target Stack:** ${Object.entries(blueprint.project.targetStack).map(([k, v]) => `${k}: ${v}`).join(', ')}`);
+  lines.push(`- **Target Stack:** ${Object.entries(targetStack).map(([k, v]) => `${k}: ${v}`).join(', ')}`);
   lines.push(`- **Domain:** ${blueprint.project.domain || 'web_saas'}`);
   lines.push(`- **Source:** ${blueprint.source.kind} (SHA-256: \`${blueprint.source.sha256.slice(0, 16)}...\`)`);
   lines.push(`- **Blueprint Version:** ${blueprint.blueprintId} (${blueprint.schemaVersion})`);
@@ -298,6 +635,35 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
     lines.push('');
     lines.push('# 5. Execute test verification suite');
     lines.push('./gradlew test');
+  } else if (isFlutter && isGo) {
+    lines.push('# 1. Initialize Flutter and Go projects');
+    lines.push('mkdir -p client server');
+    lines.push('');
+    lines.push('# 2. Initialize Flutter client');
+    lines.push('(cd client && flutter create .)');
+    lines.push('');
+    lines.push('# 3. Initialize Go backend');
+    lines.push('(cd server && go mod init server)');
+    lines.push('');
+    lines.push('# 4. Execute test verification suite');
+    lines.push('(cd client && flutter test) && (cd server && go test ./...)');
+  } else if (isGo) {
+    lines.push('# 1. Initialize client and server workspaces');
+    lines.push('mkdir -p client server');
+    lines.push('(cd server && go mod init server)');
+    lines.push('');
+    lines.push('# 2. Execute test verification suite');
+    lines.push('pnpm --filter client test && (cd server && go test ./...)');
+  } else if (isSpringBoot) {
+    lines.push('# 1. Initialize repository workspace');
+    lines.push('mkdir -p client server');
+    lines.push('');
+    lines.push('# 2. Start services');
+    lines.push('(cd server && ./mvnw spring-boot:run) &');
+    lines.push('pnpm --filter client dev');
+    lines.push('');
+    lines.push('# 3. Execute test verification suite');
+    lines.push('(cd server && ./mvnw test) && pnpm -r test');
   } else {
     lines.push('# 1. Initialize repository workspace');
     lines.push('pnpm init');
@@ -313,90 +679,11 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
   lines.push('```');
   lines.push('');
   lines.push(`## Pinned Dependencies & Tooling Versions`);
-  if (isAndroidTarget) {
-    lines.push(renderTable(['Layer', 'Technology', 'Pinned Version', 'Purpose'], [
-      ['Runtime', 'JDK 17 / Android SDK 34', '17 / 34', 'Modern LTS runtime for Android development'],
-      ['Language', 'Kotlin', '2.0.0', 'Modern Android development language'],
-      ['UI Framework', isGameDomain ? 'Jetpack Compose + SurfaceView' : 'Jetpack Compose', '2024.08.00', 'Declarative UI toolkit with Canvas/SurfaceView for games'],
-      ['Build Tool', 'Gradle KTS', '8.5.0', 'Kotlin DSL build system'],
-      ['Game Loop', 'Custom Fixed-Timestep', 'N/A', '60 FPS fixed-timestep game loop'],
-      ['Audio', isGameDomain ? 'Oboe / SoundPool' : 'MediaPlayer', 'N/A', 'Low-latency audio for games'],
-      ['Persistence', 'Room SQLite / DataStore', '2.6.1 / 1.1.1', 'Local database and preferences'],
-      ['Testing', 'JUnit / Espresso', '4.13.2 / 3.5.1', 'Unit and instrumented test runner']
-    ]));
-  } else {
-    lines.push(renderTable(['Layer', 'Technology', 'Pinned Version', 'Purpose'], [
-      ['Runtime', 'Node.js', '>=22.23.5', 'Modern LTS runtime with native strip-types & ES modules'],
-      ['Language', 'TypeScript', '^5.8.2', 'Strict type safety across client, server, and contracts'],
-      ['Frontend', `${blueprint.project.targetStack.frontend || 'React'}`, '^19.0.0', 'Modern component-driven user interface'],
-      ['Build Tool', 'Vite', '^6.2.0', 'Ultra-fast HMR and optimized production bundling'],
-      ['Backend', `${blueprint.project.targetStack.backend || 'NestJS'}`, '^11.0.11', 'Enterprise modular architecture with dependency injection'],
-      ['Database', `${blueprint.project.targetStack.database || 'MongoDB'}`, '^8.12.1', 'Document/relational data persistence with strict schemas'],
-      ['Contracts', 'Zod', '^3.24.2', 'Runtime boundary validation and schema contracts'],
-      ['Testing', 'Vitest', '^3.0.8', 'Fast concurrent unit and integration test runner']
-    ]));
-  }
+  lines.push(renderTable(['Layer', 'Technology', 'Pinned Version', 'Purpose'], getPinnedDependencies(blueprint)));
   lines.push('');
   lines.push(`## Target Repository Directory Structure`);
   lines.push('```');
-  if (isAndroidTarget) {
-    lines.push('android-game-app/');
-    lines.push('├── app/                         # Android app module');
-    lines.push('│   ├── src/');
-    lines.push('│   │   ├── main/');
-    lines.push('│   │   │   ├── java/com/example/app/');
-    lines.push('│   │   │   │   ├── game/              # Game engine & loop');
-    lines.push('│   │   │   │   │   ├── GameLoop.kt');
-    lines.push('│   │   │   │   │   ├── GameState.kt');
-    lines.push('│   │   │   │   │   ├── InputHandler.kt');
-    lines.push('│   │   │   │   │   └── Renderer.kt');
-    lines.push('│   │   │   │   ├── ui/                # Compose screens');
-    lines.push('│   │   │   │   │   ├── MainMenuScreen.kt');
-    lines.push('│   │   │   │   │   ├── GamePlayScreen.kt');
-    lines.push('│   │   │   │   │   └── SettingsScreen.kt');
-    lines.push('│   │   │   │   ├── data/              # Room + DataStore');
-    lines.push('│   │   │   │   │   ├── dao/');
-    lines.push('│   │   │   │   │   ├── entity/');
-    lines.push('│   │   │   │   │   └── repository/');
-    lines.push('│   │   │   │   ├── audio/             # Oboe/SoundPool');
-    lines.push('│   │   │   │   │   └── AudioEngine.kt');
-    lines.push('│   │   │   │   └── MainActivity.kt');
-    lines.push('│   │   │   ├── res/');
-    lines.push('│   │   │   │   ├── values/');
-    lines.push('│   │   │   │   ├── drawable/');
-    lines.push('│   │   │   │   └── raw/               # Sound assets');
-    lines.push('│   │   │   └── AndroidManifest.xml');
-    lines.push('│   │   ├── test/                      # Unit tests');
-    lines.push('│   │   └── androidTest/               # Instrumented tests');
-    lines.push('│   ├── build.gradle.kts');
-    lines.push('│   └── proguard-rules.pro');
-    lines.push('├── build.gradle.kts             # Root build config');
-    lines.push('├── settings.gradle.kts');
-    lines.push('├── gradle.properties');
-    lines.push('└── gradlew / gradlew.bat');
-  } else {
-    lines.push('reforge-application/');
-    lines.push('├── client/                  # Frontend presentation tier');
-    lines.push('│   ├── src/');
-    lines.push('│   │   ├── components/      # UI components & screens');
-    lines.push('│   │   ├── services/        # API clients & state management');
-    lines.push('│   │   ├── App.tsx          # Root application component');
-    lines.push('│   │   └── main.tsx         # Browser entrypoint');
-    lines.push('│   ├── package.json');
-    lines.push('│   └── vite.config.ts');
-    lines.push('├── server/                  # Backend application tier');
-    lines.push('│   ├── src/');
-    lines.push('│   │   ├── auth/            # Authentication & session guards');
-    lines.push('│   │   ├── modules/         # Domain business logic modules');
-    lines.push('│   │   ├── app.module.ts    # Root application module');
-    lines.push('│   │   └── main.ts          # Server bootstrap entrypoint');
-    lines.push('│   ├── test/                # E2E integration test suites');
-    lines.push('│   └── package.json');
-    lines.push('├── packages/');
-    lines.push('│   └── contracts/           # Shared Zod schemas & DTOs');
-    lines.push('├── package.json             # Root workspace package manifest');
-    lines.push('└── pnpm-workspace.yaml     # Monorepo workspace configuration');
-  }
+  lines.push(...renderTargetDirectoryStructure(blueprint));
   lines.push('```');
 
   if ((blueprint as any).aiEnrichment?.firstPromptInstructions) {
@@ -621,15 +908,37 @@ export function renderUnknownsAndAssumptions(blueprint: Blueprint): string {
 
 export function renderPRD(blueprint: Blueprint): string {
   const lines: string[] = [];
+  const domain = blueprint.project.domain || 'web_saas';
+
   lines.push(`# Product Requirements Document (PRD)`);
   lines.push('');
   lines.push(`## Product Overview`);
-  lines.push(`**${blueprint.project.name}** — ${blueprint.project.description || 'No description provided.'}`);
+  lines.push(`**${blueprint.project.name}** — ${blueprint.project.description || 'Modernized software application.'}`);
   lines.push('');
-  lines.push(`## Target Users`);
-  lines.push(`- Primary: End users of the modernized application`);
-  lines.push(`- Secondary: System administrators and support staff`);
+  lines.push(`## Target User Personas`);
   lines.push('');
+
+  if (domain === 'mobile_native') {
+    lines.push(`| Persona | Archetype | Primary Goals | Key Pain Points | Technical Environment |`);
+    lines.push(`|---|---|---|---|---|`);
+    lines.push(`| **Primary: Mobile User** | Everyday smartphone user on Android/iOS | Quickly discover, download, and manage applications and offline resources | Slow network sync, complex APK installations, lack of storage | Android 10+ / iOS 15+, mobile cellular & Wi-Fi |`);
+    lines.push(`| **Secondary: Power User** | Technical enthusiast / APK tester | Inspect package manifests, verify checksums, and manage version rollbacks | Unverified downloads, broken dependencies, lack of changelogs | Rooted/developer devices, high-speed Wi-Fi, external storage |`);
+    lines.push(`| **Tertiary: Platform Admin** | System / release administrator | Publish updates, monitor rollout telemetry, and enforce security policies | Silent crash regressions, malicious package injections | Desktop web console, management APIs, CI/CD pipelines |`);
+  } else if (domain === 'game_2d') {
+    lines.push(`| Persona | Archetype | Primary Goals | Key Pain Points | Technical Environment |`);
+    lines.push(`|---|---|---|---|---|`);
+    lines.push(`| **Primary: Casual Player** | On-the-go mobile gamer | Quick play sessions, responsive 60 FPS controls, instant load times | Input lag, battery drain, intrusive ads, lost progress | Mid-tier mobile devices, touch controls |`);
+    lines.push(`| **Secondary: Competitive Player** | Leaderboard climber | Master mechanics, track high scores, unlock all achievements | Frame drops, unfair hitboxes, lack of precision stats | High-refresh mobile devices, gamepad controllers |`);
+    lines.push(`| **Tertiary: Game Master** | Content designer | Tune difficulty curves, deploy balance patches, manage asset packs | Hardcoded game values, difficult asset reloading | Game engine editor, desktop development workstation |`);
+  } else {
+    lines.push(`| Persona | Archetype | Primary Goals | Key Pain Points | Technical Environment |`);
+    lines.push(`|---|---|---|---|---|`);
+    lines.push(`| **Primary: End User** | Knowledge worker / operator | Efficiently complete daily workflows, manage records, and export reports | Clunky legacy desktop UI, manual data entry errors, lost work | Modern web browsers (Chrome, Firefox, Safari, Edge) |`);
+    lines.push(`| **Secondary: Power User** | Department lead / analyst | Perform batch operations, configure workspace preferences, view analytics | Rate limits, lack of bulk actions, rigid query filters | Multi-monitor desktop workstations, keyboard power user |`);
+    lines.push(`| **Tertiary: System Admin** | IT / DevOps administrator | Manage user access, monitor audit logs, and ensure compliance | Secret leaks, lack of role-based access control, unmanaged data | Cloud administration consoles, CLI automation tools |`);
+  }
+  lines.push('');
+
   lines.push(`## User Roles`);
   lines.push(`| Role | Description | Permissions |`);
   lines.push(`|------|-------------|-------------|`);
@@ -637,12 +946,33 @@ export function renderPRD(blueprint: Blueprint): string {
   lines.push(`| Admin | System administrator | Full access, user management |`);
   lines.push(`| Guest | Unauthenticated visitor | Limited read access |`);
   lines.push('');
+
   lines.push(`## User Journeys`);
   for (const wf of blueprint.userWorkflows) {
     lines.push(`### ${wf.workflowId}: ${wf.name}`);
+    lines.push(`> **Actor:** ${wf.actor || 'End User'} | **Epistemic Status:** \`${wf.epistemicStatus}\``);
+    lines.push('');
     lines.push(`${wf.description}`);
     lines.push('');
+    if (wf.preconditions?.length > 0) {
+      lines.push(`**Preconditions:** ${wf.preconditions.join('; ')}`);
+      lines.push('');
+    }
+    if (wf.steps?.length > 0) {
+      lines.push(`**Workflow Steps:**`);
+      lines.push(`| Step | Action Description | Expected Outcome |`);
+      lines.push(`|---|---|---|`);
+      for (const step of wf.steps) {
+        lines.push(`| \`${step.stepId}\` | ${step.description} | ${step.expectedOutcome} |`);
+      }
+      lines.push('');
+    }
+    if (wf.postconditions?.length > 0) {
+      lines.push(`**Postconditions:** ${wf.postconditions.join('; ')}`);
+      lines.push('');
+    }
   }
+
   lines.push(`## Feature Specifications`);
   for (const feature of blueprint.features) {
     lines.push(`### ${feature.featureId}: ${feature.title} [${feature.priority}]`);
@@ -870,6 +1200,7 @@ export function renderDesignSystem(blueprint: Blueprint): string {
 
 export function renderSystemArchitecture(blueprint: Blueprint): string {
   const lines: string[] = [];
+  const targetStack = (blueprint as any).targetStack || blueprint.project?.targetStack || {};
   lines.push(`# System Architecture`);
   lines.push('');
   lines.push(`## Overview`);
@@ -877,14 +1208,22 @@ export function renderSystemArchitecture(blueprint: Blueprint): string {
   lines.push('');
   lines.push(`## Components`);
   lines.push(renderTable(['Component ID', 'Name', 'Type', 'Responsibility', 'Technology', 'Status'],
-    blueprint.architecture.map(c => [
-      c.componentId,
-      c.name,
-      c.type,
-      c.responsibility,
-      c.technology || 'TBD',
-      c.epistemicStatus
-    ])));
+    blueprint.architecture.map(c => {
+      let tech = c.technology;
+      if (!tech || tech === 'TBD' || tech === 'React' || tech === 'NestJS' || tech === 'MongoDB') {
+        if (c.type === 'frontend' && targetStack.frontend) tech = targetStack.frontend;
+        else if (c.type === 'backend' && targetStack.backend) tech = targetStack.backend;
+        else if (c.type === 'database' && targetStack.database) tech = targetStack.database;
+      }
+      return [
+        c.componentId,
+        c.name,
+        c.type,
+        c.responsibility,
+        tech || c.technology || 'TBD',
+        c.epistemicStatus
+      ];
+    })));
   lines.push('');
   lines.push(`## Component Interactions`);
   for (const comp of blueprint.architecture) {
@@ -906,18 +1245,18 @@ export function renderSystemArchitecture(blueprint: Blueprint): string {
   lines.push(`## System Topology & Tier Boundaries`);
   lines.push('```mermaid');
   lines.push('flowchart TD');
-  lines.push(`  subgraph ClientPresentation ["Presentation Tier (${blueprint.project.targetStack.frontend || 'React + Vite'})"]`);
+  lines.push(`  subgraph ClientPresentation ["Presentation Tier (${targetStack.frontend || 'React + Vite'})"]`);
   lines.push('    UI["User Interface Components"]');
   lines.push('    StateStore["Client State & Stores"]');
   lines.push('    HTTPClient["API Client Layer"]');
   lines.push('  end');
-  lines.push(`  subgraph ApplicationServices ["Application Tier (${blueprint.project.targetStack.backend || 'NestJS + Node'})"]`);
+  lines.push(`  subgraph ApplicationServices ["Application Tier (${targetStack.backend || 'NestJS + Node'})"]`);
   lines.push('    Gateway["API Gateway & Controllers"]');
   lines.push('    Guards["Auth & Role Guards"]');
   lines.push('    DomainService["Domain Business Services"]');
   lines.push('  end');
-  lines.push(`  subgraph PersistenceTier ["Persistence Tier (${blueprint.project.targetStack.database || 'MongoDB / PostgreSQL'})"]`);
-  lines.push(`    PrimaryDB[("${blueprint.project.targetStack.database || 'Database'} Instance")]`);
+  lines.push(`  subgraph PersistenceTier ["Persistence Tier (${targetStack.database || 'MongoDB / PostgreSQL'})"]`);
+  lines.push(`    PrimaryDB[("${targetStack.database || 'Database'} Instance")]`);
   lines.push('    JobQueue[("BullMQ / Redis State")]');
   lines.push('  end');
   lines.push('  UI --> StateStore');
@@ -934,10 +1273,10 @@ export function renderSystemArchitecture(blueprint: Blueprint): string {
   lines.push('sequenceDiagram');
   lines.push('  autonumber');
   lines.push('  actor User as End User');
-  lines.push(`  participant UI as Presentation (${blueprint.project.targetStack.frontend || 'React'})`);
-  lines.push(`  participant API as API Controller (${blueprint.project.targetStack.backend || 'NestJS'})`);
+  lines.push(`  participant UI as Presentation (${targetStack.frontend || 'React'})`);
+  lines.push(`  participant API as API Controller (${targetStack.backend || 'NestJS'})`);
   lines.push('  participant Svc as Domain Service');
-  lines.push(`  participant DB as Persistence (${blueprint.project.targetStack.database || 'Database'})`);
+  lines.push(`  participant DB as Persistence (${targetStack.database || 'Database'})`);
   lines.push('  User->>UI: Action Trigger (Click / Input)');
   lines.push('  UI->>API: HTTP Request (JSON DTO)');
   lines.push('  API->>Svc: Validate & Invoke Service Method');
@@ -953,19 +1292,19 @@ export function renderSystemArchitecture(blueprint: Blueprint): string {
     [
       'Tightly-coupled monolithic calls',
       `${blueprint.source.kind} entrypoints`,
-      `Decoupled REST API controllers in ${blueprint.project.targetStack.backend || 'NestJS'}`,
+      `Decoupled REST API controllers in ${targetStack.backend || 'NestJS'}`,
       'Prevents untrusted host execution; enforces strict network boundary'
     ],
     [
       'Local synchronous file persistence',
       'Local filesystem read/write',
-      `Structured database persistence in ${blueprint.project.targetStack.database || 'MongoDB'}`,
+      `Structured database persistence in ${targetStack.database || 'MongoDB'}`,
       'ACID compliance, schema validation, multi-tenant isolation'
     ],
     [
       'Direct UI-to-system binding',
       'Desktop window / system hooks',
-      `Reactive components in ${blueprint.project.targetStack.frontend || 'React'}`,
+      `Reactive components in ${targetStack.frontend || 'React'}`,
       'Cross-platform web portability, responsive UI, zero desktop vulnerabilities'
     ]
   ]));

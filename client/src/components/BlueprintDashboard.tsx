@@ -10,6 +10,8 @@ interface BlueprintDashboardProps {
   onBack: () => void;
   initialShowGenerateModal?: boolean;
   onCloseGenerateModal?: () => void;
+  onBlueprintsChange?: (count: number) => void;
+  onOpenUpload?: () => void;
 }
 
 type ViewMode = 'documents' | 'exports' | 'progress';
@@ -91,6 +93,8 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   onBack,
   initialShowGenerateModal,
   onCloseGenerateModal,
+  onBlueprintsChange,
+  onOpenUpload,
 }) => {
   const [blueprints, setBlueprints] = useState<BlueprintSummary[]>([]);
   const [downloadingBpId, setDownloadingBpId] = useState<string | null>(null);
@@ -127,6 +131,10 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const [sourceArtifacts, setSourceArtifacts] = useState<Array<{ _id: string; originalFilename: string; detectedFormat: string }>>([]);
   const [findings, setFindings] = useState<Array<{ findingId: string; title: string; reviewStatus: string }>>([]);
   const [showGenerateModal, setShowGenerateModal] = useState(initialShowGenerateModal ?? false);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [jobProgress, setJobProgress] = useState<number>(0);
+  const [jobStage, setJobStage] = useState<string>('preflight');
+  const [jobMilestone, setJobMilestone] = useState<string>('');
   const [acceptingAll, setAcceptingAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
@@ -255,12 +263,15 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     }
   }, [selectedBlueprint, token]);
 
-  const loadBlueprints = async () => {
+  const loadBlueprints = async (): Promise<BlueprintSummary[]> => {
     try {
       const res = await api.listBlueprints(token, projectId);
       setBlueprints(res.blueprints);
+      onBlueprintsChange?.(res.blueprints.length);
+      return res.blueprints;
     } catch (err) {
       setError('Failed to load blueprints');
+      return [];
     }
   };
 
@@ -322,17 +333,71 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     e.preventDefault();
     setGenerating(true);
     setError(null);
+    setJobProgress(5);
+    setJobStage('preflight');
+    setJobMilestone('Initiating blueprint generation job...');
     try {
-      await api.generateBlueprint(token, projectId, generateForm);
-      setGenerating(false);
-      handleCloseModal();
-      const defaultGenOptions = capabilities?.aiProvider?.available
-        ? { enableAI: true, deterministic: false, aiProvider: 'external' as const, consent: getAIConsent() }
-        : { enableAI: false, deterministic: true };
-      setGenerateForm({ sourceArtifactId: '', reviewedFindingIds: [], generationOptions: defaultGenOptions });
-      await loadBlueprints();
+      const res = await api.generateBlueprint(token, projectId, generateForm);
+      if (res.jobId) {
+        setActiveJobId(res.jobId);
+        // Poll job status until completed or failed
+        let pollCount = 0;
+        const maxPolls = 60;
+        const pollInterval = setInterval(async () => {
+          pollCount++;
+          try {
+            const check = await api.getJob(token, projectId, res.jobId!);
+            const job = check.job;
+            setJobProgress(job.progressPercent || 0);
+            setJobStage(job.stage || 'running');
+            setJobMilestone(job.currentMilestone || '');
+
+            if (job.status === 'completed') {
+              clearInterval(pollInterval);
+              setGenerating(false);
+              setActiveJobId(null);
+              handleCloseModal();
+              const defaultGenOptions = capabilities?.aiProvider?.available
+                ? { enableAI: true, deterministic: false, aiProvider: 'external' as const, consent: getAIConsent() }
+                : { enableAI: false, deterministic: true };
+              setGenerateForm({ sourceArtifactId: '', reviewedFindingIds: [], generationOptions: defaultGenOptions });
+              const bpList = await loadBlueprints();
+              if (job.resultRef) {
+                const targetBp = bpList?.find(b => b.blueprintId === job.resultRef);
+                if (targetBp) {
+                  await handleSelectBlueprint(targetBp);
+                }
+              }
+            } else if (job.status === 'failed' || job.status === 'canceled') {
+              clearInterval(pollInterval);
+              setGenerating(false);
+              setActiveJobId(null);
+              setError(job.errorSummary || `Job ended with status ${job.status}`);
+            } else if (pollCount >= maxPolls) {
+              clearInterval(pollInterval);
+              setGenerating(false);
+              setActiveJobId(null);
+              setError('Blueprint generation timed out. Please check the Jobs monitor.');
+            }
+          } catch (pollErr: any) {
+            clearInterval(pollInterval);
+            setGenerating(false);
+            setActiveJobId(null);
+            setError(pollErr.message || 'Error tracking blueprint generation progress');
+          }
+        }, 1000);
+      } else {
+        setGenerating(false);
+        handleCloseModal();
+        const defaultGenOptions = capabilities?.aiProvider?.available
+          ? { enableAI: true, deterministic: false, aiProvider: 'external' as const, consent: getAIConsent() }
+          : { enableAI: false, deterministic: true };
+        setGenerateForm({ sourceArtifactId: '', reviewedFindingIds: [], generationOptions: defaultGenOptions });
+        await loadBlueprints();
+      }
     } catch (err) {
       setGenerating(false);
+      setActiveJobId(null);
       setError(err instanceof Error ? err.message : 'Generation failed');
     }
   };
@@ -563,52 +628,47 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const getStatusColor = (status: string) => STATUS_COLORS[status] || '#94a3b8';
   const getStatusLabel = (status: string) => STATUS_LABELS[status] || status;
 
-  const renderFullscreenOverlay = () => {
-    if (!generating && !enrichingRetry) return null;
+  const renderFloatingProgressToast = () => {
+    if (!generating || showGenerateModal) return null;
     return (
       <div 
         style={{
           position: 'fixed',
-          inset: 0,
-          zIndex: 999999,
-          backgroundColor: 'rgba(10, 15, 29, 0.88)',
-          backdropFilter: 'blur(10px)',
-          WebkitBackdropFilter: 'blur(10px)',
+          bottom: '20px',
+          right: '20px',
+          zIndex: 50,
+          backgroundColor: 'rgba(15, 23, 42, 0.95)',
+          backdropFilter: 'blur(12px)',
+          WebkitBackdropFilter: 'blur(12px)',
+          border: '1px solid var(--accent, #6366f1)',
+          borderRadius: '10px',
+          boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 0 15px rgba(99, 102, 241, 0.25)',
+          padding: '0.875rem 1.25rem',
           display: 'flex',
-          flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
-          padding: '2rem',
-          pointerEvents: 'all',
-          userSelect: 'none'
+          gap: '1rem',
+          maxWidth: '420px'
         }}
-        onClick={(e) => e.stopPropagation()}
       >
-        <div className="blob-card" style={{ width: '130px', height: '130px', marginBottom: '1.75rem' }}>
-          <div className="blob" style={{ width: '95px', height: '95px', padding: '12px' }}></div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
+          <span className="spinner" style={{ width: '18px', height: '18px' }}></span>
+          <div>
+            <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+              Generating Blueprint ({jobProgress}%)
+            </div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'capitalize' }}>
+              Stage: <span style={{ color: 'var(--accent, #6366f1)' }}>{jobStage.replace(/_/g, ' ')}</span>
+            </div>
+          </div>
         </div>
-        <div style={{
-          fontWeight: 700,
-          fontSize: '1.35rem',
-          color: (enrichingRetry || generateForm.generationOptions?.enableAI) ? '#c084fc' : '#60a5fa',
-          marginBottom: '0.65rem',
-          textAlign: 'center'
-        }}>
-          {enrichingRetry
-            ? 'AI is re-synthesizing deep architectural blueprints & narratives...'
-            : generateForm.generationOptions?.enableAI
-              ? 'AI is synthesizing deep architectural blueprint & documents...'
-              : 'Synthesizing deterministic blueprint & documents...'}
-        </div>
-        <div style={{
-          fontSize: '0.9375rem',
-          color: 'var(--text-secondary)',
-          textAlign: 'center',
-          maxWidth: '480px',
-          lineHeight: 1.6
-        }}>
-          Synthesizing complete 20-file blueprint suite with PRD, architecture, schemas, and tasks. Please wait...
-        </div>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}
+          onClick={() => setShowGenerateModal(true)}
+        >
+          View
+        </button>
       </div>
     );
   };
@@ -616,7 +676,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   if (!selectedBlueprint) {
     return (
       <div className="blueprint-dashboard">
-        {renderFullscreenOverlay()}
+        {renderFloatingProgressToast()}
         <div className="dashboard-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
             <button onClick={onBack} className="btn btn-secondary btn-back" style={{ marginBottom: '0.75rem' }}>
@@ -699,6 +759,35 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                   ✕
                 </button>
               </div>
+              {sourceArtifacts.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>
+                  <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>📦</div>
+                  <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '0.5rem' }}>No Source Artifacts Available</h3>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', maxWidth: '440px', margin: '0 auto 1.5rem auto', lineHeight: 1.5 }}>
+                    To generate a development blueprint, you must first upload and analyze a source application artifact (APK, ASAR, PE, JAR, etc.).
+                  </p>
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        handleCloseModal();
+                        if (onOpenUpload) onOpenUpload();
+                        else onBack();
+                      }}
+                    >
+                      📤 Upload Source Artifact
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={handleCloseModal}
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              ) : (
               <form onSubmit={handleGenerate}>
                 <div className="form-group">
                   <label>Source Artifact</label>
@@ -920,14 +1009,70 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     </label>
                   </div>
                 </div>
+                {generating && (
+                  <div style={{
+                    marginTop: '1rem',
+                    marginBottom: '1rem',
+                    padding: '0.875rem 1rem',
+                    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border)',
+                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.2)'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <span className="spinner" style={{ width: '14px', height: '14px' }}></span>
+                        <span style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-primary)' }}>
+                          Stage: <span style={{ color: 'var(--accent)', textTransform: 'capitalize' }}>{jobStage.replace(/_/g, ' ')}</span>
+                          {activeJobId && <span style={{ marginLeft: '0.5rem', fontSize: '0.75rem', opacity: 0.7, fontFamily: 'monospace' }}>({activeJobId})</span>}
+                        </span>
+                      </div>
+                      <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent)' }}>
+                        {jobProgress}%
+                      </span>
+                    </div>
+                    <div style={{
+                      width: '100%',
+                      height: '6px',
+                      backgroundColor: 'rgba(255, 255, 255, 0.1)',
+                      borderRadius: '3px',
+                      overflow: 'hidden',
+                      marginBottom: '0.5rem'
+                    }}>
+                      <div style={{
+                        width: `${Math.max(5, Math.min(100, jobProgress))}%`,
+                        height: '100%',
+                        backgroundColor: 'var(--accent)',
+                        transition: 'width 0.4s ease',
+                        borderRadius: '3px'
+                      }}></div>
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                      {jobMilestone || 'Processing blueprint generation stages...'}
+                    </div>
+                  </div>
+                )}
                 {error && <div className="alert alert-error" style={{ marginBottom: '1rem' }}>{error}</div>}
                 <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
-                  <button type="button" className="btn btn-secondary" onClick={handleCloseModal} disabled={generating}>Cancel</button>
+                  {generating ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => setShowGenerateModal(false)}
+                    >
+                      Run in Background
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn-secondary" onClick={handleCloseModal}>
+                      Cancel
+                    </button>
+                  )}
                   <button type="submit" className="btn btn-primary" disabled={generating || !generateForm.sourceArtifactId}>
                     {generating ? 'Generating...' : 'Generate'}
                   </button>
                 </div>
               </form>
+              )}
             </div>
           </div>
         )}
@@ -945,7 +1090,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
 
   return (
     <div className="blueprint-dashboard">
-      {renderFullscreenOverlay()}
+      {renderFloatingProgressToast()}
       <div className="dashboard-header blueprint-dashboard-header-centered">
         <div style={{ justifySelf: 'start' }}>
           <button
@@ -1796,6 +1941,35 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                 ✕
               </button>
             </div>
+            {sourceArtifacts.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>
+                <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>📦</div>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '0.5rem' }}>No Source Artifacts Available</h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', maxWidth: '440px', margin: '0 auto 1.5rem auto', lineHeight: 1.5 }}>
+                  To generate a development blueprint, you must first upload and analyze a source application artifact (APK, ASAR, PE, JAR, etc.).
+                </p>
+                <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      handleCloseModal();
+                      if (onOpenUpload) onOpenUpload();
+                      else onBack();
+                    }}
+                  >
+                    📤 Upload Source Artifact
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleCloseModal}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={handleGenerate}>
               <div className="form-group">
                 <label>Source Artifact</label>
@@ -2008,14 +2182,70 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                   </label>
                 </div>
               </div>
+              {generating && (
+                <div style={{
+                  marginTop: '1rem',
+                  marginBottom: '1rem',
+                  padding: '0.875rem 1rem',
+                  backgroundColor: 'rgba(15, 23, 42, 0.6)',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border)',
+                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.2)'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span className="spinner" style={{ width: '14px', height: '14px' }}></span>
+                      <span style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-primary)' }}>
+                        Stage: <span style={{ color: 'var(--accent)', textTransform: 'capitalize' }}>{jobStage.replace(/_/g, ' ')}</span>
+                        {activeJobId && <span style={{ marginLeft: '0.5rem', fontSize: '0.75rem', opacity: 0.7, fontFamily: 'monospace' }}>({activeJobId})</span>}
+                      </span>
+                    </div>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent)' }}>
+                      {jobProgress}%
+                    </span>
+                  </div>
+                  <div style={{
+                    width: '100%',
+                    height: '6px',
+                    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+                    borderRadius: '3px',
+                    overflow: 'hidden',
+                    marginBottom: '0.5rem'
+                  }}>
+                    <div style={{
+                      width: `${Math.max(5, Math.min(100, jobProgress))}%`,
+                      height: '100%',
+                      backgroundColor: 'var(--accent)',
+                      transition: 'width 0.4s ease',
+                      borderRadius: '3px'
+                    }}></div>
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                    {jobMilestone || 'Processing blueprint generation stages...'}
+                  </div>
+                </div>
+              )}
               {error && <div className="alert alert-error" style={{ marginBottom: '1rem' }}>{error}</div>}
               <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={handleCloseModal} disabled={generating}>Cancel</button>
+                {generating ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setShowGenerateModal(false)}
+                  >
+                    Run in Background
+                  </button>
+                ) : (
+                  <button type="button" className="btn btn-secondary" onClick={handleCloseModal}>
+                    Cancel
+                  </button>
+                )}
                 <button type="submit" className="btn btn-primary" disabled={generating || !generateForm.sourceArtifactId}>
                   {generating ? 'Generating...' : 'Generate'}
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}

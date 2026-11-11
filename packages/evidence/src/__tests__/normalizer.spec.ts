@@ -118,6 +118,78 @@ assert.strictEqual(apkCov.valid, true, 'All observed APK findings must link to v
 console.log('✓ Android APK normalization verified successfully.');
 
 // ==========================================
+// Test Suite 1b: Native REA Android JADX Normalization
+// ==========================================
+console.log('\n--- 1b. Testing Native REA Android JADX Normalization ---');
+const nativeJadxBundle = {
+  records: [
+    {
+      normalized_result: {
+        permissions: [
+          'android.permission.INTERNET',
+          'android.permission.ACCESS_NETWORK_STATE'
+        ],
+        components: {
+          items: [
+            {
+              declared_name: 'com.example.MainActivity',
+              kind: 'activity',
+              exported: true,
+              actions: ['android.intent.action.MAIN', 'android.intent.action.VIEW']
+            },
+            {
+              declared_name: 'com.example.SyncService',
+              kind: 'service',
+              exported: false,
+              actions: []
+            },
+            {
+              declared_name: 'com.example.BootReceiver',
+              kind: 'receiver',
+              exported: true,
+              actions: ['android.intent.action.BOOT_COMPLETED']
+            },
+            {
+              declared_name: 'com.example.FileProvider',
+              kind: 'provider',
+              exported: false,
+              actions: []
+            }
+          ]
+        }
+      }
+    }
+  ]
+};
+
+const jadxRes = normalizeReaEvidence(nativeJadxBundle, 'art-jadx-001', 'android_apk');
+assert.strictEqual(jadxRes.evidenceRecords.length, 6, 'Must produce 2 permission + 4 component evidence records');
+assert.strictEqual(jadxRes.findings.length, 10, 'Must produce 9 JADX findings + 1 unknown boundary finding');
+assert.strictEqual(jadxRes.summary.observedCount, 9, 'Must have 9 observed findings');
+
+const jPerm = jadxRes.findings.find(f => f.title === 'Permission: android.permission.INTERNET');
+assert.ok(jPerm, 'Must identify permission finding');
+assert.strictEqual(jPerm.category, 'security');
+assert.strictEqual(jPerm.epistemicStatus, 'observed');
+
+const jAct = jadxRes.findings.find(f => f.title === 'Android activity: com.example.MainActivity');
+assert.ok(jAct, 'Must identify activity finding');
+assert.strictEqual(jAct.category, 'screen');
+assert.strictEqual(jAct.epistemicStatus, 'observed');
+
+const jSrv = jadxRes.findings.find(f => f.title === 'Android service: com.example.SyncService');
+assert.ok(jSrv, 'Must identify service finding');
+assert.strictEqual(jSrv.category, 'feature');
+
+const jAction = jadxRes.findings.find(f => f.title === 'Intent Action: android.intent.action.MAIN');
+assert.ok(jAction, 'Must identify intent action finding');
+assert.strictEqual(jAction.category, 'api');
+
+const jadxCov = validateEvidenceCoverage(jadxRes.findings, jadxRes.evidenceRecords);
+assert.strictEqual(jadxCov.valid, true, 'All observed JADX findings must link to valid evidence records');
+console.log('✓ Native REA Android JADX normalization verified successfully.');
+
+// ==========================================
 // Test Suite 2: Java JAR Normalization
 // ==========================================
 console.log('\n--- 2. Testing Java JAR Normalization ---');

@@ -27,6 +27,7 @@ import {
 } from '@reforge/contracts';
 import { NormalizationResult } from '@reforge/evidence';
 import { triageFindings } from './triage.js';
+import { verifyBinaryIdentity } from './identity-verifier.js';
 
 export interface BlueprintAssemblyInput {
   projectId: string;
@@ -366,35 +367,244 @@ function deriveScreenSpecs(findings: Finding[], evidence: EvidenceRecord[], doma
   return specs;
 }
 
-function deriveUserWorkflows(findings: Finding[], evidence: EvidenceRecord[]): UserWorkflow[] {
-  const workflowFindings = findings.filter(f => f.category === 'workflow');
+function isRawOsIntentOrEvent(name: string): boolean {
+  return /(intent|action\.|boot_completed|package_replaced|connectivity_change|receiver|service:|provider:|activity:|splitapks|android\.|androidx\.|\.dex|class\s*l|classes\.dex)/i.test(name);
+}
+
+function deriveUserWorkflows(
+  features: Feature[],
+  findings: Finding[],
+  evidence: EvidenceRecord[],
+  domain: ProjectDomainType,
+  projectName?: string
+): UserWorkflow[] {
   const workflows: UserWorkflow[] = [];
   let seq = 1;
 
+  // 1. Check for genuine domain workflow findings (excluding OS intents, services, receivers, and bytecode)
+  const workflowFindings = findings.filter(
+    f => f.category === 'workflow' && !isRawOsIntentOrEvent(f.title) && !isRawOsIntentOrEvent(f.statement)
+  );
+
   for (const finding of workflowFindings) {
-    const workflow: UserWorkflow = {
+    workflows.push({
       workflowId: generateId('WF', seq++),
       name: finding.title,
       description: finding.statement,
-      actor: 'user',
+      actor: 'End User',
       steps: [
         {
           stepId: generateId('STEP', 1),
           description: `Initiate ${finding.title.toLowerCase()}`,
-          expectedOutcome: 'Workflow started'
+          expectedOutcome: 'Workflow initiated and input validated'
         },
         {
           stepId: generateId('STEP', 2),
-          description: `Complete ${finding.title.toLowerCase()}`,
+          description: `Execute core business operation for ${finding.title.toLowerCase()}`,
+          expectedOutcome: 'Operation processed and state updated'
+        },
+        {
+          stepId: generateId('STEP', 3),
+          description: `Persist state and render confirmation view`,
           expectedOutcome: 'Workflow completed successfully'
         }
       ],
-      preconditions: ['User authenticated'],
-      postconditions: ['Workflow completed'],
+      preconditions: ['User authenticated and required permissions granted'],
+      postconditions: ['Operation state committed and view updated'],
       epistemicStatus: finding.epistemicStatus,
       sourceFindingIds: [finding.findingId]
-    };
-    workflows.push(workflow);
+    });
+  }
+
+  // 2. If fewer than 3 domain workflows exist, synthesize realistic end-to-end user workflows matching the domain
+  if (workflows.length < 3) {
+    if (domain === 'mobile_native') {
+      const templates = [
+        {
+          name: 'Application Initialization & Onboarding',
+          description: 'User launches the application, grants necessary runtime permissions, initializes the local Room database, and loads cached preferences.',
+          actor: 'Mobile User',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Launch application and display splash screen', expectedOutcome: 'Application initializes DI graph and local Room database' },
+            { stepId: 'STEP-0002', description: 'Request necessary runtime permissions with user context', expectedOutcome: 'Permissions granted or graceful fallback mode enabled' },
+            { stepId: 'STEP-0003', description: 'Synchronize local DataStore preferences and render main view', expectedOutcome: 'Dashboard presented with cached offline data' }
+          ],
+          preconditions: ['Device online or offline with valid local storage'],
+          postconditions: ['Application in ready interactive state']
+        },
+        {
+          name: 'Resource Catalog Discovery & Search',
+          description: 'User browses, filters, and searches through available domain items, viewing detailed metadata and inspection status.',
+          actor: 'Mobile User',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Input search keywords or select category filter', expectedOutcome: 'Filtered list displayed with active search query' },
+            { stepId: 'STEP-0002', description: 'Tap item card to navigate to detailed resource view', expectedOutcome: 'Full metadata, version history, and actions rendered' },
+            { stepId: 'STEP-0003', description: 'Bookmark or select item for batch processing', expectedOutcome: 'Item state flagged in local Room database' }
+          ],
+          preconditions: ['Application initialized and active on screen'],
+          postconditions: ['Target resource identified and selected']
+        },
+        {
+          name: 'Package Download & Integrity Verification',
+          description: 'User initiates resource package download with real-time progress, background worker execution, and cryptographic hash verification.',
+          actor: 'Mobile User',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Tap download/sync action on selected package', expectedOutcome: 'WorkManager task enqueued with network constraints' },
+            { stepId: 'STEP-0002', description: 'Stream download with incremental progress notification', expectedOutcome: 'Payload written to isolated app storage sandbox' },
+            { stepId: 'STEP-0003', description: 'Compute and verify SHA-256 integrity digest', expectedOutcome: 'Payload verified and flagged ready for installation' }
+          ],
+          preconditions: ['Target package selected and network connectivity available'],
+          postconditions: ['Verified package stored in secure local sandbox']
+        },
+        {
+          name: 'Local Settings & Cache Management',
+          description: 'User configures application preferences, notification thresholds, and inspects or purges local cache items.',
+          actor: 'Mobile User',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Navigate to Settings / Preferences screen', expectedOutcome: 'Current configuration loaded from DataStore' },
+            { stepId: 'STEP-0002', description: 'Modify preference values (e.g. auto-sync, dark theme)', expectedOutcome: 'Changes persisted asynchronously to DataStore' },
+            { stepId: 'STEP-0003', description: 'Select clear cache or export local diagnostic logs', expectedOutcome: 'Local cache reclaimed and confirmation toast displayed' }
+          ],
+          preconditions: ['User navigated to settings menu'],
+          postconditions: ['Updated preferences applied across application lifecycle']
+        }
+      ];
+
+      for (const t of templates) {
+        if (workflows.length >= 4) break;
+        workflows.push({
+          workflowId: generateId('WF', seq++),
+          name: t.name,
+          description: t.description,
+          actor: t.actor,
+          steps: t.steps.map((s, idx) => ({
+            stepId: generateId('STEP', idx + 1),
+            description: s.description,
+            expectedOutcome: s.expectedOutcome
+          })),
+          preconditions: t.preconditions,
+          postconditions: t.postconditions,
+          epistemicStatus: 'proposed',
+          sourceFindingIds: []
+        });
+      }
+    } else if (domain === 'game_2d') {
+      const templates = [
+        {
+          name: 'Game Launch & Profile Initialization',
+          description: 'Player starts the game, loads player profile, best scores, and configures audio and control sensitivity.',
+          actor: 'Player',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Launch game and render title screen', expectedOutcome: 'Game engine initializes graphics surface and sound pool' },
+            { stepId: 'STEP-0002', description: 'Load player profile and progression from local storage', expectedOutcome: 'High score, custom settings, and achievements loaded' },
+            { stepId: 'STEP-0003', description: 'Navigate to main lobby / level selector', expectedOutcome: 'Interactive menu ready for session start' }
+          ],
+          preconditions: ['Game installed on device'],
+          postconditions: ['Player profile active and game ready to play']
+        },
+        {
+          name: 'Match Session & Fixed-Timestep Gameplay',
+          description: 'Player selects a level/difficulty and engages in real-time fixed 60 FPS gameplay with touch/keyboard controls.',
+          actor: 'Player',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Select level and tap Start Match', expectedOutcome: 'Asset manager loads textures, sound effects, and level map' },
+            { stepId: 'STEP-0002', description: 'Engage in gameplay via touch controls / virtual joystick', expectedOutcome: 'Physics engine updates entities at 60 FPS fixed step' },
+            { stepId: 'STEP-0003', description: 'Trigger in-game objective or survive time threshold', expectedOutcome: 'Score accumulator updates dynamically in HUD' }
+          ],
+          preconditions: ['Level selected and player profile active'],
+          postconditions: ['Match outcome determined (win/loss/record)']
+        },
+        {
+          name: 'Match Completion & Progression Commit',
+          description: 'Match concludes, final stats are calculated, new records committed, and achievements unlocked.',
+          actor: 'Player',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Display match summary and breakdown screen', expectedOutcome: 'Score, duration, and bonus stats calculated' },
+            { stepId: 'STEP-0002', description: 'Check against historical high score', expectedOutcome: 'If beaten, local high score updated in Room database' },
+            { stepId: 'STEP-0003', description: 'Select replay or return to main menu', expectedOutcome: 'Session state reset cleanly for next game' }
+          ],
+          preconditions: ['Match session completed'],
+          postconditions: ['Player stats persisted to local storage']
+        }
+      ];
+
+      for (const t of templates) {
+        if (workflows.length >= 4) break;
+        workflows.push({
+          workflowId: generateId('WF', seq++),
+          name: t.name,
+          description: t.description,
+          actor: t.actor,
+          steps: t.steps.map((s, idx) => ({
+            stepId: generateId('STEP', idx + 1),
+            description: s.description,
+            expectedOutcome: s.expectedOutcome
+          })),
+          preconditions: t.preconditions,
+          postconditions: t.postconditions,
+          epistemicStatus: 'proposed',
+          sourceFindingIds: []
+        });
+      }
+    } else {
+      const templates = [
+        {
+          name: 'User Authentication & Workspace Access',
+          description: 'User authenticates with secure credentials, establishes a cryptographic session, and accesses workspace dashboard.',
+          actor: 'End User',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Navigate to login interface and enter credentials', expectedOutcome: 'Credentials validated via TLS endpoint' },
+            { stepId: 'STEP-0002', description: 'Receive cryptographic session token and role claims', expectedOutcome: 'Client session state initialized with authorization context' },
+            { stepId: 'STEP-0003', description: 'Redirect to primary dashboard view', expectedOutcome: 'Workspace resources and metrics loaded' }
+          ],
+          preconditions: ['Valid user credentials available'],
+          postconditions: ['Secure session established']
+        },
+        {
+          name: 'Core Entity Exploration & Management',
+          description: 'User searches, views, creates, and updates primary business entity records with optimistic client updates.',
+          actor: 'End User',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Browse resource list with search filters and pagination', expectedOutcome: 'Matching records fetched and rendered in data grid' },
+            { stepId: 'STEP-0002', description: 'Open entity editor and modify attributes with client validation', expectedOutcome: 'Form schema validated without errors' },
+            { stepId: 'STEP-0003', description: 'Commit changes via REST API endpoint', expectedOutcome: 'Updated record committed and audit log written' }
+          ],
+          preconditions: ['User authenticated with write permissions'],
+          postconditions: ['Entity state updated and persisted']
+        },
+        {
+          name: 'Batch Processing & Data Export',
+          description: 'User triggers background batch operation, monitors job execution progress, and downloads generated artifact.',
+          actor: 'End User',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Select multiple items and click batch action', expectedOutcome: 'Confirmation modal prompts for confirmation' },
+            { stepId: 'STEP-0002', description: 'Submit job to background worker queue', expectedOutcome: 'Job ID returned with real-time status tracker' },
+            { stepId: 'STEP-0003', description: 'Download generated export artifact on completion', expectedOutcome: 'Encrypted ZIP/CSV file delivered to user browser' }
+          ],
+          preconditions: ['User authenticated with export permissions'],
+          postconditions: ['Batch job completed and artifact downloaded']
+        }
+      ];
+
+      for (const t of templates) {
+        if (workflows.length >= 4) break;
+        workflows.push({
+          workflowId: generateId('WF', seq++),
+          name: t.name,
+          description: t.description,
+          actor: t.actor,
+          steps: t.steps.map((s, idx) => ({
+            stepId: generateId('STEP', idx + 1),
+            description: s.description,
+            expectedOutcome: s.expectedOutcome
+          })),
+          preconditions: t.preconditions,
+          postconditions: t.postconditions,
+          epistemicStatus: 'proposed',
+          sourceFindingIds: []
+        });
+      }
+    }
   }
 
   return workflows;
@@ -412,13 +622,13 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
     !osKernelPattern.test(f.description)
   );
 
-  if (domain === 'game_2d' || domain === 'mobile_native') {
+  if (domain === 'game_2d') {
     // Game Client & Presentation Tier
     components.push({
       componentId: generateId('ARCH', seq++),
       name: 'Game Client & Presentation Tier',
       type: 'frontend',
-      responsibility: 'Rendering, input handling, and user-facing game screens',
+      responsibility: 'SurfaceView / Jetpack Compose rendering, input handling, and user-facing game screens',
       technology: targetStack.frontend || 'Android Native / SurfaceView / Jetpack Compose',
       interfaces: [
         { name: 'Game Loop Interface', protocol: 'Internal', contract: undefined },
@@ -477,26 +687,68 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
       epistemicStatus: 'proposed',
       sourceFindingIds: []
     });
+  } else if (domain === 'mobile_native') {
+    // Native Mobile Architecture (Android / iOS / Cross-Platform)
+    components.push({
+      componentId: generateId('ARCH', seq++),
+      name: 'Native UI & Presentation Tier',
+      type: 'frontend',
+      responsibility: 'Declarative user interface, navigation flows, and reactive view state management',
+      technology: targetStack.frontend || 'Android Jetpack Compose / Material 3',
+      interfaces: [
+        { name: 'ViewModel State Observers', protocol: 'Kotlin Flow', contract: undefined },
+        { name: 'Navigation Graph', protocol: 'Navigation Compose', contract: undefined }
+      ],
+      dependsOn: [],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
 
-    // Add native platform subsystems as integrations (not REST APIs)
-    for (const feature of apiFindings.slice(0, 2)) {
-      components.push({
-        componentId: generateId('ARCH', seq++),
-        name: `${feature.title} Subsystem`,
-        type: 'integration',
-        responsibility: `Native platform subsystem: ${feature.title}`,
-        technology: 'Android Platform API',
-        interfaces: [
-          { name: 'Platform API', protocol: 'Native', contract: undefined }
-        ],
-        dependsOn: ['Game Engine & Loop Controller'],
-        epistemicStatus: 'proposed',
-        sourceFindingIds: feature.sourceFindingIds
-      });
-    }
+    components.push({
+      componentId: generateId('ARCH', seq++),
+      name: 'Domain Application & Service Tier',
+      type: 'service',
+      responsibility: 'Application lifecycle management, domain use cases, and background synchronization',
+      technology: 'Android WorkManager / Kotlin Coroutines',
+      interfaces: [
+        { name: 'Use Case Dispatcher', protocol: 'Internal Coroutine', contract: undefined },
+        { name: 'WorkManager Background Scheduler', protocol: 'Android System Service', contract: undefined }
+      ],
+      dependsOn: ['Native UI & Presentation Tier'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    components.push({
+      componentId: generateId('ARCH', seq++),
+      name: 'Local Persistence & Cache Engine',
+      type: 'database',
+      responsibility: 'Local offline-first database, preferences storage, and cached resource management',
+      technology: targetStack.database || 'Android Room SQLite / Jetpack DataStore',
+      interfaces: [
+        { name: 'Room DAO Layer', protocol: 'SQLite / Room', contract: undefined },
+        { name: 'Encrypted DataStore Preferences', protocol: 'DataStore Protocol', contract: undefined }
+      ],
+      dependsOn: ['Domain Application & Service Tier'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    components.push({
+      componentId: generateId('ARCH', seq++),
+      name: 'Remote Network & Sync Layer',
+      type: 'gateway',
+      responsibility: 'REST API client, TLS certificate pinning, payload serialization, and retry policy',
+      technology: 'Retrofit 2 / OkHttp / Kotlinx Serialization',
+      interfaces: [
+        { name: 'REST Client Interface', protocol: 'HTTPS / JSON', contract: 'API-0001' }
+      ],
+      dependsOn: ['Domain Application & Service Tier'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
   } else {
     // Web SaaS / Desktop Utility - Original 3-tier architecture
-    // Frontend component
     components.push({
       componentId: generateId('ARCH', seq++),
       name: 'Frontend Application',
@@ -511,7 +763,6 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
       sourceFindingIds: []
     });
 
-    // Backend API component
     components.push({
       componentId: generateId('ARCH', seq++),
       name: 'Backend API Service',
@@ -563,16 +814,48 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
   return components;
 }
 
+function isNonDataComponentFeature(title: string): boolean {
+  if (!title) return true;
+  if (/class:?\s*l/i.test(title)) return true;
+  if (/^lcom\//i.test(title)) return true;
+  if (/dex/i.test(title)) return true;
+  if (/classes\d*\.dex/i.test(title)) return true;
+  const componentPattern = /(service:|activity:|receiver:|provider:|intent:|jobservice|firebasemessaging|splitapks|android\.|androidx\.|class:?\s*l|^lcom\/|dex|classes\d*\.dex|pe\s+section|section:|import:|export:|entrypoint:|window\s+class|\b(code|data|bss|rdata)\b|braze|adjust|crashlytics|adservices)/i;
+  return componentPattern.test(title);
+}
+
+function deriveCleanEntityName(title: string, seq: number): string {
+  if (!title || isNonDataComponentFeature(title)) {
+    return `DomainRecord${seq}`;
+  }
+  if (/class:?\s*l/i.test(title) || /^lcom/i.test(title) || /dex/i.test(title) || /classes\d*\.dex/i.test(title)) {
+    return `DomainRecord${seq}`;
+  }
+  const clean = title.replace(/[^a-zA-Z0-9]/g, ' ').trim();
+  const words = clean.split(/\s+/).filter(w => w.length > 0 && !isNonDataComponentFeature(w));
+  if (words.length === 0) return `DomainRecord${seq}`;
+  const pascal = words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join('');
+  if (pascal.length === 0 || /^ClassL/i.test(pascal) || /^Lcom/i.test(pascal) || /dex/i.test(pascal)) {
+    return `DomainRecord${seq}`;
+  }
+  if (pascal.length > 30) return pascal.slice(0, 30);
+  return pascal;
+}
+
 function deriveDatabaseDesign(features: Feature[], requirements: Requirement[], domain: ProjectDomainType): DatabaseEntity[] {
   const entities: DatabaseEntity[] = [];
   let seq = 1;
 
-  if (domain === 'game_2d' || domain === 'mobile_native') {
+  const cleanDataFeatures = features.filter(
+    f => (f.category === 'data' || f.category === 'feature') && !isNonDataComponentFeature(f.title)
+  );
+
+  if (domain === 'game_2d') {
     // GameSettings entity
     entities.push({
       entityId: generateId('ENT', seq++),
       name: 'GameSettings',
-      description: 'User-configurable game settings',
+      description: 'User-configurable game settings and audio/visual preferences',
       attributes: [
         { name: 'id', type: 'string', required: true, description: 'Unique identifier' },
         { name: 'soundVolume', type: 'number', required: true, description: 'Master sound volume (0.0-1.0)' },
@@ -592,7 +875,7 @@ function deriveDatabaseDesign(features: Feature[], requirements: Requirement[], 
     entities.push({
       entityId: generateId('ENT', seq++),
       name: 'PlayerProfile',
-      description: 'Local player profile and progression',
+      description: 'Local player profile, progression, and high score records',
       attributes: [
         { name: 'id', type: 'string', required: true, description: 'Unique identifier' },
         { name: 'profileId', type: 'string', required: true, description: 'Profile identifier' },
@@ -612,7 +895,7 @@ function deriveDatabaseDesign(features: Feature[], requirements: Requirement[], 
     entities.push({
       entityId: generateId('ENT', seq++),
       name: 'MatchStats',
-      description: 'Individual match statistics and history',
+      description: 'Individual match statistics and performance history',
       attributes: [
         { name: 'id', type: 'string', required: true, description: 'Unique identifier' },
         { name: 'matchId', type: 'string', required: true, description: 'Match identifier' },
@@ -631,9 +914,8 @@ function deriveDatabaseDesign(features: Feature[], requirements: Requirement[], 
     });
 
     // Add entity for each data feature that suggests data storage
-    const dataFeatures = features.filter(f => f.category === 'data' || f.category === 'feature');
-    for (const feature of dataFeatures.slice(0, 2)) {
-      const entityName = feature.title.replace(/\s+/g, '');
+    for (const feature of cleanDataFeatures.slice(0, 2)) {
+      const entityName = deriveCleanEntityName(feature.title, seq);
       entities.push({
         entityId: generateId('ENT', seq++),
         name: entityName,
@@ -650,16 +932,152 @@ function deriveDatabaseDesign(features: Feature[], requirements: Requirement[], 
         sourceFindingIds: feature.sourceFindingIds
       });
     }
+  } else if (domain === 'mobile_native') {
+    // Mobile native app settings / preferences entity
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'AppPreferences',
+      description: 'Local device preferences, user configuration, and synchronization state',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Preferences key' },
+        { name: 'preferencesPayload', type: 'json', required: true, description: 'Serialized preferences and configuration values' },
+        { name: 'themeMode', type: 'string', required: false, description: 'Theme setting (system, light, dark)' },
+        { name: 'lastSyncedAt', type: 'Date', required: false, description: 'Last cloud sync timestamp' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    // Dynamically derive entities from clean domain data features, filtering out all bytecode symbols
+    const validDomainFeatures = cleanDataFeatures.filter(f => {
+      const name = deriveCleanEntityName(f.title, 0);
+      return name &&
+        !name.startsWith('DomainRecord') &&
+        !isNonDataComponentFeature(name) &&
+        !/class:?\s*l/i.test(name) &&
+        !/^lcom/i.test(name) &&
+        !/dex/i.test(name);
+    });
+
+    if (validDomainFeatures.length > 0) {
+      for (const feature of validDomainFeatures.slice(0, 3)) {
+        const entityName = deriveCleanEntityName(feature.title, seq);
+        entities.push({
+          entityId: generateId('ENT', seq++),
+          name: entityName,
+          description: `Entity derived from ${feature.title}`,
+          attributes: [
+            { name: 'id', type: 'string', required: true, description: 'Unique identifier' },
+            { name: 'name', type: 'string', required: true, description: 'Display name' },
+            { name: 'metadata', type: 'json', required: false, description: 'Associated domain payload' },
+            { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+            { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+          ],
+          relationships: [],
+          indexes: ['id'],
+          epistemicStatus: 'proposed',
+          sourceFindingIds: feature.sourceFindingIds
+        });
+      }
+    } else {
+      // Clean domain models matching detected capabilities: PackageRecord, AppPreferences, AuditLog, DownloadTask
+      entities.push({
+        entityId: generateId('ENT', seq++),
+        name: 'PackageRecord',
+        description: 'Canonical package metadata, versioning records, and binary verification hashes',
+        attributes: [
+          { name: 'id', type: 'string', required: true, description: 'Canonical package identifier' },
+          { name: 'packageName', type: 'string', required: true, description: 'Application package name' },
+          { name: 'versionName', type: 'string', required: true, description: 'Display version name' },
+          { name: 'versionCode', type: 'number', required: true, description: 'Monotonic integer version code' },
+          { name: 'checksumSha256', type: 'string', required: true, description: 'SHA-256 binary integrity digest' },
+          { name: 'fileSizeBytes', type: 'number', required: true, description: 'Payload size in bytes' },
+          { name: 'downloadUrl', type: 'string', required: false, description: 'Package distribution download URL' },
+          { name: 'installationStatus', type: 'string', required: true, description: 'Status: installed, pending, uninstalled' },
+          { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+          { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+        ],
+        relationships: [],
+        indexes: ['packageName', 'checksumSha256'],
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+
+      entities.push({
+        entityId: generateId('ENT', seq++),
+        name: 'AuditLog',
+        description: 'Audit records for package operations, permission events, and security status',
+        attributes: [
+          { name: 'id', type: 'string', required: true, description: 'Unique audit log identifier' },
+          { name: 'action', type: 'string', required: true, description: 'Action performed (install, verify, update)' },
+          { name: 'actor', type: 'string', required: true, description: 'Actor initiating the action' },
+          { name: 'targetEntity', type: 'string', required: true, description: 'Target entity or package ID' },
+          { name: 'details', type: 'json', required: false, description: 'Structured event details' },
+          { name: 'ipAddress', type: 'string', required: false, description: 'Originating IP address or device identifier' },
+          { name: 'createdAt', type: 'Date', required: true, description: 'Event timestamp' },
+          { name: 'updatedAt', type: 'Date', required: true, description: 'Record update timestamp' }
+        ],
+        relationships: [],
+        indexes: ['action', 'createdAt'],
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+
+      entities.push({
+        entityId: generateId('ENT', seq++),
+        name: 'DownloadTask',
+        description: 'Background WorkManager download tasks and execution states',
+        attributes: [
+          { name: 'id', type: 'string', required: true, description: 'Unique task identifier' },
+          { name: 'packageId', type: 'string', required: true, description: 'Target package reference' },
+          { name: 'status', type: 'string', required: true, description: 'Task state: pending, downloading, completed, failed' },
+          { name: 'progressPercentage', type: 'number', required: true, description: 'Current download progress (0-100)' },
+          { name: 'localFilePath', type: 'string', required: false, description: 'Sandboxed cache destination path' },
+          { name: 'retryCount', type: 'number', required: true, description: 'Number of failed download retries' },
+          { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+          { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+        ],
+        relationships: [
+          { type: 'many-to-one', targetEntityId: 'ENT-0002', description: 'Associated package manifest' }
+        ],
+        indexes: ['packageId', 'status'],
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+
+      entities.push({
+        entityId: generateId('ENT', seq++),
+        name: 'LocalCacheItem',
+        description: 'Locally cached item metadata, icons, and offline resources',
+        attributes: [
+          { name: 'id', type: 'string', required: true, description: 'Cache entry identifier' },
+          { name: 'cacheKey', type: 'string', required: true, description: 'Lookup key for the cached item' },
+          { name: 'contentPayload', type: 'json', required: true, description: 'Cached JSON data or resource metadata' },
+          { name: 'expiresAt', type: 'Date', required: false, description: 'Cache expiration timestamp' },
+          { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+          { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+        ],
+        relationships: [],
+        indexes: ['cacheKey'],
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+    }
   } else {
     // Web SaaS / Desktop Utility - Original SaaS User entity
     entities.push({
       entityId: generateId('ENT', seq++),
       name: 'User',
-      description: 'Application user account',
+      description: 'Application user account and authentication state',
       attributes: [
         { name: 'id', type: 'string', required: true, description: 'Unique identifier' },
         { name: 'email', type: 'string', required: true, description: 'User email address' },
         { name: 'passwordHash', type: 'string', required: true, description: 'Hashed password' },
+        { name: 'role', type: 'string', required: true, description: 'User role: admin, user, guest' },
         { name: 'createdAt', type: 'Date', required: true, description: 'Account creation timestamp' },
         { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
       ],
@@ -669,26 +1087,46 @@ function deriveDatabaseDesign(features: Feature[], requirements: Requirement[], 
       sourceFindingIds: []
     });
 
-    // Add entity for each feature that suggests data storage
-    const dataFeatures = features.filter(f => f.category === 'data' || f.category === 'feature');
-    for (const feature of dataFeatures.slice(0, 3)) {
-      const entityName = feature.title.replace(/\s+/g, '');
+    // Add entity for each clean feature that suggests data storage
+    if (cleanDataFeatures.length > 0) {
+      for (const feature of cleanDataFeatures.slice(0, 3)) {
+        const entityName = deriveCleanEntityName(feature.title, seq);
+        entities.push({
+          entityId: generateId('ENT', seq++),
+          name: entityName,
+          description: `Entity for ${feature.title}`,
+          attributes: [
+            { name: 'id', type: 'string', required: true, description: 'Unique identifier' },
+            { name: 'name', type: 'string', required: true, description: 'Display name' },
+            { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+            { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+          ],
+          relationships: [
+            { type: 'many-to-one', targetEntityId: 'ENT-0001', description: 'Belongs to user' }
+          ],
+          indexes: ['id'],
+          epistemicStatus: 'proposed',
+          sourceFindingIds: feature.sourceFindingIds
+        });
+      }
+    } else {
       entities.push({
         entityId: generateId('ENT', seq++),
-        name: entityName,
-        description: `Entity for ${feature.title}`,
+        name: 'LocalCacheItem',
+        description: 'Locally cached data item and operational state',
         attributes: [
-          { name: 'id', type: 'string', required: true, description: 'Unique identifier' },
-          { name: 'name', type: 'string', required: true, description: 'Display name' },
+          { name: 'id', type: 'string', required: true, description: 'Cache entry identifier' },
+          { name: 'cacheKey', type: 'string', required: true, description: 'Cache lookup key' },
+          { name: 'contentPayload', type: 'json', required: true, description: 'Payload' },
           { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
           { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
         ],
         relationships: [
           { type: 'many-to-one', targetEntityId: 'ENT-0001', description: 'Belongs to user' }
         ],
-        indexes: ['id'],
+        indexes: ['cacheKey'],
         epistemicStatus: 'proposed',
-        sourceFindingIds: feature.sourceFindingIds
+        sourceFindingIds: []
       });
     }
   }
@@ -696,60 +1134,153 @@ function deriveDatabaseDesign(features: Feature[], requirements: Requirement[], 
   return entities;
 }
 
-function deriveAPIContracts(features: Feature[], architecture: ArchitectureComponent[]): APIContract[] {
+function deriveAPIContracts(features: Feature[], architecture: ArchitectureComponent[], domain?: ProjectDomainType): APIContract[] {
   const contracts: APIContract[] = [];
   let seq = 1;
 
-  // Standard CRUD contracts for each entity-like feature
-  const dataFeatures = features.filter(f => f.category === 'data' || f.category === 'feature');
-  for (const feature of dataFeatures.slice(0, 3)) {
-    const basePath = `/${feature.title.toLowerCase().replace(/\s+/g, '-')}`;
+  // Filter out any features that represent Android components or DEX bytecode symbols
+  const cleanDataFeatures = features.filter(
+    f => (f.category === 'data' || f.category === 'feature') &&
+         !isNonDataComponentFeature(f.title) &&
+         !/class:?\s*l/i.test(f.title) &&
+         !/^lcom\//i.test(f.title) &&
+         !/dex/i.test(f.title) &&
+         !/classes\d*\.dex/i.test(f.title)
+  ).filter(f => {
+    const rawSlug = f.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return rawSlug.length > 0 &&
+      !rawSlug.includes('class') &&
+      !rawSlug.includes('dex') &&
+      !rawSlug.includes('service') &&
+      !rawSlug.includes('activity');
+  });
 
-    contracts.push({
-      contractId: generateId('API', seq++),
-      method: 'GET',
-      path: basePath,
-      summary: `List all ${feature.title}`,
-      request: {
-        params: [],
-        query: [
-          { name: 'limit', type: 'number', required: false },
-          { name: 'offset', type: 'number', required: false }
+  if (cleanDataFeatures.length > 0) {
+    for (const feature of cleanDataFeatures.slice(0, 3)) {
+      const rawSlug = feature.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      const resourceSlug = rawSlug.endsWith('s') ? rawSlug : `${rawSlug}s`;
+      const basePath = `/api/v1/${resourceSlug}`;
+      const entityName = deriveCleanEntityName(feature.title, seq);
+
+      contracts.push({
+        contractId: generateId('API', seq++),
+        method: 'GET',
+        path: basePath,
+        summary: `List all ${feature.title} records with pagination`,
+        request: {
+          params: [],
+          query: [
+            { name: 'limit', type: 'number', required: false },
+            { name: 'offset', type: 'number', required: false }
+          ],
+          body: undefined
+        },
+        responses: [
+          { status: 200, description: 'Success', schema: `${entityName}[]` },
+          { status: 400, description: 'Invalid query parameters' },
+          { status: 401, description: 'Unauthorized' },
+          { status: 500, description: 'Internal server error' }
         ],
-        body: undefined
-      },
-      responses: [
-        { status: 200, description: 'Success', schema: `${feature.title}[]` },
-        { status: 401, description: 'Unauthorized' }
-      ],
-      authentication: 'bearer',
-      authorization: ['user'],
-      rateLimit: { requests: 100, window: '1m' },
-      epistemicStatus: 'proposed',
-      sourceFindingIds: feature.sourceFindingIds
-    });
+        authentication: 'bearer',
+        authorization: ['user'],
+        rateLimit: { requests: 100, window: '1m' },
+        epistemicStatus: 'proposed',
+        sourceFindingIds: feature.sourceFindingIds
+      });
 
-    contracts.push({
-      contractId: generateId('API', seq++),
-      method: 'POST',
-      path: basePath,
-      summary: `Create ${feature.title}`,
-      request: {
-        params: [],
-        query: [],
-        body: { schema: `Create${feature.title.replace(/\s+/g, '')}Request`, example: '{}' }
+      contracts.push({
+        contractId: generateId('API', seq++),
+        method: 'POST',
+        path: basePath,
+        summary: `Create or register a new ${feature.title}`,
+        request: {
+          params: [],
+          query: [],
+          body: { schema: `Create${entityName}Request`, example: '{\n  "name": "example"\n}' }
+        },
+        responses: [
+          { status: 201, description: 'Created successfully', schema: entityName },
+          { status: 400, description: 'Validation failed' },
+          { status: 401, description: 'Unauthorized' },
+          { status: 500, description: 'Internal server error' }
+        ],
+        authentication: 'bearer',
+        authorization: ['user'],
+        rateLimit: { requests: 50, window: '1m' },
+        epistemicStatus: 'proposed',
+        sourceFindingIds: feature.sourceFindingIds
+      });
+    }
+  }
+
+  // If no clean domain contracts derived, generate clean RESTful kebab-case endpoints
+  if (contracts.length === 0) {
+    const defaultEndpoints = [
+      {
+        path: '/api/v1/packages',
+        method: 'GET' as const,
+        summary: 'List available resource packages with metadata',
+        schema: 'PackageRecord[]'
       },
-      responses: [
-        { status: 201, description: 'Created', schema: feature.title },
-        { status: 400, description: 'Invalid input' },
-        { status: 401, description: 'Unauthorized' }
-      ],
-      authentication: 'bearer',
-      authorization: ['user'],
-      rateLimit: { requests: 50, window: '1m' },
-      epistemicStatus: 'proposed',
-      sourceFindingIds: feature.sourceFindingIds
-    });
+      {
+        path: '/api/v1/tasks',
+        method: 'GET' as const,
+        summary: 'List background tasks and operational status',
+        schema: 'DownloadTask[]'
+      },
+      {
+        path: '/api/v1/tasks',
+        method: 'POST' as const,
+        summary: 'Enqueue a background task or operation',
+        schema: 'DownloadTask'
+      },
+      {
+        path: '/api/v1/preferences',
+        method: 'GET' as const,
+        summary: 'Retrieve user device preferences and sync state',
+        schema: 'AppPreferences'
+      },
+      {
+        path: '/api/v1/preferences',
+        method: 'PUT' as const,
+        summary: 'Update application configuration and preferences',
+        schema: 'AppPreferences'
+      }
+    ];
+
+    for (const ep of defaultEndpoints) {
+      contracts.push({
+        contractId: generateId('API', seq++),
+        method: ep.method,
+        path: ep.path,
+        summary: ep.summary,
+        request: {
+          params: [],
+          query: ep.method === 'GET' ? [
+            { name: 'limit', type: 'number', required: false },
+            { name: 'offset', type: 'number', required: false }
+          ] : [],
+          body: ep.method === 'POST' || ep.method === 'PUT' ? { schema: 'Record<string, any>', example: '{\n  "name": "example"\n}' } : undefined
+        },
+        responses: [
+          { status: ep.method === 'POST' ? 201 : 200, description: 'Success', schema: ep.schema },
+          { status: 400, description: 'Bad request' },
+          { status: 401, description: 'Unauthorized' },
+          { status: 500, description: 'Internal server error' }
+        ],
+        authentication: 'bearer',
+        authorization: ['user'],
+        rateLimit: { requests: 100, window: '1m' },
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+    }
   }
 
   return contracts;
@@ -1205,6 +1736,12 @@ export function assembleBlueprint(input: BlueprintAssemblyInput): AssemblyResult
   const startTime = Date.now();
   const warnings: string[] = [];
 
+  // Stage 0: Verify Binary Identity against user-supplied project title
+  const identityCheck = verifyBinaryIdentity(input.projectName, input.evidence);
+  if (identityCheck.isMismatch && identityCheck.warningNotice) {
+    warnings.push(identityCheck.warningNotice);
+  }
+
   // Filter to only reviewed/accepted findings
   const acceptedFindings = filterAcceptedFindings(input.findings, input.reviewedFindingIds);
 
@@ -1233,10 +1770,10 @@ export function assembleBlueprint(input: BlueprintAssemblyInput): AssemblyResult
   const features = deriveFeatures(acceptedFindings, input.evidence, domain, input.sourceArtifact?.kind);
   const requirements = deriveRequirements(features, acceptedFindings);
   const screenSpecs = deriveScreenSpecs(acceptedFindings, input.evidence, domain);
-  const userWorkflows = deriveUserWorkflows(acceptedFindings, input.evidence);
+  const userWorkflows = deriveUserWorkflows(features, acceptedFindings, input.evidence, domain, input.projectName);
   const architecture = deriveArchitecture(features, requirements, input.targetStack, domain);
   const databaseDesign = deriveDatabaseDesign(features, requirements, domain);
-  const apiContracts = deriveAPIContracts(features, architecture);
+  const apiContracts = deriveAPIContracts(features, architecture, domain);
   const businessRules = deriveBusinessRules(acceptedFindings);
   const phases = derivePhases(requirements, architecture);
   const tasks = deriveTasks(requirements, phases, architecture, features);

@@ -284,4 +284,78 @@ assert.ok(result1.blueprint.generation.deterministic === true);
 assert.ok(result1.blueprint.generation.reaVersion === '6.9.0');
 console.log('✓ Test 10: Generation metadata complete and accurate');
 
-console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (10/10).');
+// Test 11: Android OS components filtered from database schema derivation
+const androidFindings = [
+  {
+    findingId: 'F-AND-01',
+    category: 'feature',
+    title: 'Service: com.uptodown.core.service.SplitApksEventsService',
+    statement: 'Android background service observed.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-AND-02',
+    category: 'feature',
+    title: 'Activity: com.uptodown.activities.MainActivity',
+    statement: 'Android activity component observed.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0002'],
+    limitations: []
+  }
+];
+
+const androidInput = {
+  projectId: 'PRJ-AND-01',
+  projectName: 'Mobile App',
+  projectDescription: 'Native mobile test app',
+  targetStack: {
+    frontend: 'Android',
+    backend: 'Android',
+    database: 'Room SQLite'
+  },
+  intendedUse: 'authorized_modernization',
+  sourceArtifact: {
+    kind: 'android_apk',
+    sha256: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+    analysisStatus: 'completed',
+    reaVersion: '6.9.0'
+  },
+  findings: androidFindings,
+  evidence: testEvidence.slice(0, 2),
+  reviewedFindingIds: ['F-AND-01', 'F-AND-02'],
+  userCorrections: new Map(),
+  generationOptions: { deterministic: true }
+};
+
+const androidResult = assembleBlueprint(androidInput);
+
+const entityNames = androidResult.blueprint.databaseDesign.map(e => e.name);
+assert.ok(entityNames.includes('AppPreferences'), 'Should contain AppPreferences');
+assert.ok(entityNames.includes('PackageRecord'), 'Should synthesize clean domain entity PackageRecord');
+assert.ok(entityNames.includes('AuditLog'), 'Should synthesize clean domain entity AuditLog');
+assert.ok(entityNames.includes('DownloadTask'), 'Should synthesize clean domain entity DownloadTask');
+assert.ok(entityNames.includes('LocalCacheItem'), 'Should fall back to LocalCacheItem when only OS components are present');
+for (const name of entityNames) {
+  assert.ok(!name.includes('SplitApks'), `Entity name ${name} must not contain OS component SplitApks`);
+  assert.ok(!name.includes('Service'), `Entity name ${name} must not contain OS component Service`);
+  assert.ok(!name.toLowerCase().includes('classl'), `Entity name ${name} must not contain bytecode ClassL`);
+  assert.ok(!name.toLowerCase().includes('dex'), `Entity name ${name} must not contain bytecode dex`);
+}
+
+const apiPaths = androidResult.blueprint.apiContracts.map(c => c.path);
+assert.ok(apiPaths.includes('/api/v1/packages'), 'Should have /api/v1/packages route');
+assert.ok(apiPaths.includes('/api/v1/tasks'), 'Should have /api/v1/tasks route');
+assert.ok(apiPaths.includes('/api/v1/preferences'), 'Should have /api/v1/preferences route');
+for (const p of apiPaths) {
+  assert.ok(!p.includes('class'), `Path ${p} must not contain bytecode symbols`);
+  assert.ok(!p.includes('dex'), `Path ${p} must not contain bytecode symbols`);
+}
+console.log('✓ Test 11: Android OS components filtered from database schema and clean REST contracts derived');
+
+console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (11/11).');

@@ -164,7 +164,7 @@ describe('ReForge Phase 6.2 Integration Testing', () => {
 
     // Generate blueprint
     const blueprintRes = await request(app.getHttpServer())
-      .post(`/api/v1/projects/${projectAId}/blueprints/generate`)
+      .post(`/api/v1/projects/${projectAId}/blueprints/generate?async=false`)
       .set('Authorization', `Bearer ${tokenUserA}`)
       .send({
         sourceArtifactId: artifactAId,

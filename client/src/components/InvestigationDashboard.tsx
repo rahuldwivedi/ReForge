@@ -44,6 +44,15 @@ export function InvestigationDashboard({
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [correctionNote, setCorrectionNote] = useState('');
 
+  // Blueprint count tracking
+  const [internalBlueprintCount, setInternalBlueprintCount] = useState<number>(blueprintCount ?? 0);
+
+  useEffect(() => {
+    if (blueprintCount !== undefined) {
+      setInternalBlueprintCount(blueprintCount);
+    }
+  }, [blueprintCount]);
+
   // Pagination (5 records per page by default)
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
@@ -96,8 +105,14 @@ export function InvestigationDashboard({
     try {
       setLoading(true);
       setError(null);
-      const sum = await api.getInvestigationSummary(token, projectId);
+      const [sum, bpRes] = await Promise.all([
+        api.getInvestigationSummary(token, projectId),
+        api.listBlueprints(token, projectId).catch(() => ({ blueprints: [] }))
+      ]);
       setSummary(sum);
+      if (bpRes && Array.isArray(bpRes.blueprints)) {
+        setInternalBlueprintCount(bpRes.blueprints.length);
+      }
     } catch (err: any) {
       setError(err.message || 'Failed to load investigation summary');
     } finally {
@@ -264,7 +279,7 @@ export function InvestigationDashboard({
           )}
           {onGenerateBlueprint && (
             <button className="btn btn-primary" onClick={onGenerateBlueprint}>
-              {blueprintCount && blueprintCount > 0 ? '📄 See Blueprint' : '📋 Generate Blueprint'}
+              {internalBlueprintCount > 0 ? '📄 See Blueprint' : '📋 Generate Blueprint'}
             </button>
           )}
           <button className="btn btn-secondary" onClick={() => { loadData(); loadFindings(); }} disabled={loading}>

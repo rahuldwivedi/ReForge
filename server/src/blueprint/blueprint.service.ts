@@ -1,7 +1,14 @@
-import { Injectable, NotFoundException, ConflictException, BadRequestException, Inject, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException, Inject, Optional, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { BlueprintModel, BlueprintDocument } from './schemas/blueprint.schema.js';
+import { BlueprintExportModel, BlueprintExportDocument } from './schemas/blueprint-export.schema.js';
+import { ProgressTrackerModel, ProgressTrackerDocument } from './schemas/progress-tracker.schema.js';
+import { SourceArtifact, SourceArtifactDocument } from '../sources/schemas/source-artifact.schema.js';
+import { Project, ProjectDocument } from '../projects/schemas/project.schema.js';
+import { getProjectRoot } from '../jobs/redis-connection.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { AnalysisService } from '../analysis/analysis.service.js';
 import { SourcesService } from '../sources/sources.service.js';
@@ -33,6 +40,10 @@ export class BlueprintService {
   constructor(
     @InjectModel(BlueprintModel.name)
     private readonly blueprintModel: Model<BlueprintDocument>,
+    @InjectModel(BlueprintExportModel.name)
+    private readonly exportModel: Model<BlueprintExportDocument>,
+    @InjectModel(ProgressTrackerModel.name)
+    private readonly progressTrackerModel: Model<ProgressTrackerDocument>,
     @Inject(ProjectsService)
     private readonly projectsService: ProjectsService,
     @Inject(AnalysisService)
@@ -41,8 +52,25 @@ export class BlueprintService {
     private readonly sourcesService: SourcesService,
     @Optional()
     @Inject(AIService)
-    private readonly aiService?: AIService
+    private readonly aiService?: AIService,
+    @Optional()
+    @InjectModel(SourceArtifact.name)
+    private readonly artifactModel?: Model<SourceArtifactDocument>,
+    @Optional()
+    @InjectModel(Project.name)
+    private readonly projectModel?: Model<ProjectDocument>
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    try {
+      const result = await this.purgeOrphanBlueprints();
+      if (result.deletedBlueprints > 0) {
+        console.log(`Cleaned up ${result.deletedBlueprints} orphan blueprint(s) and ${result.deletedExports} orphan export(s) on startup`);
+      }
+    } catch (err: any) {
+      console.warn('Failed to purge orphan blueprints on startup:', err.message);
+    }
+  }
 
   private aiProviderManager: AIProviderManager | null = null;
 
@@ -64,6 +92,42 @@ export class BlueprintService {
     
     this.aiProviderManager = createProviderManager({ consent: consentSchema });
     await this.aiProviderManager.initialize('mock');
+  }
+
+  async validateIntake(
+    ownerId: string,
+    projectId: string,
+    dto: GenerateBlueprintDto
+  ): Promise<void> {
+    // Verify project ownership
+    await this.projectsService.findById(ownerId, projectId);
+
+    // Get source artifact
+    await this.sourcesService.findById(ownerId, projectId, dto.sourceArtifactId);
+
+    // Get investigation findings
+    const findingDocs = await this.analysisService.listFindings(ownerId, projectId);
+
+    // Validate reviewed finding IDs - only accepted findings can be included
+    const findingMap = new Map(findingDocs.map(f => [f.findingId, f]));
+    for (const fid of dto.reviewedFindingIds) {
+      const finding = findingMap.get(fid);
+      if (!finding) {
+        throw new NotFoundException(`Finding ${fid} not found`);
+      }
+      if (finding.reviewStatus !== 'accepted') {
+        throw new BadRequestException(`Finding ${fid} is not accepted (status: ${finding.reviewStatus})`);
+      }
+    }
+
+    // Validate AI provider configuration
+    const aiProvider = dto.generationOptions?.aiProvider;
+    const enableAI = dto.generationOptions?.enableAI === true || (dto.generationOptions?.deterministic === false && (this.aiService?.isAvailable() ?? false));
+
+    // Reject external AI provider if not explicitly enabled with valid consent
+    if (aiProvider === 'external' && !enableAI) {
+      throw new BadRequestException('External AI provider requires enableAI: true and valid consent');
+    }
   }
 
   async generateBlueprint(
@@ -294,10 +358,131 @@ export class BlueprintService {
 
   async listBlueprints(ownerId: string, projectId: string): Promise<BlueprintDocument[]> {
     await this.projectsService.findById(ownerId, projectId);
+    await this.purgeOrphanBlueprints(ownerId, projectId);
     return this.blueprintModel
       .find({ projectId })
       .sort({ revision: -1 })
       .exec();
+  }
+
+  async purgeOrphanBlueprints(ownerId?: string, projectId?: string): Promise<{ deletedBlueprints: number; deletedExports: number }> {
+    let deletedBlueprints = 0;
+    let deletedExports = 0;
+    const exportsDir = path.resolve(getProjectRoot(), 'storage', 'exports');
+
+    if (projectId) {
+      if (ownerId) {
+        await this.projectsService.findById(ownerId, projectId);
+      }
+
+      // Check active artifacts for this project
+      const activeArtifacts = this.artifactModel
+        ? await this.artifactModel.find({ projectId, status: { $ne: 'deleted' } }).exec()
+        : (ownerId ? await this.sourcesService.findByProject(ownerId, projectId) : []);
+
+      const activeHashes = new Set(activeArtifacts.map(a => a.sha256));
+
+      // Find all blueprints for this project
+      const blueprints = await this.blueprintModel.find({ projectId }).exec();
+
+      for (const bp of blueprints) {
+        const isOrphan = activeArtifacts.length === 0 || !activeHashes.has(bp.source?.sha256);
+        if (isOrphan) {
+          const targetIds = Array.from(new Set([bp.blueprintId, bp._id.toString()]));
+
+          const exports = await this.exportModel.find({
+            projectId,
+            blueprintId: { $in: targetIds }
+          }).exec();
+
+          for (const exp of exports) {
+            if (exp.storagePath && fs.existsSync(exp.storagePath)) {
+              try { fs.unlinkSync(exp.storagePath); } catch {}
+            }
+            const zipPath = path.join(exportsDir, `${exp.exportId}.zip`);
+            if (fs.existsSync(zipPath)) {
+              try { fs.unlinkSync(zipPath); } catch {}
+            }
+            const folderPath = path.join(exportsDir, exp.exportId);
+            if (fs.existsSync(folderPath)) {
+              try { fs.rmSync(folderPath, { recursive: true, force: true }); } catch {}
+            }
+            deletedExports++;
+          }
+
+          await this.exportModel.deleteMany({ projectId, blueprintId: { $in: targetIds } }).exec();
+          await this.progressTrackerModel.deleteMany({ projectId, blueprintId: { $in: targetIds } }).exec();
+          await this.blueprintModel.deleteOne({ _id: bp._id }).exec();
+          deletedBlueprints++;
+        }
+      }
+    } else {
+      // System-wide orphan purge
+      const allBlueprints = await this.blueprintModel.find({}).exec();
+      for (const bp of allBlueprints) {
+        const bpProjectId = bp.projectId;
+        let isOrphan = false;
+
+        try {
+          if (this.projectModel && Types.ObjectId.isValid(bpProjectId)) {
+            const project = await this.projectModel.findOne({
+              _id: new Types.ObjectId(bpProjectId),
+              status: { $ne: 'tombstoned' }
+            }).exec();
+            if (!project) isOrphan = true;
+          }
+
+          if (!isOrphan && this.artifactModel) {
+            const activeCount = await this.artifactModel.countDocuments({
+              projectId: bpProjectId,
+              status: { $ne: 'deleted' }
+            }).exec();
+            if (activeCount === 0) {
+              isOrphan = true;
+            } else if (bp.source?.sha256) {
+              const matching = await this.artifactModel.countDocuments({
+                projectId: bpProjectId,
+                sha256: bp.source.sha256,
+                status: { $ne: 'deleted' }
+              }).exec();
+              if (matching === 0) isOrphan = true;
+            }
+          }
+        } catch {
+          isOrphan = true;
+        }
+
+        if (isOrphan) {
+          const targetIds = Array.from(new Set([bp.blueprintId, bp._id.toString()]));
+          const exports = await this.exportModel.find({
+            projectId: bpProjectId,
+            blueprintId: { $in: targetIds }
+          }).exec();
+
+          for (const exp of exports) {
+            if (exp.storagePath && fs.existsSync(exp.storagePath)) {
+              try { fs.unlinkSync(exp.storagePath); } catch {}
+            }
+            const zipPath = path.join(exportsDir, `${exp.exportId}.zip`);
+            if (fs.existsSync(zipPath)) {
+              try { fs.unlinkSync(zipPath); } catch {}
+            }
+            const folderPath = path.join(exportsDir, exp.exportId);
+            if (fs.existsSync(folderPath)) {
+              try { fs.rmSync(folderPath, { recursive: true, force: true }); } catch {}
+            }
+            deletedExports++;
+          }
+
+          await this.exportModel.deleteMany({ projectId: bpProjectId, blueprintId: { $in: targetIds } }).exec();
+          await this.progressTrackerModel.deleteMany({ projectId: bpProjectId, blueprintId: { $in: targetIds } }).exec();
+          await this.blueprintModel.deleteOne({ _id: bp._id }).exec();
+          deletedBlueprints++;
+        }
+      }
+    }
+
+    return { deletedBlueprints, deletedExports };
   }
 
   async getBlueprint(ownerId: string, projectId: string, blueprintId: string): Promise<BlueprintDocument> {
@@ -338,6 +523,7 @@ export class BlueprintService {
   }
 
   async deleteBlueprint(ownerId: string, projectId: string, blueprintId: string): Promise<void> {
+    // a. Verify project ownership
     await this.projectsService.findById(ownerId, projectId);
 
     const filter: any = {
@@ -347,7 +533,63 @@ export class BlueprintService {
         ...(Types.ObjectId.isValid(blueprintId) ? [{ _id: new Types.ObjectId(blueprintId) }] : [])
       ]
     };
-    const result = await this.blueprintModel.deleteOne(filter).exec();
+
+    const blueprint = await this.blueprintModel.findOne(filter).exec();
+    if (!blueprint) {
+      throw new NotFoundException('Blueprint not found');
+    }
+
+    const canonicalBlueprintId = blueprint.blueprintId;
+    const targetBlueprintIds = Array.from(new Set([blueprintId, canonicalBlueprintId]));
+
+    // b. Find all exports for this blueprint ({ projectId, blueprintId })
+    const exports = await this.exportModel.find({
+      projectId,
+      blueprintId: { $in: targetBlueprintIds }
+    }).exec();
+
+    // c. For each export, physically remove its .zip file and folder from storage/exports/ using fs.unlinkSync / fs.rmSync if they exist on disk
+    const exportsDir = path.resolve(getProjectRoot(), 'storage', 'exports');
+    for (const exp of exports) {
+      if (exp.storagePath && fs.existsSync(exp.storagePath)) {
+        try {
+          fs.unlinkSync(exp.storagePath);
+        } catch (err: any) {
+          console.warn(`Failed to unlink storagePath ${exp.storagePath}:`, err.message);
+        }
+      }
+      const zipPath = path.join(exportsDir, `${exp.exportId}.zip`);
+      if (fs.existsSync(zipPath)) {
+        try {
+          fs.unlinkSync(zipPath);
+        } catch (err: any) {
+          console.warn(`Failed to unlink zip ${zipPath}:`, err.message);
+        }
+      }
+      const folderPath = path.join(exportsDir, exp.exportId);
+      if (fs.existsSync(folderPath)) {
+        try {
+          fs.rmSync(folderPath, { recursive: true, force: true });
+        } catch (err: any) {
+          console.warn(`Failed to remove export folder ${folderPath}:`, err.message);
+        }
+      }
+    }
+
+    // d. Delete all export records: await this.exportModel.deleteMany({ projectId, blueprintId }).exec();
+    await this.exportModel.deleteMany({
+      projectId,
+      blueprintId: { $in: targetBlueprintIds }
+    }).exec();
+
+    // e. Delete all progress tracker records: await this.progressTrackerModel.deleteMany({ projectId, blueprintId }).exec();
+    await this.progressTrackerModel.deleteMany({
+      projectId,
+      blueprintId: { $in: targetBlueprintIds }
+    }).exec();
+
+    // f. Delete the blueprint: await this.blueprintModel.deleteMany(filter).exec();
+    const result = await this.blueprintModel.deleteMany(filter).exec();
 
     if (result.deletedCount === 0) {
       throw new NotFoundException('Blueprint not found');

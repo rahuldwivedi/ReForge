@@ -43,7 +43,21 @@ export class AnalysisJobModel {
   @Prop({
     type: String,
     required: true,
-    enum: ['preflight', 'analyze', 'normalize', 'review', 'generate', 'validate', 'export'],
+    enum: [
+      'preflight',
+      'analyze',
+      'normalize',
+      'review',
+      'generate',
+      'validate',
+      'export',
+      'identity_triage',
+      'noise_filtering',
+      'capability_induction',
+      'schema_synthesis',
+      'doc_rendering',
+      'completed'
+    ],
     default: 'preflight'
   })
   stage!: string;

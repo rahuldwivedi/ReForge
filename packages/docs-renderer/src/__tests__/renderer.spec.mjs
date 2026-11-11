@@ -590,4 +590,97 @@ assert.ok(!dualFirstPromptDoc.content.includes('Implement Permission ACCESS_ADSE
 
 console.log('✓ Test 20: Dual-Perspective Document Rendering & Boilerplate Task Exclusion passed');
 
-console.log('ALL @reforge/docs-renderer TESTS PASSED SUCCESSFULLY (20/20).');
+// Test 21: README.md Executive Architecture (no task dump + documentation index)
+assert.ok(!readme.includes('☐ T-0001'), 'README must not dump granular task checkboxes');
+assert.ok(!readme.includes('✅ T-0001'), 'README must not dump granular task checkboxes');
+assert.ok(readme.includes('Blueprint Documentation Index'), 'README must contain documentation index table');
+assert.ok(readme.includes('Core Business Capabilities'), 'README must contain core business capabilities');
+assert.ok(readme.includes('Target Modern Architecture'), 'README must contain target architecture overview');
+console.log('✓ Test 21: README.md Executive Architecture & Task Dump Purge passed');
+
+// Test 22: PRD.md User Personas & Domain User Journeys
+assert.ok(prdDoc.content.includes('Target User Personas'), 'PRD must contain target user personas');
+assert.ok(prdDoc.content.includes('User Journeys'), 'PRD must contain user journeys');
+assert.ok(!prdDoc.content.includes('android.intent.action.BOOT_COMPLETED'), 'PRD must not leak raw Android intent actions as journeys');
+console.log('✓ Test 22: PRD.md User Personas & Domain User Journeys passed');
+
+// Test 23: Dynamic Stack Pinned Dependencies, Directory Structure & Architecture Components
+const flutterGoBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    targetStack: {
+      frontend: 'Flutter',
+      backend: 'Go',
+      database: 'PostgreSQL'
+    }
+  }
+};
+
+const flutterGoDocs = renderAllDocuments(flutterGoBp);
+const flutterGoPrompt = flutterGoDocs.find(d => d.path === '00-START-HERE/FIRST-PROMPT.md');
+assert.ok(flutterGoPrompt, 'FIRST-PROMPT.md must exist for Flutter+Go');
+assert.ok(flutterGoPrompt.content.includes('Flutter'), 'Must include Flutter');
+assert.ok(flutterGoPrompt.content.includes('^3.27.0'), 'Must include Flutter ^3.27.0');
+assert.ok(flutterGoPrompt.content.includes('Dart'), 'Must include Dart');
+assert.ok(flutterGoPrompt.content.includes('^3.6.0'), 'Must include Dart ^3.6.0');
+assert.ok(flutterGoPrompt.content.includes('Go'), 'Must include Go');
+assert.ok(flutterGoPrompt.content.includes('^1.23.0'), 'Must include Go ^1.23.0');
+assert.ok(flutterGoPrompt.content.includes('PostgreSQL'), 'Must include PostgreSQL');
+assert.ok(flutterGoPrompt.content.includes('^16.0'), 'Must include PostgreSQL ^16.0');
+assert.ok(flutterGoPrompt.content.includes('main.dart'), 'Directory structure must include Flutter main.dart');
+assert.ok(flutterGoPrompt.content.includes('main.go'), 'Directory structure must include Go main.go');
+
+const flutterGoArch = flutterGoDocs.find(d => d.path === '04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md');
+assert.ok(flutterGoArch, 'SYSTEM-ARCHITECTURE.md must exist');
+assert.ok(flutterGoArch.content.includes('Flutter'), 'Components table must reflect targetStack frontend Flutter');
+assert.ok(flutterGoArch.content.includes('Go'), 'Components table must reflect targetStack backend Go');
+assert.ok(flutterGoArch.content.includes('PostgreSQL'), 'Components table must reflect targetStack database PostgreSQL');
+
+// Spring Boot + React + MongoDB check
+const springReactBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    targetStack: {
+      frontend: 'React',
+      backend: 'Spring Boot',
+      database: 'MongoDB'
+    }
+  }
+};
+const springReactDocs = renderAllDocuments(springReactBp);
+const springReactPrompt = springReactDocs.find(d => d.path === '00-START-HERE/FIRST-PROMPT.md');
+assert.ok(springReactPrompt.content.includes('React'), 'Must include React');
+assert.ok(springReactPrompt.content.includes('^19.0.0'), 'Must include React ^19.0.0');
+assert.ok(springReactPrompt.content.includes('Vite'), 'Must include Vite');
+assert.ok(springReactPrompt.content.includes('^6.2.0'), 'Must include Vite ^6.2.0');
+assert.ok(springReactPrompt.content.includes('Spring Boot'), 'Must include Spring Boot');
+assert.ok(springReactPrompt.content.includes('^3.4.0'), 'Must include Spring Boot ^3.4.0');
+assert.ok(springReactPrompt.content.includes('Java'), 'Must include Java');
+assert.ok(springReactPrompt.content.includes('21'), 'Must include Java 21');
+assert.ok(springReactPrompt.content.includes('MongoDB'), 'Must include MongoDB');
+assert.ok(springReactPrompt.content.includes('^7.0'), 'Must include MongoDB ^7.0');
+
+// Kotlin / Android check
+const androidBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    targetStack: {
+      frontend: 'Kotlin / Android',
+      backend: 'Android',
+      database: 'Room SQLite'
+    }
+  }
+};
+const androidDocs = renderAllDocuments(androidBp);
+const androidPrompt = androidDocs.find(d => d.path === '00-START-HERE/FIRST-PROMPT.md');
+assert.ok(androidPrompt.content.includes('Kotlin'), 'Must include Kotlin');
+assert.ok(androidPrompt.content.includes('^2.1.0'), 'Must include Kotlin ^2.1.0');
+assert.ok(androidPrompt.content.includes('Jetpack Compose'), 'Must include Jetpack Compose');
+assert.ok(androidPrompt.content.includes('^1.7.0'), 'Must include Jetpack Compose ^1.7.0');
+
+console.log('✓ Test 23: Dynamic Stack Pinned Dependencies, Directory Structure & Architecture Components passed');
+
+console.log('ALL @reforge/docs-renderer TESTS PASSED SUCCESSFULLY (23/23).');

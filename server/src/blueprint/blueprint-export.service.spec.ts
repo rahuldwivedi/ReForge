@@ -195,6 +195,13 @@ describe('BlueprintExportService', () => {
     mockRenderAllDocuments.mockResolvedValue(mockDocuments);
     mockZipWriter.addEntry.mockResolvedValue(undefined);
     mockZipWriter.finalize.mockResolvedValue(undefined);
+    mockExportModel.find.mockReturnValue({
+      sort: vi.fn().mockReturnThis(),
+      exec: vi.fn().mockResolvedValue([])
+    });
+    mockExportModel.deleteOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ deletedCount: 1 })
+    });
 
     // Mock fs.promises
     fs.promises.writeFile.mockResolvedValue(undefined);
@@ -268,6 +275,32 @@ describe('BlueprintExportService', () => {
 
       expect(result.exportId).toBe(exportId);
       expect(result.status).toBe('generating');
+    });
+
+    it('purges existing export and regenerates fresh export when force option is true', async () => {
+      const existingExport = { _id: 'old-exp-id', exportId, status: 'completed', projectId, blueprintId, blueprintRevision: 1, storagePath: '/tmp/old.zip' };
+      mockExportModel.findOne.mockReturnValue(query(existingExport));
+
+      const result = await service.generateExport(ownerId, projectId, { blueprintId, force: true });
+
+      expect(mockExportModel.deleteOne).toHaveBeenCalledWith({ _id: 'old-exp-id' });
+      expect(fs.unlinkSync).toHaveBeenCalledWith('/tmp/old.zip');
+      expect(result.status).toBe('pending');
+    });
+
+    it('cleans up stale exports for older blueprint revisions', async () => {
+      const staleExport = { _id: 'stale-id', exportId: 'stale-exp', storagePath: '/tmp/stale.zip' };
+      mockExportModel.find.mockReturnValue({
+        sort: vi.fn().mockReturnThis(),
+        exec: vi.fn().mockResolvedValue([staleExport])
+      });
+      mockExportModel.findOne.mockReturnValue(query(null));
+
+      const result = await service.generateExport(ownerId, projectId, { blueprintId });
+
+      expect(fs.unlinkSync).toHaveBeenCalledWith('/tmp/stale.zip');
+      expect(mockExportModel.deleteOne).toHaveBeenCalledWith({ _id: 'stale-id' });
+      expect(result.status).toBe('pending');
     });
 
     it('throws NotFoundException if project not found', async () => {

@@ -10,6 +10,7 @@ import { ProjectsModule } from '../projects/projects.module.js';
 import { SourcesModule } from '../sources/sources.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { AnalysisModule } from '../analysis/analysis.module.js';
+import { BlueprintModule } from '../blueprint/blueprint.module.js';
 
 @Module({
   imports: [
@@ -23,7 +24,8 @@ import { AnalysisModule } from '../analysis/analysis.module.js';
     ProjectsModule,
     SourcesModule,
     AuthModule,
-    AnalysisModule
+    AnalysisModule,
+    forwardRef(() => BlueprintModule)
   ],
   controllers: [JobsController],
   providers: [JobsService, AnalysisProcessor],

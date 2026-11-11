@@ -195,7 +195,7 @@ describe('ReForge Phase 6.5 Performance & Reliability', () => {
       // Measure blueprint generation
       const startTime = Date.now();
       const blueprintRes = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectId}/blueprints/generate`)
+        .post(`/api/v1/projects/${projectId}/blueprints/generate?async=false`)
         .set('Authorization', `Bearer ${token}`)
         .send({
           sourceArtifactId: artifactId,
@@ -243,7 +243,7 @@ describe('ReForge Phase 6.5 Performance & Reliability', () => {
         .send({ reviewStatus: 'accepted' });
 
       const blueprintRes = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectId}/blueprints/generate`)
+        .post(`/api/v1/projects/${projectId}/blueprints/generate?async=false`)
         .set('Authorization', `Bearer ${token}`)
         .send({
           sourceArtifactId: artifactId,
@@ -339,7 +339,7 @@ describe('ReForge Phase 6.5 Performance & Reliability', () => {
         .send({ reviewStatus: 'accepted' });
 
       const blueprintRes = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${projectId}/blueprints/generate`)
+        .post(`/api/v1/projects/${projectId}/blueprints/generate?async=false`)
         .set('Authorization', `Bearer ${token}`)
         .send({
           sourceArtifactId: artifactId,

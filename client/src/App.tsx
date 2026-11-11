@@ -80,6 +80,9 @@ export function App() {
       const pollInterval = hasActiveJobs ? 1000 : 2500;
       const interval = setInterval(() => {
         loadJobs(selectedProject._id);
+        api.listBlueprints(token, selectedProject._id)
+          .then(res => setBlueprintCount(res.blueprints.length))
+          .catch(() => setBlueprintCount(0));
       }, pollInterval);
       return () => clearInterval(interval);
     } else {
@@ -89,6 +92,15 @@ export function App() {
       prevJobsRef.current = [];
     }
   }, [token, selectedProject, hasActiveJobs]);
+
+  // When navigating back to projects tab, re-sync blueprint count
+  useEffect(() => {
+    if (activeNavTab === 'projects' && token && selectedProject) {
+      api.listBlueprints(token, selectedProject._id)
+        .then(res => setBlueprintCount(res.blueprints.length))
+        .catch(() => setBlueprintCount(0));
+    }
+  }, [activeNavTab, token, selectedProject]);
 
   // Initialize editing state when selectedProject changes
   useEffect(() => {
@@ -538,6 +550,12 @@ export function App() {
                 token={token!}
                 initialShowGenerateModal={openBlueprintModal}
                 onCloseGenerateModal={() => setOpenBlueprintModal(false)}
+                onBlueprintsChange={(count) => setBlueprintCount(count)}
+                onOpenUpload={() => {
+                  setOpenBlueprintModal(false);
+                  setActiveNavTab('projects');
+                  setShowUploadModal(true);
+                }}
                 onBack={() => {
                   setOpenBlueprintModal(false);
                   setActiveNavTab('projects');
@@ -769,6 +787,8 @@ export function App() {
               onGenerateBlueprint={() => {
                 if (blueprintCount > 0) {
                   setActiveNavTab('blueprints');
+                } else if (artifacts.length === 0) {
+                  setShowUploadModal(true);
                 } else {
                   setOpenBlueprintModal(true);
                   setActiveNavTab('blueprints');

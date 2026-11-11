@@ -9,10 +9,11 @@ import { SourcesService } from '../sources/sources.service.js';
 import { canTransitionJob } from '@reforge/core';
 
 export interface CreateJobInput {
-  sourceArtifactId: string;
+  sourceArtifactId?: string;
   kind?: string;
   idempotencyKey?: string;
   correlationId?: string;
+  payload?: any;
 }
 
 @Injectable()
@@ -32,8 +33,11 @@ export class JobsService {
     // 1. Verify project ownership
     await this.projectsService.findById(ownerId, projectId);
 
-    // 2. Verify source artifact exists and belongs to this project/user
-    await this.sourcesService.findById(ownerId, projectId, input.sourceArtifactId);
+    // 2. Verify source artifact exists and belongs to this project/user if specified
+    const sourceArtifactId = input.sourceArtifactId || input.payload?.sourceArtifactId || '';
+    if (sourceArtifactId) {
+      await this.sourcesService.findById(ownerId, projectId, sourceArtifactId);
+    }
 
     const kind = input.kind || 'analysis.run';
     const idempotencyKey = input.idempotencyKey || `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -51,7 +55,7 @@ export class JobsService {
       jobId,
       projectId,
       ownerId,
-      sourceArtifactId: input.sourceArtifactId,
+      sourceArtifactId,
       kind,
       status: 'queued',
       stage: 'preflight',
@@ -78,9 +82,10 @@ export class JobsService {
           jobId,
           projectId,
           ownerId,
-          sourceArtifactId: input.sourceArtifactId,
+          sourceArtifactId,
           kind,
-          correlationId: input.correlationId
+          correlationId: input.correlationId,
+          payload: input.payload
         },
         {
           jobId,

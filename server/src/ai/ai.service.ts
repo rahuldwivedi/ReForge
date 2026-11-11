@@ -16,7 +16,7 @@ import {
   type DevelopmentTask,
   redactSensitiveData
 } from '@reforge/contracts';
-import { triageFindings } from '@reforge/blueprint';
+import { triageFindings, verifyBinaryIdentity } from '@reforge/blueprint';
 
 export interface ResolvedGapItem {
   gapId: string;
@@ -442,9 +442,21 @@ export class AIService implements OnModuleInit {
     // If AI is enabled and provider is available, synthesize with LLM
     if (options?.enableAI && this.isAvailable() && this.provider) {
       try {
+        const identityCheck = verifyBinaryIdentity(
+          blueprint.project?.name || '',
+          blueprint.evidence || []
+        );
+        const identityMismatchDirective = identityCheck.isMismatch
+          ? `\nCRITICAL IDENTITY DISCREPANCY DETECTED:
+User declared project title: "${blueprint.project?.name}"
+Verified empirical binary package: "${identityCheck.detectedPackageId}" (${identityCheck.detectedBinaryName})
+MANDATORY RULE: You must prioritize empirical binary evidence (${identityCheck.detectedPackageId}) over the user project title.
+Do NOT invent features matching the declared project title if they contradict the binary evidence.\n`
+          : '';
+
         const prompt = `You are an enterprise software migration and risk advisory architect.
-Project Name: ${blueprint.project?.name || 'Application'}
-Target Tech Stack: Frontend=${resolvedFrontend}, Backend=${resolvedBackend}, Database=${resolvedDatabase}
+Project Name: ${blueprint.project?.name || 'Application'}${identityCheck.detectedPackageId ? `\nDetected Binary Package: ${identityCheck.detectedPackageId}` : ''}
+${identityMismatchDirective}Target Tech Stack: Frontend=${resolvedFrontend}, Backend=${resolvedBackend}, Database=${resolvedDatabase}
 
 Analyze the following reverse-engineered application gaps, unknowns, and risk boundaries:
 ${boundedGapList.map(g => `- [${g.id}] (${g.severity.toUpperCase()}): ${g.description}`).join('\n')}${overflowNote}
@@ -533,6 +545,19 @@ CRITICAL EPISTEMIC REQUIREMENT: All recommendations must be strictly categorized
     const projectDomain = (blueprint.project as any)?.domain || 'web_saas';
     const isGameOrMobile = projectDomain === 'game_2d' || projectDomain === 'mobile_native';
 
+    // Verify binary identity against user project title to ground prompts empirically
+    const identityCheck = verifyBinaryIdentity(
+      blueprint.project?.name || '',
+      blueprint.evidence || []
+    );
+    const identityMismatchDirective = identityCheck.isMismatch
+      ? `\nCRITICAL IDENTITY DISCREPANCY DETECTED:
+User declared project title: "${blueprint.project?.name}"
+Verified empirical binary package: "${identityCheck.detectedPackageId}" (${identityCheck.detectedBinaryName})
+MANDATORY RULE: You must prioritize empirical binary evidence (${identityCheck.detectedPackageId}) over the user project title.
+Do NOT invent features matching the declared project title if they contradict the binary evidence.\n`
+      : '';
+
     // Check if user explicitly provided a target stack
     const userProvidedStack = (blueprint as any)._userProvidedStack === true;
 
@@ -556,8 +581,8 @@ CRITICAL EPISTEMIC REQUIREMENT: All recommendations must be strictly categorized
     if (!userProvidedStack) {
       try {
         const stackPrompt = `You are an enterprise software architect analyzing a legacy application for modernization.
-Project: ${blueprint.project?.name || 'Application'}
-Source Artifact: ${blueprint.source?.kind || 'unknown'}
+Project: ${blueprint.project?.name || 'Application'}${identityCheck.detectedPackageId ? `\nDetected Binary Package: ${identityCheck.detectedPackageId}` : ''}
+${identityMismatchDirective}Source Artifact: ${blueprint.source?.kind || 'unknown'}
 Observed Components: ${blueprint.architecture?.length || 0}
 Database Entities: ${blueprint.databaseDesign?.length || 0}
 Key Findings: ${blueprint.findings?.slice(0, 5).map(f => f.title).join(', ') || 'none'}
@@ -653,8 +678,8 @@ Respond in JSON format:
           }));
 
           const capabilityPrompt = `You are a principal software architect performing domain and capability induction on reverse-engineered findings.
-Project Name: ${blueprint.project?.name || 'Application'}
-Source Artifact: ${blueprint.source?.kind || 'unknown'}
+Project Name: ${blueprint.project?.name || 'Application'}${identityCheck.detectedPackageId ? `\nDetected Binary Package: ${identityCheck.detectedPackageId}` : ''}
+${identityMismatchDirective}Source Artifact: ${blueprint.source?.kind || 'unknown'}
 Active Reverse-Engineered Signals:
 ${JSON.stringify(signalsSample, null, 2)}
 
@@ -790,22 +815,31 @@ Respond strictly in valid JSON:
 
       // Build domain-specific guardrails
       let domainGuardrails = '';
-      if (isGameOrMobile) {
+      if (projectDomain === 'game_2d') {
         domainGuardrails = `
-CRITICAL DOMAIN GUARDRAILS FOR GAME/MOBILE TARGET (${projectDomain}):
+CRITICAL DOMAIN GUARDRAILS FOR 2D GAME TARGET (${projectDomain}):
 - NEVER generate SaaS user authentication (JWT, cookies, OAuth, password hashing, sessions)
 - NEVER generate BullMQ queues, Redis, or cloud microservices unless multiplayer dedicated server code is explicitly observed
 - NEVER generate REST API contracts with bearer authentication for core game systems
 - NEVER generate MongoDB/PostgreSQL SaaS User entities with email/passwordHash/JWT
-- INSTEAD specify: 60 FPS fixed-timestep game loop, touch input handling (virtual joystick), sprite/Canvas rendering
-- INSTEAD specify: Local persistence via Android Room SQLite / Jetpack DataStore
+- INSTEAD specify: 60 FPS fixed-timestep game loop, touch/keyboard input handling, sprite/Canvas rendering
+- INSTEAD specify: Local persistence via SQLite / Jetpack DataStore / LocalStorage
 - INSTEAD specify: Game entities (GameSettings, PlayerProfile, MatchStats) not SaaS User
-- INSTEAD specify: Native platform subsystems (Audio: Oboe/SoundPool, Input: MotionEvent, Assets: AssetManager)`;
+- INSTEAD specify: Native platform subsystems (Audio: Oboe/SoundPool/WebAudio, Input, Assets)`;
+      } else if (projectDomain === 'mobile_native') {
+        domainGuardrails = `
+CRITICAL DOMAIN GUARDRAILS FOR MOBILE NATIVE TARGET (${projectDomain}):
+- NEVER assume desktop web browser APIs or hardcode multiplayer game entities (MatchStats, kills/deaths)
+- NEVER generate web SaaS user authentication unless cloud API endpoints are observed
+- INSTEAD specify: Modern Android/iOS native or cross-platform lifecycle, background services, and intent handling
+- INSTEAD specify: Local mobile persistence via Android Room SQLite / Jetpack DataStore / Keychain
+- INSTEAD specify: Domain entities derived strictly from observed application features and data schemas
+- INSTEAD specify: Native UI components (Activities/Fragments/Jetpack Compose or SwiftUI/Flutter)`;
       }
 
       const deepPrompt = `You are an enterprise software architect producing comprehensive modernization specifications.
-Project: ${blueprint.project?.name || 'Application'}
-Observed Components: ${blueprint.architecture?.length || 0}
+Project: ${blueprint.project?.name || 'Application'}${identityCheck.detectedPackageId ? `\nDetected Binary Package: ${identityCheck.detectedPackageId}` : ''}
+${identityMismatchDirective}Observed Components: ${blueprint.architecture?.length || 0}
 Database Entities: ${blueprint.databaseDesign?.length || 0}
 Target Stack: Frontend=${finalStack.frontend}, Backend=${finalStack.backend}, Database=${finalStack.database}
 Domain: ${projectDomain}${domainGuardrails}

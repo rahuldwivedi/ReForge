@@ -7,11 +7,15 @@ import {
   Param,
   Body,
   Req,
+  Res,
   UseGuards,
   Query,
-  Inject
+  Inject,
+  HttpStatus,
+  forwardRef
 } from '@nestjs/common';
 import { BlueprintService, GenerateBlueprintDto } from './blueprint.service.js';
+import { JobsService } from '../jobs/jobs.service.js';
 import { AuthGuard } from '../auth/guards/auth.guard.js';
 
 @Controller('projects/:projectId/blueprints')
@@ -19,22 +23,45 @@ import { AuthGuard } from '../auth/guards/auth.guard.js';
 export class BlueprintController {
   constructor(
     @Inject(BlueprintService)
-    private readonly blueprintService: BlueprintService
+    private readonly blueprintService: BlueprintService,
+    @Inject(forwardRef(() => JobsService))
+    private readonly jobsService: JobsService
   ) {}
 
   @Post('generate')
   async generateBlueprint(
     @Param('projectId') projectId: string,
     @Body() body: GenerateBlueprintDto,
-    @Req() req: any
+    @Req() req: any,
+    @Res({ passthrough: true }) res: any,
+    @Query('async') isAsyncQuery?: string
   ) {
-    const result = await this.blueprintService.generateBlueprint(req.user.id, projectId, body);
+    // Stage 0 Intake & Permission Preflight Validation
+    await this.blueprintService.validateIntake(req.user.id, projectId, body);
+
+    if (isAsyncQuery === 'false') {
+      const result = await this.blueprintService.generateBlueprint(req.user.id, projectId, body);
+      res.status(HttpStatus.CREATED);
+      return {
+        blueprintId: result.blueprint.blueprintId,
+        quality: result.qualityReport,
+        fingerprint: result.fingerprint,
+        warnings: result.warnings,
+        message: 'Blueprint generated successfully'
+      };
+    }
+
+    const job = await this.jobsService.createJob(req.user.id, projectId, {
+      sourceArtifactId: body.sourceArtifactId,
+      kind: 'blueprint.generate',
+      payload: body
+    });
+
+    res.status(HttpStatus.ACCEPTED);
     return {
-      blueprintId: result.blueprint.blueprintId,
-      quality: result.qualityReport,
-      fingerprint: result.fingerprint,
-      warnings: result.warnings,
-      message: 'Blueprint generated successfully'
+      jobId: job.jobId,
+      status: 'queued',
+      message: 'Blueprint generation initiated'
     };
   }
 
@@ -146,6 +173,15 @@ export class BlueprintController {
   ) {
     const validation = await this.blueprintService.validateBlueprint(req.user.id, projectId, blueprintId);
     return validation;
+  }
+
+  @Delete('orphans')
+  async purgeOrphanBlueprints(
+    @Param('projectId') projectId: string,
+    @Req() req: any
+  ) {
+    const result = await this.blueprintService.purgeOrphanBlueprints(req.user.id, projectId);
+    return { success: true, message: 'Orphan blueprints purged successfully', ...result };
   }
 
   @Delete(':blueprintId')

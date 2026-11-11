@@ -16,6 +16,8 @@ storage/
 dist/
 coverage/
 fixtures/*.json
+tools/
+*.jar
 
 # Environment
 .env

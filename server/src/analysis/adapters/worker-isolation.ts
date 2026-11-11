@@ -31,7 +31,10 @@ export function sanitizeWorkerEnvironment(baseEnv: NodeJS.ProcessEnv = process.e
     'PATHEXT',
     'JAVA_HOME',
     'ANDROID_HOME',
-    'GHIDRA_HOME'
+    'GHIDRA_HOME',
+    'REA_JADX_MCP_JAR',
+    'REA_KUNA_COMMAND',
+    'REA_IDA_MCP_CONFIG'
   ]);
 
   const sensitivePattern = /(SECRET|TOKEN|KEY|PASSWORD|AUTH|CREDENTIAL|JWT|REDIS|MONGO|DATABASE|DB_|AWS_|GCP_|GOOGLE_)/i;
