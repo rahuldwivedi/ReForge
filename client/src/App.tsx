@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api, type Project, type User, type SourceArtifact, type AnalysisJob } from './services/api.ts';
-import { CapabilityBadge } from './components/CapabilityBadge.tsx';
 import { ArtifactUploadForm } from './components/ArtifactUploadForm.tsx';
 import { JobProgressDashboard } from './components/JobProgressDashboard.tsx';
 import { InvestigationDashboard } from './components/InvestigationDashboard.tsx';
@@ -580,8 +579,6 @@ export function App() {
               ← Back to Projects
             </button>
 
-            <CapabilityBadge />
-
             <div className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
@@ -799,8 +796,6 @@ export function App() {
           </div>
         ) : (
           <div>
-            <CapabilityBadge />
-
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
               <div>
                 <h1 style={{ fontSize: '1.75rem', fontWeight: 700 }}>Projects</h1>

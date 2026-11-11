@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react';
 import { api, type PublicBlueprintSummary } from '../services/api.ts';
 import { MarkdownViewer } from './MarkdownViewer.tsx';
+import { FormatIcon } from './FormatIcon.tsx';
 
 interface LandingPageProps {
   onLaunchConsole: () => void;
   onSignIn?: () => void;
   isAuthenticated?: boolean;
+  hideHeader?: boolean;
+  hideFooter?: boolean;
 }
 
 interface FormatInfo {
@@ -290,7 +293,13 @@ const FALLBACK_BLUEPRINTS: PublicBlueprintSummary[] = [
   }
 ];
 
-export function LandingPage({ onLaunchConsole, onSignIn, isAuthenticated = false }: LandingPageProps) {
+export function LandingPage({
+  onLaunchConsole,
+  onSignIn,
+  isAuthenticated = false,
+  hideHeader = true,
+  hideFooter = true
+}: LandingPageProps) {
   const [blueprints, setBlueprints] = useState<PublicBlueprintSummary[]>([]);
   const [loadingBlueprints, setLoadingBlueprints] = useState(true);
   const [selectedFormat, setSelectedFormat] = useState<FormatInfo>(SUPPORTED_FORMATS[0]);
@@ -489,66 +498,68 @@ This reverse-engineered blueprint was deterministically extracted from binary AS
 
   return (
     <div className="landing-page-root" style={{ minHeight: '100vh', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
-      {/* 1. Sticky Navigation Header */}
-      <header
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 50,
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '0.85rem 2rem',
-          backgroundColor: 'rgba(15, 23, 42, 0.92)',
-          backdropFilter: 'blur(12px)',
-          borderBottom: '1px solid rgba(56, 189, 248, 0.15)'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', cursor: 'pointer' }} onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-          <img
-            src="/reforge-icon.png"
-            alt="ReForge Logo"
-            style={{ width: '34px', height: '34px', borderRadius: '8px', boxShadow: '0 0 16px rgba(56, 189, 248, 0.35)' }}
-          />
-          <div>
-            <div style={{ fontWeight: 800, fontSize: '1.2rem', letterSpacing: '-0.02em', background: 'linear-gradient(90deg, #38bdf8, #818cf8)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-              ReForge
-            </div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-              Binary-to-Blueprint AST Engine
+      {/* 1. Navigation Header (Shown only when not embedded in PublicLayout) */}
+      {!hideHeader && (
+        <header
+          style={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 50,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '0.85rem 2rem',
+            backgroundColor: 'rgba(15, 23, 42, 0.92)',
+            backdropFilter: 'blur(12px)',
+            borderBottom: '1px solid rgba(56, 189, 248, 0.15)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', cursor: 'pointer' }} onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
+            <img
+              src="/reforge-icon.png"
+              alt="ReForge Logo"
+              style={{ width: '34px', height: '34px', borderRadius: '8px', boxShadow: '0 0 16px rgba(56, 189, 248, 0.35)' }}
+            />
+            <div>
+              <div style={{ fontWeight: 800, fontSize: '1.2rem', letterSpacing: '-0.02em', background: 'linear-gradient(90deg, #38bdf8, #818cf8)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
+                ReForge
+              </div>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                Binary-to-Blueprint AST Engine
+              </div>
             </div>
           </div>
-        </div>
 
-        <nav style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
-          <a href="#showcase" style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '0.9rem', fontWeight: 500 }} className="landing-nav-link">
-            Community Showcase
-          </a>
-          <a href="#formats" style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '0.9rem', fontWeight: 500 }} className="landing-nav-link">
-            10 Formats
-          </a>
-          <a href="#pillars" style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '0.9rem', fontWeight: 500 }} className="landing-nav-link">
-            Pillars
-          </a>
-          <div style={{ width: '1px', height: '20px', backgroundColor: 'var(--border)' }} />
-          {isAuthenticated ? (
-            <button className="btn btn-primary" onClick={onLaunchConsole} style={{ padding: '0.5rem 1.15rem' }}>
-              🚀 Launch Workspace
-            </button>
-          ) : (
-            <div style={{ display: 'flex', gap: '0.65rem' }}>
-              {onSignIn && (
-                <button className="btn btn-secondary" onClick={onSignIn} style={{ padding: '0.45rem 1rem' }}>
-                  Sign In
-                </button>
-              )}
-              <button className="btn btn-primary" onClick={onLaunchConsole} style={{ padding: '0.45rem 1.15rem' }}>
-                🚀 Launch Console
+          <nav style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
+            <a href="#showcase" style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '0.9rem', fontWeight: 500 }} className="landing-nav-link">
+              Community Showcase
+            </a>
+            <a href="#formats" style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '0.9rem', fontWeight: 500 }} className="landing-nav-link">
+              10 Formats
+            </a>
+            <a href="#pillars" style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '0.9rem', fontWeight: 500 }} className="landing-nav-link">
+              Pillars
+            </a>
+            <div style={{ width: '1px', height: '20px', backgroundColor: 'var(--border)' }} />
+            {isAuthenticated ? (
+              <button className="btn btn-primary" onClick={onLaunchConsole} style={{ padding: '0.5rem 1.15rem' }}>
+                🚀 Launch Workspace
               </button>
-            </div>
-          )}
-        </nav>
-      </header>
+            ) : (
+              <div style={{ display: 'flex', gap: '0.65rem' }}>
+                {onSignIn && (
+                  <button className="btn btn-secondary" onClick={onSignIn} style={{ padding: '0.45rem 1rem' }}>
+                    Sign In
+                  </button>
+                )}
+                <button className="btn btn-primary" onClick={onLaunchConsole} style={{ padding: '0.45rem 1.15rem' }}>
+                  🚀 Launch Console
+                </button>
+              </div>
+            )}
+          </nav>
+        </header>
+      )}
 
       {/* 2. Hero Section */}
       <section style={{ maxWidth: '1240px', margin: '0 auto', padding: '3.5rem 1.5rem 2rem 1.5rem', textAlign: 'center' }}>
@@ -660,7 +671,7 @@ This reverse-engineered blueprint was deterministically extracted from binary AS
                   transition: 'all 0.15s ease'
                 }}
               >
-                <span>{fmt.icon}</span>
+                <FormatIcon format={fmt.id} size={18} />
                 <span>{fmt.name}</span>
                 <span style={{ fontSize: '0.75rem', opacity: 0.7, padding: '0.1rem 0.4rem', borderRadius: '4px', background: 'rgba(255,255,255,0.08)' }}>
                   {fmt.ext}
@@ -674,8 +685,8 @@ This reverse-engineered blueprint was deterministically extracted from binary AS
         <div className="card" style={{ borderColor: selectedFormat.color, padding: '2rem', borderRadius: '12px', background: 'linear-gradient(180deg, rgba(30, 41, 59, 0.8) 0%, rgba(15, 23, 42, 0.95) 100%)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', borderBottom: '1px solid var(--border)', paddingBottom: '1.25rem', marginBottom: '1.5rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-              <div style={{ fontSize: '2.5rem', background: 'rgba(255,255,255,0.05)', padding: '0.5rem', borderRadius: '10px' }}>
-                {selectedFormat.icon}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.05)', padding: '0.6rem', borderRadius: '10px' }}>
+                <FormatIcon format={selectedFormat.id} size={38} />
               </div>
               <div>
                 <h3 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff' }}>
@@ -806,13 +817,15 @@ This reverse-engineered blueprint was deterministically extracted from binary AS
               Browse reverse-engineered modern architectures, read rendered documentation, or download complete ZIP packages without authentication.
             </p>
           </div>
-          <button className="btn btn-secondary" onClick={loadPublicBlueprints} disabled={loadingBlueprints}>
-            {loadingBlueprints ? 'Refreshing...' : '🔄 Refresh Feed'}
-          </button>
         </div>
 
         {/* Showcase Grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '1.5rem' }}>
+        {loadingBlueprints ? (
+          <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>
+            Loading community blueprints...
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '1.5rem' }}>
           {blueprints.map((bp) => (
             <div
               key={bp.projectId}
@@ -914,6 +927,7 @@ This reverse-engineered blueprint was deterministically extracted from binary AS
             </div>
           ))}
         </div>
+        )}
       </section>
 
       {/* 6. Interactive Public Document Viewer Modal */}
@@ -1039,21 +1053,23 @@ This reverse-engineered blueprint was deterministically extracted from binary AS
         </div>
       )}
 
-      {/* 7. Footer */}
-      <footer style={{ borderTop: '1px solid var(--border)', padding: '2.5rem 1.5rem', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-        <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <img src="/reforge-icon.png" alt="ReForge" style={{ width: '20px', height: '20px', borderRadius: '4px' }} />
-            <strong>ReForge</strong> — Deterministic Binary-to-Blueprint Engine
+      {/* 7. Footer (Shown only when not embedded in PublicLayout) */}
+      {!hideFooter && (
+        <footer style={{ borderTop: '1px solid var(--border)', padding: '2.5rem 1.5rem', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+          <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <img src="/reforge-icon.png" alt="ReForge" style={{ width: '20px', height: '20px', borderRadius: '4px' }} />
+              <strong>ReForge</strong> — Deterministic Binary-to-Blueprint Engine
+            </div>
+            <div>
+              Built with zero host execution boundaries • Pinned AST evidence • All rights reserved
+            </div>
+            <button className="btn btn-secondary btn-sm" onClick={onLaunchConsole}>
+              Console View →
+            </button>
           </div>
-          <div>
-            Built with zero host execution boundaries • Pinned AST evidence • All rights reserved
-          </div>
-          <button className="btn btn-secondary btn-sm" onClick={onLaunchConsole}>
-            Console View →
-          </button>
-        </div>
-      </footer>
+        </footer>
+      )}
     </div>
   );
 }
