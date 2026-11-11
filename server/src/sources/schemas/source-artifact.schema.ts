@@ -71,6 +71,9 @@ export class SourceArtifact {
 
   @Prop({ type: String })
   rejectionReason?: string;
+
+  @Prop({ type: MongooseSchema.Types.Mixed })
+  metadata?: Record<string, any>;
 }
 
 export const SourceArtifactModelSchema = SchemaFactory.createForClass(SourceArtifact);

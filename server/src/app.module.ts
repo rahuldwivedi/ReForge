@@ -40,6 +40,6 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/reforg
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(CorrelationIdMiddleware).forRoutes('*');
+    consumer.apply(CorrelationIdMiddleware).forRoutes('{*path}');
   }
 }

@@ -36,7 +36,7 @@ describe('Route Guards, Layouts & SaaS Pages', () => {
             engineVersion: '6.9.0',
             ready: true,
             supportedFormats: [],
-            systemStatus: { dockerAvailable: false, isolationMode: 'subprocess', maxFileSizeMb: 100, externalLlmEnabled: true, redisConnected: true },
+            systemStatus: { dockerAvailable: false, isolationMode: 'subprocess', maxFileSizeMb: 200, externalLlmEnabled: true, redisConnected: true },
             aiProvider: { available: true, providerId: 'nvidia-nim', providerName: 'NVIDIA NIM', model: 'nvidia/nemotron-3.5-bolt-e4b' }
           })
         });

@@ -36,7 +36,7 @@ This document captures performance baselines and reliability metrics for the ReF
 | Metric | Value |
 |--------|-------|
 | Max Document Count per Export | < 500 |
-| Max Uncompressed Archive Size | 250 MB |
+| Max Uncompressed Archive Size | 500 MB |
 | Max Compression Ratio | 100:1 |
 | Memory Stability | Verified — no heap blowup or event loop blocking |
 
@@ -65,9 +65,9 @@ This document captures performance baselines and reliability metrics for the ReF
 
 | Limit | Value | Enforcement |
 |-------|-------|-------------|
-| Max Uncompressed Size | 250 MB | ArchiveInspector rejects larger |
+| Max Uncompressed Size | 500 MB | ArchiveInspector rejects larger |
 | Max Compression Ratio | 100:1 | Decompression bomb protection |
-| Max Entries per Archive | 10,000 | Prevents entry exhaustion |
+| Max Entries per Archive | 60,000 | Prevents entry exhaustion while supporting large enterprise mobile APKs |
 | Supported Formats | `zip_archive`, `electron_asar`, `tar_archive`, `javascript_bundle` | Format detection + validation |
 
 ### Decompression Bomb Protection

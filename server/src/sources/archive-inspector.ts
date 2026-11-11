@@ -3,6 +3,18 @@ import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import { DetectedFormat } from '@reforge/contracts';
 
+export type PolyglotProjectType = 'python' | 'go' | 'rust' | 'node' | 'c_cpp' | 'shell' | 'generic';
+
+export interface ProjectMetadata {
+  projectType: PolyglotProjectType;
+  entrypoints: string[];
+  manifests?: string[];
+  languages?: Record<string, number>;
+  frameworks?: string[];
+  isCliTool?: boolean;
+  isMediaPipeline?: boolean;
+}
+
 export interface ArchiveInspectionResult {
   valid: boolean;
   format: DetectedFormat;
@@ -11,11 +23,12 @@ export interface ArchiveInspectionResult {
   totalUncompressedSize: number;
   installerType?: 'inno_setup' | 'nsis';
   warnings?: string[];
+  metadata?: ProjectMetadata;
 }
 
 export class ArchiveInspector {
-  private static readonly MAX_UNCOMPRESSED_SIZE = 250 * 1024 * 1024; // 250 MB
-  private static readonly MAX_ENTRIES = 10000;
+  private static readonly MAX_UNCOMPRESSED_SIZE = 500 * 1024 * 1024; // 500 MB
+  private static readonly MAX_ENTRIES = 60000;
   private static readonly MAX_COMPRESSION_RATIO = 100;
 
   /**
@@ -157,6 +170,7 @@ export class ArchiveInspector {
     let totalCompressed = 0;
     let isApk = false;
     let isJar = false;
+    const fileNames: string[] = [];
 
     for (let i = 0; i < totalEntries; i++) {
       if (offset + 46 > centralDirSize) break;
@@ -178,6 +192,7 @@ export class ArchiveInspector {
       }
 
       const fileName = cdBuf.toString('utf8', offset + 46, offset + 46 + nameLen);
+      fileNames.push(fileName);
 
       // Check for path traversal
       if (this.isMaliciousPath(fileName)) {
@@ -216,7 +231,12 @@ export class ArchiveInspector {
     if (isApk) format = 'android_apk';
     else if (isJar) format = 'java_jar';
 
-    return { valid: true, format, entryCount: totalEntries, totalUncompressedSize: totalUncompressed };
+    let metadata: ProjectMetadata | undefined;
+    if (format === 'zip_archive') {
+      metadata = this.classifyPolyglotProject(fileNames);
+    }
+
+    return { valid: true, format, entryCount: totalEntries, totalUncompressedSize: totalUncompressed, metadata };
   }
 
   private static inspectAsar(fd: number, jsonSize: number): ArchiveInspectionResult {
@@ -423,6 +443,7 @@ private static inspectPe(fd: number, fileSize: number, headerBuf: Buffer): Archi
     let entryCount = 0;
     let totalUncompressed = 0;
     const block = Buffer.alloc(512);
+    const fileNames: string[] = [];
 
     while (offset + 512 <= fileSize) {
       fs.readSync(fd, block, 0, 512, offset);
@@ -432,6 +453,7 @@ private static inspectPe(fd: number, fileSize: number, headerBuf: Buffer): Archi
       }
 
       const name = block.toString('ascii', 0, 100).replace(/\0.*$/, '').trim();
+      fileNames.push(name);
       const typeFlag = String.fromCharCode(block[156]);
       const sizeStr = block.toString('ascii', 124, 136).replace(/\0.*$/, '').trim();
       const entrySize = parseInt(sizeStr, 8) || 0;
@@ -460,7 +482,146 @@ private static inspectPe(fd: number, fileSize: number, headerBuf: Buffer): Archi
       offset += 512 + Math.ceil(entrySize / 512) * 512;
     }
 
-    return { valid: true, format: 'tar_archive', entryCount, totalUncompressedSize: totalUncompressed };
+    const metadata = this.classifyPolyglotProject(fileNames);
+    return { valid: true, format: 'tar_archive', entryCount, totalUncompressedSize: totalUncompressed, metadata };
+  }
+
+  public static classifyPolyglotProject(fileNames: string[]): ProjectMetadata {
+    const entrypoints: string[] = [];
+    const manifests: string[] = [];
+    const frameworks: string[] = [];
+    let isCliTool = false;
+    let isMediaPipeline = false;
+
+    let pythonFiles = 0;
+    let goFiles = 0;
+    let rustFiles = 0;
+    let cppFiles = 0;
+    let nodeFiles = 0;
+    let shellFiles = 0;
+    let hasElectron = false;
+
+    for (const rawName of fileNames) {
+      if (!rawName) continue;
+      const lower = rawName.toLowerCase();
+      const base = path.basename(lower);
+      const ext = path.extname(lower);
+
+      // Check keywords for CLI & Media pipeline
+      if (/(?:^|[_\-/])(?:cli|cmd|command|argparse|typer|click|terminal|cobra|clap)(?:[_\-.]|$)/.test(lower)) {
+        isCliTool = true;
+      }
+      if (/(?:moviepy|ffmpeg|video|render|audio|voice|tts|clip|subtitle|whisper|storyclip|transcrib)/.test(lower)) {
+        isMediaPipeline = true;
+      }
+
+      // Check Python
+      if (ext === '.py') {
+        pythonFiles++;
+        if (/^(main|__main__|cli|app|run|entry|storyclip)\.py$/.test(base)) {
+          entrypoints.push(rawName);
+        }
+      } else if (['requirements.txt', 'pyproject.toml', 'setup.py', 'pipfile', 'pipfile.lock', 'poetry.lock'].includes(base)) {
+        pythonFiles += 5; // Manifest weighting
+        manifests.push(rawName);
+        if (base === 'setup.py') entrypoints.push(rawName);
+      }
+
+      // Check Go
+      if (ext === '.go') {
+        goFiles++;
+        if (base === 'main.go' || lower.includes('/cmd/')) {
+          entrypoints.push(rawName);
+        }
+      } else if (base === 'go.mod' || base === 'go.sum') {
+        goFiles += 5;
+        manifests.push(rawName);
+      }
+
+      // Check Rust
+      if (ext === '.rs') {
+        rustFiles++;
+        if (base === 'main.rs' || base === 'lib.rs') {
+          entrypoints.push(rawName);
+        }
+      } else if (base === 'cargo.toml' || base === 'cargo.lock') {
+        rustFiles += 5;
+        manifests.push(rawName);
+      }
+
+      // Check C / C++
+      if (['.c', '.cpp', '.cc', '.cxx', '.h', '.hpp'].includes(ext)) {
+        cppFiles++;
+        if (/^(main\.c|main\.cpp|main\.cc)$/.test(base)) {
+          entrypoints.push(rawName);
+        }
+      } else if (base === 'cmakelists.txt' || base === 'makefile') {
+        cppFiles += 5;
+        manifests.push(rawName);
+      }
+
+      // Check Node / JS / TS
+      if (['.js', '.ts', '.mjs', '.cjs', '.jsx', '.tsx'].includes(ext)) {
+        nodeFiles++;
+        if (/^(main|index|cli|app)\.(js|ts|mjs|cjs)$/.test(base) || lower.startsWith('bin/')) {
+          entrypoints.push(rawName);
+        }
+        if (lower.includes('electron') || base === 'preload.js') {
+          hasElectron = true;
+        }
+      } else if (base === 'package.json') {
+        nodeFiles += 5;
+        manifests.push(rawName);
+      }
+
+      // Check Shell
+      if (['.sh', '.bash'].includes(ext)) {
+        shellFiles++;
+        if (/^(entrypoint|run|start|build)\.sh$/.test(base)) {
+          entrypoints.push(rawName);
+        }
+      } else if (base === 'dockerfile') {
+        shellFiles += 3;
+        manifests.push(rawName);
+      }
+    }
+
+    if (hasElectron) {
+      frameworks.push('electron');
+    }
+
+    const languages: Record<string, number> = {
+      python: pythonFiles,
+      go: goFiles,
+      rust: rustFiles,
+      node: nodeFiles,
+      c_cpp: cppFiles,
+      shell: shellFiles
+    };
+
+    let projectType: PolyglotProjectType = 'generic';
+    const counts = [
+      { type: 'python' as const, count: pythonFiles },
+      { type: 'go' as const, count: goFiles },
+      { type: 'rust' as const, count: rustFiles },
+      { type: 'node' as const, count: nodeFiles },
+      { type: 'c_cpp' as const, count: cppFiles },
+      { type: 'shell' as const, count: shellFiles }
+    ].sort((a, b) => b.count - a.count);
+
+    if (counts[0].count > 0) {
+      projectType = counts[0].type;
+    }
+
+    return {
+      projectType,
+      entrypoints: Array.from(new Set(entrypoints)),
+      manifests: Array.from(new Set(manifests)),
+      languages,
+      frameworks,
+      isCliTool,
+      isMediaPipeline
+    };
   }
 
   public static isMaliciousPath(filePath: string): boolean {

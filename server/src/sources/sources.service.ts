@@ -107,7 +107,8 @@ export class SourcesService {
         storagePath: targetPath,
         attestation: parsedAttestation.data,
         entryCount: inspection.entryCount,
-        uncompressedSizeBytes: inspection.totalUncompressedSize
+        uncompressedSizeBytes: inspection.totalUncompressedSize,
+        metadata: inspection.metadata
       });
 
       return await artifact.save();

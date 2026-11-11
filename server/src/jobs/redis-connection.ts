@@ -17,6 +17,20 @@ export function getRedisConnectionConfig() {
     return { path: customSocket, maxRetriesPerRequest: null };
   }
 
+  if (process.env.REDIS_URL) {
+    try {
+      const parsed = new URL(process.env.REDIS_URL);
+      return {
+        host: parsed.hostname || '127.0.0.1',
+        port: parseInt(parsed.port || '6379', 10),
+        password: parsed.password || undefined,
+        maxRetriesPerRequest: null
+      };
+    } catch {
+      // fallback to other connection options
+    }
+  }
+
   const rootSocket = path.resolve(getProjectRoot(), 'storage', 'redis.sock');
   if (fs.existsSync(rootSocket)) {
     return { path: rootSocket, maxRetriesPerRequest: null };

@@ -741,6 +741,10 @@ export function validateBlueprint(blueprint: Blueprint): ValidationReport {
   // V-033: All task requirementId references must resolve (already covered by V-011, but ensure no orphan tasks)
   // This is already validated by V-011 and V-019, so no additional check needed here
 
+  // V-034: Domain Semantic Integrity
+  const semanticIssues = validateDomainSemanticIntegrity(blueprint);
+  issues.push(...semanticIssues);
+
   // Categorize issues
   const errors = issues.filter(i => i.severity === 'error');
   const warnings = issues.filter(i => i.severity === 'warning');
@@ -771,4 +775,75 @@ export function generateQualityReport(validationReport: ValidationReport): Quali
     errors: validationReport.errors.map(e => `${e.ruleId}: ${e.message}`),
     warnings: validationReport.warnings.map(w => `${w.ruleId}: ${w.message}`)
   };
+}
+
+export function validateDomainSemanticIntegrity(blueprint: Blueprint): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const domain = blueprint.project.domain;
+  const isMessaging = (domain as string) === 'messaging' ||
+    /\b(messag\w*|chat\w*|conversation\w*|whatsapp|telegram|signal|sms)\b/i.test(
+      `${blueprint.project.name} ${blueprint.project.description || ''}`
+    );
+
+  if (isMessaging) {
+    // 1. Assert blueprint.databaseDesign contains zero entities matching /(VideoProject|MediaScene|AudioTrack|RenderJob|Ffmpeg)/i
+    for (const ent of blueprint.databaseDesign) {
+      if (/(VideoProject|MediaScene|AudioTrack|RenderJob|Ffmpeg)/i.test(ent.name)) {
+        issues.push(createIssue(
+          'V-034',
+          'error',
+          `Cross-domain contamination detected: Messaging application contains video-generation/CLI entities or uncompacted tasks. Prohibited database entity found: '${ent.name}'.`,
+          'databaseEntity',
+          ent.entityId,
+          'Ensure domain classification isolates messaging from media pipeline'
+        ));
+      }
+    }
+
+    // 2. Assert blueprint.apiContracts contains zero endpoints starting with /cli/
+    for (const api of blueprint.apiContracts) {
+      if (api.path.toLowerCase().startsWith('/cli/')) {
+        issues.push(createIssue(
+          'V-034',
+          'error',
+          `Cross-domain contamination detected: Messaging application contains video-generation/CLI entities or uncompacted tasks. Prohibited CLI endpoint found: '${api.path}'.`,
+          'apiContract',
+          api.contractId,
+          'Ensure CLI contracts are not derived for messaging applications'
+        ));
+      }
+    }
+
+    // 3. Assert blueprint.architecture contains zero components named Command Parser & CLI Interface Tier or Audio-Video Muxing Worker & Render Engine
+    for (const comp of blueprint.architecture) {
+      if (
+        comp.name === 'Command Parser & CLI Interface Tier' ||
+        comp.name === 'Audio-Video Muxing Worker & Render Engine'
+      ) {
+        issues.push(createIssue(
+          'V-034',
+          'error',
+          `Cross-domain contamination detected: Messaging application contains video-generation/CLI entities or uncompacted tasks. Prohibited component found: '${comp.name}'.`,
+          'architectureComponent',
+          comp.componentId,
+          'Ensure messaging architecture uses native presentation and domain service tiers'
+        ));
+      }
+    }
+
+    // 4. Assert total tasks in blueprint.tasks is between 15 and 45 (fails if > 100)
+    const taskCount = blueprint.tasks.length;
+    if (taskCount > 45 || taskCount < 15) {
+      issues.push(createIssue(
+        'V-034',
+        'error',
+        `Cross-domain contamination detected: Messaging application contains video-generation/CLI entities or uncompacted tasks. Task count is ${taskCount} (must be between 15 and 45).`,
+        'task',
+        blueprint.tasks[0]?.taskId || 'T-0001',
+        'Consolidate Android component tasks into cohesive subsystem tasks'
+      ));
+    }
+  }
+
+  return issues;
 }

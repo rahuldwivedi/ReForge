@@ -453,4 +453,883 @@ assert.strictEqual(consolidatedTask.phaseId, 'P3');
 
 console.log('✓ Test 12: Raw permissions consolidated into unified security capability and zero raw permission tasks in breakdown');
 
-console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (12/12).');
+// ==========================================
+// Test 13: Android activities filtered from Web target tasks
+// ==========================================
+const webAndroidFindings = [
+  {
+    findingId: 'F-ACT-01',
+    category: 'feature',
+    title: 'Activity: com.example.app.SplashActivity',
+    statement: 'Android activity component observed.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-ACT-02',
+    category: 'feature',
+    title: 'User Profile Domain Capability',
+    statement: 'User manages their profile details.',
+    epistemicStatus: 'observed',
+    confidence: 0.95,
+    confidenceBasis: 'AST decompilation',
+    evidenceIds: ['EV-0002'],
+    limitations: []
+  }
+];
+
+const webInput = {
+  projectId: 'PRJ-WEB-01',
+  projectName: 'Web App',
+  projectDescription: 'Modern web app target',
+  targetStack: {
+    frontend: 'React + Vite',
+    backend: 'Node.js Express',
+    database: 'PostgreSQL'
+  },
+  intendedUse: 'authorized_modernization',
+  sourceArtifact: {
+    kind: 'android_apk',
+    sha256: 'c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4',
+    analysisStatus: 'completed',
+    reaVersion: '6.9.0'
+  },
+  findings: webAndroidFindings,
+  evidence: testEvidence.slice(0, 2),
+  reviewedFindingIds: ['F-ACT-01', 'F-ACT-02'],
+  userCorrections: new Map(),
+  generationOptions: { deterministic: true }
+};
+
+const webResult = assembleBlueprint(webInput);
+const webTasks = webResult.blueprint.tasks;
+const hasRawActivityTask = webTasks.some(t =>
+  t.title.includes('SplashActivity') || t.title.toLowerCase().includes('android activity')
+);
+assert.strictEqual(hasRawActivityTask, false, 'Web target roadmap must not emit raw Android Activity implementation tasks');
+const hasDomainTask = webTasks.some(t => t.title.includes('User Profile Domain Capability'));
+assert.ok(hasDomainTask, 'Web target roadmap must emit domain business capabilities');
+console.log('✓ Test 13: Android activities filtered from Web target tasks');
+
+// ==========================================
+// Test 14: Dynamic component file extensions aligned with targetStack
+// ==========================================
+const goInput = {
+  ...webInput,
+  targetStack: { frontend: 'React', backend: 'Go', database: 'PostgreSQL' }
+};
+const goResult = assembleBlueprint(goInput);
+const goFeature = goResult.blueprint.features.find(f => f.category === 'feature');
+assert.ok(goFeature?.agentSpec.componentPath.endsWith('.go'), `Go backend component must end with .go, got: ${goFeature?.agentSpec.componentPath}`);
+
+const kotlinInput = {
+  ...webInput,
+  targetStack: { frontend: 'Android', backend: 'Kotlin', database: 'Room' }
+};
+const kotlinResult = assembleBlueprint(kotlinInput);
+const kotlinFeature = kotlinResult.blueprint.features.find(f => f.category === 'feature');
+assert.ok(kotlinFeature?.agentSpec.componentPath.endsWith('.kt'), `Kotlin component must end with .kt, got: ${kotlinFeature?.agentSpec.componentPath}`);
+
+const flutterInput = {
+  ...webInput,
+  targetStack: { frontend: 'Flutter', backend: 'Go', database: 'PostgreSQL' }
+};
+const flutterResult = assembleBlueprint(flutterInput);
+const flutterFeature = flutterResult.blueprint.features.find(f => f.category === 'feature');
+assert.ok(flutterFeature?.agentSpec.componentPath.endsWith('.dart'), `Flutter component must end with .dart, got: ${flutterFeature?.agentSpec.componentPath}`);
+
+const javaInput = {
+  ...webInput,
+  targetStack: { frontend: 'React', backend: 'Spring Boot', database: 'PostgreSQL' }
+};
+const javaResult = assembleBlueprint(javaInput);
+const javaFeature = javaResult.blueprint.features.find(f => f.category === 'feature');
+assert.ok(javaFeature?.agentSpec.componentPath.endsWith('.java'), `Java/Spring Boot component must end with .java, got: ${javaFeature?.agentSpec.componentPath}`);
+
+console.log('✓ Test 14: Component file extensions correctly aligned with targetStack (.go, .kt, .dart, .java, .tsx)');
+
+// ==========================================
+// Test 15: Intent actions & Google internal vendor SDKs exclusion
+// ==========================================
+const vendorAndIntentFindings = [
+  {
+    findingId: 'F-INT-01',
+    category: 'feature',
+    title: 'Intent Action: android.intent.action.MAIN',
+    statement: 'Application responds to android.intent.action.MAIN.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-INT-02',
+    category: 'api',
+    title: 'io.grpc.action.BIND',
+    statement: 'IPC action io.grpc.action.BIND exposed.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-SDK-01',
+    category: 'feature',
+    title: 'com.google.android.libraries.phenotype.Registration',
+    statement: 'Internal phenotype library.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Bytecode declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-SDK-02',
+    category: 'feature',
+    title: 'com.google.android.libraries.performance.primes.PrimesInit',
+    statement: 'Internal primes library.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Bytecode declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-SDK-03',
+    category: 'feature',
+    title: 'com.google.apps.tiktok.sync.SyncManager',
+    statement: 'Internal TikTok framework.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Bytecode declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-SDK-04',
+    category: 'data_entity',
+    title: 'android.net.http.MetaDataHolder',
+    statement: 'Internal metadata holder.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Bytecode declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-DOM-01',
+    category: 'feature',
+    title: 'Two Factor Authentication Token Generator',
+    statement: 'Generates TOTP tokens based on shared secrets.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Source analysis',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  }
+];
+
+const vendorInput = {
+  ...androidInput,
+  projectName: 'Authentication App',
+  findings: vendorAndIntentFindings,
+  reviewedFindingIds: vendorAndIntentFindings.map(f => f.findingId)
+};
+
+const vendorResult = assembleBlueprint(vendorInput);
+const vendorTasks = vendorResult.blueprint.tasks;
+const vendorTestSpecs = vendorResult.blueprint.testSpecifications;
+
+// Assert no intent action tasks or test specs
+for (const task of vendorTasks) {
+  assert.ok(!task.title.includes('android.intent.action.MAIN'), `Task ${task.title} must not be an intent action`);
+  assert.ok(!task.title.includes('io.grpc.action.BIND'), `Task ${task.title} must not be an intent action`);
+  assert.ok(!task.title.toLowerCase().includes('phenotype'), `Task ${task.title} must not contain phenotype SDK`);
+  assert.ok(!task.title.toLowerCase().includes('primes'), `Task ${task.title} must not contain primes SDK`);
+  assert.ok(!task.title.toLowerCase().includes('tiktok'), `Task ${task.title} must not contain tiktok SDK`);
+}
+for (const spec of vendorTestSpecs) {
+  assert.ok(!spec.name.includes('android.intent.action.MAIN'), `Test spec ${spec.name} must not test intent action`);
+  assert.ok(!spec.name.includes('io.grpc.action.BIND'), `Test spec ${spec.name} must not test intent action`);
+}
+console.log('✓ Test 15: Intent actions and Google internal SDKs excluded from tasks and test specifications');
+
+// ==========================================
+// Test 16: Domain-driven fallback entities & API contracts for Authentication / Security
+// ==========================================
+const authEntities = vendorResult.blueprint.databaseDesign.map(e => e.name);
+assert.ok(authEntities.includes('AccountCredential'), 'Must synthesize clean domain entity AccountCredential');
+assert.ok(authEntities.includes('UserSession'), 'Must synthesize clean domain entity UserSession');
+assert.ok(authEntities.includes('AuditLog'), 'Must synthesize clean domain entity AuditLog');
+assert.ok(authEntities.includes('AppPreferences'), 'Must synthesize clean domain entity AppPreferences');
+assert.ok(!authEntities.includes('PackageRecord'), 'Must not synthesize PackageRecord for an authentication app');
+
+const authCredEntity = vendorResult.blueprint.databaseDesign.find(e => e.name === 'AccountCredential');
+const attrNames = authCredEntity.attributes.map(a => a.name);
+assert.ok(attrNames.includes('issuer'), 'AccountCredential must contain issuer');
+assert.ok(attrNames.includes('accountName'), 'AccountCredential must contain accountName');
+assert.ok(attrNames.includes('secretKeyEncrypted'), 'AccountCredential must contain secretKeyEncrypted');
+assert.ok(attrNames.includes('algorithm'), 'AccountCredential must contain algorithm');
+assert.ok(attrNames.includes('digits'), 'AccountCredential must contain digits');
+assert.ok(attrNames.includes('period'), 'AccountCredential must contain period');
+assert.ok(attrNames.includes('type'), 'AccountCredential must contain type');
+
+const authApiPaths = vendorResult.blueprint.apiContracts.map(c => c.path);
+assert.ok(authApiPaths.includes('/api/v1/credentials'), 'Must include /api/v1/credentials endpoint');
+assert.ok(authApiPaths.includes('/api/v1/auth/verify'), 'Must include /api/v1/auth/verify endpoint');
+assert.ok(!authApiPaths.includes('/api/v1/packages'), 'Must not include /api/v1/packages for auth app');
+
+console.log('✓ Test 16: Domain-driven fallback entities (AccountCredential) and API contracts derived for Authentication app');
+
+// ==========================================
+// Test 17: CLI Media Generation Pipeline Synthesis & Architecture
+// ==========================================
+import { classifyUniversalDomain } from '../../dist/assembler.js';
+
+const mediaCliDomain = classifyUniversalDomain(
+  undefined,
+  'StoryClip-CLI',
+  'Automated video and short clip generation pipeline with moviepy, ffmpeg, tts and whisper subtitles',
+  [
+    { title: 'CLI Command: generate', description: 'Generate video clips from prompts' },
+    { title: 'Pipeline Stage: render_video', description: 'Stitch audio and video frames with ffmpeg' }
+  ]
+);
+assert.strictEqual(mediaCliDomain, 'media_pipeline', 'Must classify StoryClip as media_pipeline domain');
+
+const mediaFindings = [
+  {
+    findingId: 'F-MEDIA-01',
+    category: 'api',
+    title: 'CLI Command: generate',
+    statement: 'CLI command generate declared in cli.py.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed declared CLI command',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-MEDIA-02',
+    category: 'feature',
+    title: 'Pipeline Stage: render_video',
+    statement: 'Video rendering pipeline stage using MoviePy and FFmpeg.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed pipeline stage in pipeline.py',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-MEDIA-03',
+    category: 'security',
+    title: 'Dependency Manifest: moviepy',
+    statement: 'Declared moviepy dependency in requirements.txt.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed requirements.txt',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  }
+];
+
+const mediaInput = {
+  projectId: 'proj-media-001',
+  projectName: 'StoryClip-CLI',
+  projectDescription: 'Automated video rendering and audio narration pipeline with FFmpeg and MoviePy',
+  intendedUse: 'authorized_modernization',
+  sourceArtifact: {
+    kind: 'zip_archive',
+    sha256: 'a'.repeat(64),
+    analysisStatus: 'completed',
+    reaVersion: '6.9.0'
+  },
+  targetStack: {
+    language: 'Python',
+    cli: 'Click / Typer / Rich',
+    backend: 'AsyncIO / MoviePy',
+    database: 'Local Filesystem Vault'
+  },
+  findings: mediaFindings,
+  evidence: [
+    {
+      evidenceId: 'EV-0001',
+      sourceArtifactId: 'art-001',
+      sourceLocator: { filePath: 'cli.py', startOffset: 1 },
+      observationType: 'ast_export',
+      tool: 'reforge-source-analyzer',
+      toolVersion: '1.0.0',
+      digest: 'a'.repeat(64),
+      dataSnippet: 'def generate(): pass',
+      limitations: []
+    }
+  ],
+  reviewedFindingIds: mediaFindings.map(f => f.findingId)
+};
+
+const mediaResult = assembleBlueprint(mediaInput);
+const mediaEntities = mediaResult.blueprint.databaseDesign.map(e => e.name);
+
+// Verify domain models & schemas (deriveDatabaseDesign)
+assert.ok(mediaEntities.includes('VideoProject'), 'Must synthesize clean entity VideoProject');
+assert.ok(mediaEntities.includes('MediaScene'), 'Must synthesize clean entity MediaScene');
+assert.ok(mediaEntities.includes('AudioTrack'), 'Must synthesize clean entity AudioTrack');
+assert.ok(mediaEntities.includes('RenderJob'), 'Must synthesize clean entity RenderJob');
+
+const videoProj = mediaResult.blueprint.databaseDesign.find(e => e.name === 'VideoProject');
+const videoAttrs = videoProj.attributes.map(a => a.name);
+assert.ok(videoAttrs.includes('id'), 'VideoProject must contain id');
+assert.ok(videoAttrs.includes('title'), 'VideoProject must contain title');
+assert.ok(videoAttrs.includes('prompt'), 'VideoProject must contain prompt');
+assert.ok(videoAttrs.includes('aspectRatio'), 'VideoProject must contain aspectRatio');
+assert.ok(videoAttrs.includes('fps'), 'VideoProject must contain fps');
+assert.ok(videoAttrs.includes('resolution'), 'VideoProject must contain resolution');
+assert.ok(videoAttrs.includes('status'), 'VideoProject must contain status');
+
+const mediaScene = mediaResult.blueprint.databaseDesign.find(e => e.name === 'MediaScene');
+const sceneAttrs = mediaScene.attributes.map(a => a.name);
+assert.ok(sceneAttrs.includes('id'), 'MediaScene must contain id');
+assert.ok(sceneAttrs.includes('projectId'), 'MediaScene must contain projectId');
+assert.ok(sceneAttrs.includes('sequenceNumber'), 'MediaScene must contain sequenceNumber');
+assert.ok(sceneAttrs.includes('sceneText'), 'MediaScene must contain sceneText');
+assert.ok(sceneAttrs.includes('narrationAudioPath'), 'MediaScene must contain narrationAudioPath');
+assert.ok(sceneAttrs.includes('imageAssetPath'), 'MediaScene must contain imageAssetPath');
+assert.ok(sceneAttrs.includes('durationSeconds'), 'MediaScene must contain durationSeconds');
+
+// Verify CLI Command API contracts (deriveAPIContracts)
+const mediaApiPaths = mediaResult.blueprint.apiContracts.map(c => c.path);
+assert.ok(mediaApiPaths.includes('/cli/generate'), 'Must include /cli/generate contract');
+assert.ok(mediaApiPaths.includes('/cli/render'), 'Must include /cli/render contract');
+assert.ok(mediaApiPaths.includes('/cli/preview'), 'Must include /cli/preview contract');
+assert.ok(mediaApiPaths.includes('/cli/config'), 'Must include /cli/config contract');
+
+const genCmd = mediaResult.blueprint.apiContracts.find(c => c.path === '/cli/generate');
+assert.ok(genCmd.summary.includes('generate'), 'Generate command summary must describe video generation');
+const renderCmd = mediaResult.blueprint.apiContracts.find(c => c.path === '/cli/render');
+assert.ok(renderCmd.summary.includes('render'), 'Render command summary must describe rendering');
+
+// Verify Target Architecture is Modular CLI & Media Pipeline Engine, not generic Web SaaS
+const archNames = mediaResult.blueprint.architecture.map(a => a.name);
+assert.ok(archNames.includes('Command Parser & CLI Interface Tier'), 'Must architect Command Parser Tier');
+assert.ok(archNames.includes('Asset Generation & Pipeline Engine'), 'Must architect Asset Generation Engine');
+assert.ok(archNames.includes('Audio-Video Muxing Worker & Render Engine'), 'Must architect Audio-Video Muxing Worker');
+assert.ok(archNames.includes('Local Cache & Artifact Vault'), 'Must architect Local Cache Vault');
+assert.ok(!archNames.includes('Frontend Application'), 'Must NOT architect standard Web CRUD frontend');
+assert.ok(!archNames.includes('Backend API Service'), 'Must NOT architect standard Web CRUD backend');
+
+console.log('✓ Test 17: CLI Media Generation Pipeline Synthesis, VideoProject/MediaScene entities, and Modular CLI Architecture verified');
+
+// ==========================================
+// Test 18: Cohesive Capability-Level Task Grouping & Python File Extensions
+// ==========================================
+const granularPythonEvidence = [
+  // cloudflare_flux_provider.py evidence
+  {
+    evidenceId: 'EV-FLUX-01',
+    sourceArtifactId: 'art-001',
+    sourceLocator: { filePath: 'src/providers/cloudflare_flux_provider.py', symbol: 'CLOUDFLARE_ACCOUNT_ID' },
+    observationType: 'config_env_var',
+    tool: 'reforge-source-analyzer',
+    toolVersion: '1.0.0',
+    digest: '1'.repeat(64),
+    dataSnippet: 'os.getenv("CLOUDFLARE_ACCOUNT_ID")',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-FLUX-02',
+    sourceArtifactId: 'art-001',
+    sourceLocator: { filePath: 'src/providers/cloudflare_flux_provider.py', symbol: 'generate_image' },
+    observationType: 'ast_export',
+    tool: 'reforge-source-analyzer',
+    toolVersion: '1.0.0',
+    digest: '2'.repeat(64),
+    dataSnippet: 'def generate_image(prompt): pass',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-FLUX-03',
+    sourceArtifactId: 'art-001',
+    sourceLocator: { filePath: 'src/providers/cloudflare_flux_provider.py', symbol: '_get_headers' },
+    observationType: 'ast_export',
+    tool: 'reforge-source-analyzer',
+    toolVersion: '1.0.0',
+    digest: '3'.repeat(64),
+    dataSnippet: 'def _get_headers(): pass',
+    limitations: []
+  },
+  // pexels_video_provider.py evidence
+  {
+    evidenceId: 'EV-PEX-01',
+    sourceArtifactId: 'art-001',
+    sourceLocator: { filePath: 'src/providers/pexels_video_provider.py', symbol: 'PEXELS_API_KEY' },
+    observationType: 'config_env_var',
+    tool: 'reforge-source-analyzer',
+    toolVersion: '1.0.0',
+    digest: '4'.repeat(64),
+    dataSnippet: 'os.getenv("PEXELS_API_KEY")',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-PEX-02',
+    sourceArtifactId: 'art-001',
+    sourceLocator: { filePath: 'src/providers/pexels_video_provider.py', symbol: 'search_videos' },
+    observationType: 'ast_export',
+    tool: 'reforge-source-analyzer',
+    toolVersion: '1.0.0',
+    digest: '5'.repeat(64),
+    dataSnippet: 'def search_videos(query): pass',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-PEX-03',
+    sourceArtifactId: 'art-001',
+    sourceLocator: { filePath: 'src/providers/pexels_video_provider.py', symbol: 'download_asset' },
+    observationType: 'ast_export',
+    tool: 'reforge-source-analyzer',
+    toolVersion: '1.0.0',
+    digest: '6'.repeat(64),
+    dataSnippet: 'def download_asset(url): pass',
+    limitations: []
+  },
+  // media_runtime.py evidence
+  {
+    evidenceId: 'EV-RUN-01',
+    sourceArtifactId: 'art-001',
+    sourceLocator: { filePath: 'src/utils/media_runtime.py', symbol: 'execute_subprocess' },
+    observationType: 'ast_export',
+    tool: 'reforge-source-analyzer',
+    toolVersion: '1.0.0',
+    digest: '7'.repeat(64),
+    dataSnippet: 'def execute_subprocess(cmd): pass',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-RUN-02',
+    sourceArtifactId: 'art-001',
+    sourceLocator: { filePath: 'src/utils/media_runtime.py', symbol: 'format_duration' },
+    observationType: 'ast_export',
+    tool: 'reforge-source-analyzer',
+    toolVersion: '1.0.0',
+    digest: '8'.repeat(64),
+    dataSnippet: 'def format_duration(seconds): pass',
+    limitations: []
+  },
+  // services/voicestudio/ evidence
+  {
+    evidenceId: 'EV-TTS-01',
+    sourceArtifactId: 'art-001',
+    sourceLocator: { filePath: 'services/voicestudio/xtts_synthesizer.py', symbol: 'load_model' },
+    observationType: 'ast_export',
+    tool: 'reforge-source-analyzer',
+    toolVersion: '1.0.0',
+    digest: '9'.repeat(64),
+    dataSnippet: 'def load_model(): pass',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-TTS-02',
+    sourceArtifactId: 'art-001',
+    sourceLocator: { filePath: 'services/voicestudio/xtts_synthesizer.py', symbol: 'synthesize_speech' },
+    observationType: 'ast_export',
+    tool: 'reforge-source-analyzer',
+    toolVersion: '1.0.0',
+    digest: 'a'.repeat(64),
+    dataSnippet: 'def synthesize_speech(text): pass',
+    limitations: []
+  }
+];
+
+const granularFindings = [
+  {
+    findingId: 'F-FLUX-01',
+    category: 'security',
+    title: 'Config Environment Variable: CLOUDFLARE_ACCOUNT_ID',
+    statement: 'Application reads environment variable "CLOUDFLARE_ACCOUNT_ID" in src/providers/cloudflare_flux_provider.py.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed env var',
+    evidenceIds: ['EV-FLUX-01'],
+    limitations: []
+  },
+  {
+    findingId: 'F-FLUX-02',
+    category: 'feature',
+    title: 'Function: generate_image',
+    statement: 'Function "generate_image" declared in src/providers/cloudflare_flux_provider.py.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'AST decompilation',
+    evidenceIds: ['EV-FLUX-02'],
+    limitations: []
+  },
+  {
+    findingId: 'F-FLUX-03',
+    category: 'feature',
+    title: 'Function: _get_headers',
+    statement: 'Function "_get_headers" declared in src/providers/cloudflare_flux_provider.py.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'AST decompilation',
+    evidenceIds: ['EV-FLUX-03'],
+    limitations: []
+  },
+  {
+    findingId: 'F-PEX-01',
+    category: 'security',
+    title: 'Config Environment Variable: PEXELS_API_KEY',
+    statement: 'Application reads environment variable "PEXELS_API_KEY" in src/providers/pexels_video_provider.py.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed env var',
+    evidenceIds: ['EV-PEX-01'],
+    limitations: []
+  },
+  {
+    findingId: 'F-PEX-02',
+    category: 'feature',
+    title: 'Function: search_videos',
+    statement: 'Function "search_videos" declared in src/providers/pexels_video_provider.py.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'AST decompilation',
+    evidenceIds: ['EV-PEX-02'],
+    limitations: []
+  },
+  {
+    findingId: 'F-PEX-03',
+    category: 'feature',
+    title: 'Function: download_asset',
+    statement: 'Function "download_asset" declared in src/providers/pexels_video_provider.py.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'AST decompilation',
+    evidenceIds: ['EV-PEX-03'],
+    limitations: []
+  },
+  {
+    findingId: 'F-RUN-01',
+    category: 'feature',
+    title: 'Function: execute_subprocess',
+    statement: 'Function "execute_subprocess" declared in src/utils/media_runtime.py.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'AST decompilation',
+    evidenceIds: ['EV-RUN-01'],
+    limitations: []
+  },
+  {
+    findingId: 'F-RUN-02',
+    category: 'feature',
+    title: 'Function: format_duration',
+    statement: 'Function "format_duration" declared in src/utils/media_runtime.py.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'AST decompilation',
+    evidenceIds: ['EV-RUN-02'],
+    limitations: []
+  },
+  {
+    findingId: 'F-TTS-01',
+    category: 'feature',
+    title: 'Function: load_model',
+    statement: 'Function "load_model" declared in services/voicestudio/xtts_synthesizer.py.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'AST decompilation',
+    evidenceIds: ['EV-TTS-01'],
+    limitations: []
+  },
+  {
+    findingId: 'F-TTS-02',
+    category: 'feature',
+    title: 'Function: synthesize_speech',
+    statement: 'Function "synthesize_speech" declared in services/voicestudio/xtts_synthesizer.py.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'AST decompilation',
+    evidenceIds: ['EV-TTS-02'],
+    limitations: []
+  }
+];
+
+const consolidationInput = {
+  projectId: 'PRJ-STORYCLIP-01',
+  projectName: 'AI Video Creator',
+  projectDescription: 'Automated video and media generation CLI pipeline',
+  intendedUse: 'authorized_modernization',
+  sourceArtifact: {
+    kind: 'zip_archive',
+    sha256: 'b'.repeat(64),
+    analysisStatus: 'completed',
+    reaVersion: '6.9.0'
+  },
+  targetStack: {
+    language: 'Python',
+    cli: 'Typer / Rich',
+    backend: 'Python',
+    database: 'Local Filesystem / SQLite'
+  },
+  findings: granularFindings,
+  evidence: granularPythonEvidence,
+  reviewedFindingIds: granularFindings.map(f => f.findingId)
+};
+
+const consolidationResult = assembleBlueprint(consolidationInput);
+const allTasks = consolidationResult.blueprint.tasks;
+
+// 1. Task T-0003 is CLI Configuration & Provider Credentials Management, NOT Web SaaS JWT Auth
+const task3 = allTasks.find(t => t.taskId === 'T-0003');
+assert.ok(task3, 'Must have T-0003 in Phase 1');
+assert.strictEqual(task3.title, 'Implement CLI Configuration & Provider Credentials Management');
+assert.ok(task3.description.includes('API keys') && task3.description.includes('video presets'));
+assert.ok(!task3.description.toLowerCase().includes('jwt issuance'), 'CLI tool must NOT have Web SaaS JWT auth in T-0003');
+
+// 2. Granular functions consolidated into cohesive capability tasks
+const taskTitles = allTasks.map(t => t.title);
+assert.ok(
+  taskTitles.some(t => t.includes('Cloudflare Flux Provider')),
+  'Must contain consolidated Cloudflare Flux Provider task'
+);
+assert.ok(
+  taskTitles.some(t => t.includes('Pexels Media Provider')),
+  'Must contain consolidated Pexels Media Provider task'
+);
+assert.ok(
+  taskTitles.some(t => t.includes('Media Runtime Utilities')),
+  'Must contain consolidated Media Runtime Utilities task'
+);
+assert.ok(
+  taskTitles.some(t => t.includes('VoiceStudio & XTTS TTS Pipeline')),
+  'Must contain consolidated VoiceStudio & XTTS TTS Pipeline task'
+);
+
+// 3. Task count is bounded (15-35 tasks) instead of 400+ fragmented tasks
+assert.ok(allTasks.length >= 10 && allTasks.length <= 35, `Task count must be bounded (10-35), got ${allTasks.length}`);
+
+// 4. Component file extensions match targetStack.backend (Python -> .py)
+const features = consolidationResult.blueprint.features;
+const componentPaths = features.map(f => f.agentSpec?.componentPath).filter(Boolean);
+for (const cp of componentPaths) {
+  assert.ok(cp.endsWith('.py'), `Python component path must end with .py, got ${cp}`);
+  assert.ok(!cp.endsWith('.ts'), `Python component path must NOT end with .ts, got ${cp}`);
+}
+
+console.log('✓ Test 18: Cohesive Capability-Level Task Grouping, CLI Configuration Task, & Python File Extensions verified');
+
+// ==========================================
+// Test 19: WhatsApp Reverse-Engineered APK Findings Synthesis into Messaging Domain
+// ==========================================
+import { validateBlueprint } from '../../dist/validator.js';
+
+const whatsappFindings = [
+  {
+    findingId: 'F-WA-ACT-01',
+    category: 'screen',
+    title: 'Activity: com.whatsapp.Conversation',
+    statement: 'Application declares Android activity: com.whatsapp.Conversation.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-WA-ACT-02',
+    category: 'screen',
+    title: 'Activity: com.whatsapp.chat.ChatActivity',
+    statement: 'Application declares Android activity: com.whatsapp.chat.ChatActivity.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-WA-ACT-03',
+    category: 'screen',
+    title: 'Activity: com.whatsapp.voipcalling.VoipActivityV2',
+    statement: 'Application declares Android activity: com.whatsapp.voipcalling.VoipActivityV2.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-WA-ACT-04',
+    category: 'screen',
+    title: 'Activity: com.whatsapp.mediaview.MediaViewActivity',
+    statement: 'Application declares Android activity: com.whatsapp.mediaview.MediaViewActivity.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-WA-ACT-05',
+    category: 'screen',
+    title: 'Activity: com.whatsapp.registration.RegisterName',
+    statement: 'Application declares Android activity: com.whatsapp.registration.RegisterName.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-WA-ACT-06',
+    category: 'screen',
+    title: 'Activity: com.whatsapp.status.playback.StatusPlaybackActivity',
+    statement: 'Application declares Android activity: com.whatsapp.status.playback.StatusPlaybackActivity.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-WA-ACT-07',
+    category: 'screen',
+    title: 'Activity: com.whatsapp.contact.picker.ContactPicker',
+    statement: 'Application declares Android activity: com.whatsapp.contact.picker.ContactPicker.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-WA-SRV-01',
+    category: 'feature',
+    title: 'Service: com.whatsapp.messaging.MessageService',
+    statement: 'Application declares Android service: com.whatsapp.messaging.MessageService.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-WA-REC-01',
+    category: 'feature',
+    title: 'Receiver: com.whatsapp.alarm.AlarmReceiver',
+    statement: 'Application declares Android broadcast receiver: com.whatsapp.alarm.AlarmReceiver.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-WA-SEC-01',
+    category: 'security',
+    title: 'Activity: com.whatsapp.privacy.PrivacySettings',
+    statement: 'Application declares Android activity: com.whatsapp.privacy.PrivacySettings.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Manifest declaration',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-WA-AUDIO-01',
+    category: 'feature',
+    title: 'Voice Note Audio Recording Subsystem',
+    statement: 'Application records voice notes and audio message attachments.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed AudioRecord API usage',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  }
+];
+
+const whatsappInput = {
+  projectId: 'PRJ-WHATSAPP-01',
+  projectName: 'WhatsApp Messenger',
+  projectDescription: 'Simple, reliable, private messaging and calling for Android',
+  intendedUse: 'authorized_modernization',
+  sourceArtifact: {
+    kind: 'android_apk',
+    sha256: 'c'.repeat(64),
+    analysisStatus: 'completed',
+    reaVersion: '6.9.0'
+  },
+  targetStack: {
+    frontend: 'Android (Jetpack Compose)',
+    backend: 'Kotlin Native',
+    database: 'Room SQLite'
+  },
+  findings: whatsappFindings,
+  evidence: testEvidence.slice(0, 2),
+  reviewedFindingIds: whatsappFindings.map(f => f.findingId)
+};
+
+const waResult = assembleBlueprint(whatsappInput);
+const waBp = waResult.blueprint;
+const waUniversalDomain = classifyUniversalDomain(undefined, whatsappInput.projectName, whatsappInput.projectDescription, waBp.features);
+
+// 1. Domain must be messaging with ZERO cross-domain contamination
+assert.strictEqual(waUniversalDomain, 'messaging', 'WhatsApp must be classified as messaging domain');
+const dbNames = waBp.databaseDesign.map(e => e.name);
+assert.ok(!dbNames.some(n => /(VideoProject|MediaScene|AudioTrack|RenderJob|Ffmpeg)/i.test(n)), 'Must contain ZERO video generation entities');
+assert.ok(dbNames.includes('Conversation'), 'Must contain domain Conversation entity');
+assert.ok(dbNames.includes('MessagePayload'), 'Must contain domain MessagePayload entity');
+assert.ok(dbNames.includes('MediaAttachment'), 'Must contain domain MediaAttachment entity');
+assert.ok(dbNames.includes('DevicePreKey'), 'Must contain domain DevicePreKey entity');
+assert.ok(dbNames.includes('CallRecord'), 'Must contain domain CallRecord entity');
+assert.ok(dbNames.includes('EphemeralStatus'), 'Must contain domain EphemeralStatus entity');
+
+// 2. Zero CLI routes & rich real-time messaging API contracts
+const waApiPaths = waBp.apiContracts.map(a => a.path);
+assert.ok(!waApiPaths.some(p => p.startsWith('/cli/')), 'Must contain ZERO /cli/ routes');
+assert.ok(waApiPaths.some(p => p.includes('/conversations')), 'Must contain REST /conversations endpoints');
+assert.ok(waApiPaths.some(p => p.includes('/media/upload')), 'Must contain media upload endpoint');
+assert.ok(waApiPaths.some(p => p.includes('/keys/prekey-bundle')), 'Must contain E2EE pre-key endpoint');
+assert.ok(waApiPaths.some(p => p.includes('/calls/signal')), 'Must contain VoIP signaling endpoint');
+
+// 3. Real-Time Messaging Architecture Tiers
+const waArchNames = waBp.architecture.map(c => c.name);
+assert.ok(!waArchNames.includes('Command Parser & CLI Interface Tier'), 'Must NOT contain CLI interface tier');
+assert.ok(!waArchNames.includes('Audio-Video Muxing Worker & Render Engine'), 'Must NOT contain Audio-Video muxing worker');
+assert.ok(waArchNames.includes('Real-Time Transport & Gateway Tier'), 'Must contain Real-Time Transport tier');
+assert.ok(waArchNames.includes('End-to-End Cryptography Engine'), 'Must contain E2EE Cryptography Engine');
+assert.ok(waArchNames.includes('VoIP Signaling & Media Engine'), 'Must contain VoIP Signaling Engine');
+
+// 4. Cohesive Screen Specifications with Concrete UI Elements
+assert.strictEqual(waBp.screenSpecs.length, 7, 'Must synthesize 7 cohesive messaging screens');
+for (const scr of waBp.screenSpecs) {
+  assert.ok(scr.uiElements.length > 0, `Screen ${scr.name} must contain concrete UI elements`);
+  assert.ok(scr.navigation.length > 0, `Screen ${scr.name} must contain navigation links`);
+}
+
+// 4. Tasks count bounded to 15-35 tasks
+assert.ok(waBp.tasks.length >= 15 && waBp.tasks.length <= 35, `Task count must be bounded (15-35), got ${waBp.tasks.length}`);
+assert.ok(!waBp.tasks.some(t => /^Implement Android (activity|service|receiver)/i.test(t.title)), 'Must NOT emit raw component implementation tasks');
+
+// 5. Component paths use .kt under app/src/main/java/com/app/
+for (const feat of waBp.features) {
+  if (feat.agentSpec?.componentPath) {
+    assert.ok(feat.agentSpec.componentPath.endsWith('.kt'), `Android component must end with .kt: ${feat.agentSpec.componentPath}`);
+    assert.ok(feat.agentSpec.componentPath.includes('app/src/main/java/com/app/'), `Android path must use standard app directory: ${feat.agentSpec.componentPath}`);
+  }
+}
+
+// 6. Clean requirement statements
+for (const req of waBp.requirements) {
+  assert.ok(!/The system shall support allows the/i.test(req.statement), `Requirement statement must have clean grammar: ${req.statement}`);
+}
+
+// 7. ValidateBlueprint semantic integrity check passes cleanly
+const waValidation = validateBlueprint(waBp);
+assert.strictEqual(waValidation.passed, true, `Validation must pass with zero errors, got: ${JSON.stringify(waValidation.errors)}`);
+
+console.log('✓ Test 19: WhatsApp reverse-engineered APK findings synthesis into messaging domain verified');
+
+console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (19/19).');

@@ -113,6 +113,10 @@ export const ProjectWorkspacePage: React.FC = () => {
 
   const handleToggleVisibility = async () => {
     if (activeProject.visibility !== 'public') {
+      if (blueprintCount === 0) {
+        setError('A blueprint must be generated before publishing to the Community Showcase. Please generate a blueprint first.');
+        return;
+      }
       setAttestationChecked(false);
       setShowPublishModal(true);
       return;
@@ -129,6 +133,11 @@ export const ProjectWorkspacePage: React.FC = () => {
 
   const handleConfirmPublish = async () => {
     if (!attestationChecked) return;
+    if (blueprintCount === 0) {
+      setError('A blueprint must be generated before publishing to the Community Showcase. Please generate a blueprint first.');
+      setShowPublishModal(false);
+      return;
+    }
     try {
       setError(null);
       await updateProjectVisibility(activeProject._id, 'public');
@@ -257,9 +266,17 @@ export const ProjectWorkspacePage: React.FC = () => {
               <span>Submit Artifact</span>
             </button>
             <button
-              className={activeProject.visibility === 'public' ? 'btn btn-secondary' : 'btn btn-secondary'}
+              className="btn btn-secondary"
               onClick={handleToggleVisibility}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+              disabled={activeProject.visibility !== 'public' && blueprintCount === 0}
+              title={activeProject.visibility !== 'public' && blueprintCount === 0 ? 'A blueprint must be generated before publishing to the Community Showcase.' : undefined}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                opacity: activeProject.visibility !== 'public' && blueprintCount === 0 ? 0.5 : 1,
+                cursor: activeProject.visibility !== 'public' && blueprintCount === 0 ? 'not-allowed' : 'pointer'
+              }}
             >
               <span>{activeProject.visibility === 'public' ? '🔒 Make Private' : '🌐 Publish to Showcase'}</span>
             </button>
@@ -306,6 +323,12 @@ export const ProjectWorkspacePage: React.FC = () => {
               >
                 {activeProject.visibility === 'public' ? '🌐 Public Showcase' : '🔒 Private Workspace'}
               </span>
+              {activeProject.visibility !== 'public' && blueprintCount === 0 && (
+                <span style={{ fontSize: '0.75rem', color: '#f59e0b', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <span>⚠️</span>
+                  <span>Generate a blueprint first to unlock publishing</span>
+                </span>
+              )}
               {activeProject.visibility === 'public' && (
                 <button
                   className="btn btn-secondary btn-sm"

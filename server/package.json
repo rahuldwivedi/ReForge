@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/main.js",
-    "dev": "tsx watch --include 'src/**' --include '../packages/**' --include '../.env' --include '.env' src/main.ts",
+    "dev": "tsx watch --include 'src/**' --include '../packages/*/src/**' --exclude '../packages/**/dist/**' --exclude '../packages/**/node_modules/**' --include '../.env' --include '.env' src/main.ts",
     "test": "vitest run --fileParallelism=false"
   },
   "dependencies": {

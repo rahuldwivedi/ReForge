@@ -6,6 +6,7 @@ import { JavaAnalysisAdapter } from './java-analysis.adapter.js';
 import { WindowsAnalysisAdapter } from './windows-analysis.adapter.js';
 import { LinuxAnalysisAdapter } from './linux-analysis.adapter.js';
 import { AppleAnalysisAdapter } from './apple-analysis.adapter.js';
+import { SourceAnalysisAdapter } from './source-analysis.adapter.js';
 
 @Injectable()
 export class AnalysisAdapterRegistry {
@@ -18,7 +19,8 @@ export class AnalysisAdapterRegistry {
     @Optional() @Inject(JavaAnalysisAdapter) javaAdapter?: JavaAnalysisAdapter,
     @Optional() @Inject(WindowsAnalysisAdapter) windowsAdapter?: WindowsAnalysisAdapter,
     @Optional() @Inject(LinuxAnalysisAdapter) linuxAdapter?: LinuxAnalysisAdapter,
-    @Optional() @Inject(AppleAnalysisAdapter) appleAdapter?: AppleAnalysisAdapter
+    @Optional() @Inject(AppleAnalysisAdapter) appleAdapter?: AppleAnalysisAdapter,
+    @Optional() @Inject(SourceAnalysisAdapter) sourceAdapter?: SourceAnalysisAdapter
   ) {
     if (electronAdapter) this.register(electronAdapter);
     if (androidAdapter) this.register(androidAdapter);
@@ -26,6 +28,7 @@ export class AnalysisAdapterRegistry {
     if (windowsAdapter) this.register(windowsAdapter);
     if (linuxAdapter) this.register(linuxAdapter);
     if (appleAdapter) this.register(appleAdapter);
+    if (sourceAdapter) this.register(sourceAdapter);
   }
 
   register(adapter: AnalysisAdapter): void {

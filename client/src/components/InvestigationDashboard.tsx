@@ -272,7 +272,13 @@ export function InvestigationDashboard({
             <button
               className="btn btn-secondary"
               onClick={onToggleVisibility}
-              style={{ fontSize: '0.8125rem' }}
+              disabled={projectVisibility !== 'public' && internalBlueprintCount === 0}
+              title={projectVisibility !== 'public' && internalBlueprintCount === 0 ? 'A blueprint must be generated before publishing to the Community Showcase.' : undefined}
+              style={{
+                fontSize: '0.8125rem',
+                opacity: projectVisibility !== 'public' && internalBlueprintCount === 0 ? 0.5 : 1,
+                cursor: projectVisibility !== 'public' && internalBlueprintCount === 0 ? 'not-allowed' : 'pointer'
+              }}
             >
               {projectVisibility === 'public' ? 'Make Private' : 'Publish to Showcase'}
             </button>

@@ -1170,6 +1170,223 @@ export function normalizeReaEvidence(
           limitations
         });
       }
+
+      // ==========================================
+      // 7. Polyglot Source Code & CLI/Media Pipeline
+      // ==========================================
+      else if (kind === 'cli_command' || kind === 'cli-command') {
+        const command = obs.properties?.command || obs.label || 'unknown-cmd';
+        const framework = obs.properties?.framework || 'cli';
+        const help = obs.properties?.help;
+        entrypointsSet.add(String(command));
+
+        const ev = mkEv({
+          filePath,
+          symbol: String(command),
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'ast_export',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'api',
+          title: `CLI Command: ${command}`,
+          statement: `CLI command "${command}" declared via ${framework} in ${filePath}${help ? `: ${help}` : '.'}`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: `Observed declared CLI command in ${filePath}`,
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+
+        if (/generate|render|process|run|build|start|exec/i.test(String(command))) {
+          mkFi({
+            category: 'workflow',
+            title: `Workflow: ${command}`,
+            statement: `Execution workflow pipeline triggered by command "${command}" in ${filePath}.`,
+            epistemicStatus: 'observed',
+            confidence: 1.0,
+            confidenceBasis: `Observed CLI execution workflow entrypoint in ${filePath}`,
+            evidenceIds: [ev.evidenceId],
+            limitations
+          });
+        }
+      }
+
+      else if (kind === 'cli_option' || kind === 'cli-option') {
+        const flag = obs.properties?.flag || obs.label || 'unknown-flag';
+        const help = obs.properties?.help;
+
+        const ev = mkEv({
+          filePath,
+          symbol: String(flag),
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'ast_export',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'api',
+          title: `CLI Option: ${flag}`,
+          statement: `CLI argument flag "${flag}" declared in ${filePath}${help ? `: ${help}` : '.'}`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: `Observed CLI argument flag in ${filePath}`,
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
+      else if (kind === 'pipeline_stage' || kind === 'pipeline-stage') {
+        const stage = obs.properties?.stage || obs.properties?.name || obs.label || 'unknown-stage';
+
+        const ev = mkEv({
+          filePath,
+          symbol: String(stage),
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'ast_export',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'feature',
+          title: `Pipeline Stage: ${stage}`,
+          statement: `Processing pipeline stage "${stage}" declared in ${filePath}.`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: `Observed processing pipeline function in ${filePath}`,
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+
+        mkFi({
+          category: 'workflow',
+          title: `Pipeline Workflow: ${stage}`,
+          statement: `Pipeline transformation workflow stage "${stage}" in ${filePath}.`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: `Observed pipeline workflow logic in ${filePath}`,
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
+      else if (kind === 'manifest_dependency' || kind === 'source_dependency') {
+        const depName = obs.properties?.name || obs.label || 'unknown-dep';
+        const ver = obs.properties?.version || 'latest';
+        const manifest = obs.properties?.manifest || filePath;
+
+        const ev = mkEv({
+          filePath,
+          symbol: String(depName),
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'config_manifest',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'security',
+          title: `Dependency Manifest: ${depName}`,
+          statement: `Package dependency "${depName}" (version: ${ver}) declared in ${manifest}.`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: `Observed dependency in ${manifest}`,
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
+      else if (kind === 'external_integration' || kind === 'api_client' || kind === 'subprocess_call') {
+        const service = obs.properties?.service || obs.properties?.sdk || obs.properties?.command || obs.label || 'unknown-service';
+        const desc = obs.properties?.description || 'External SDK or subprocess integration';
+
+        const ev = mkEv({
+          filePath,
+          symbol: String(service),
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'network_call',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'security',
+          title: `External Integration: ${service}`,
+          statement: `${desc} ("${service}") observed in ${filePath}.`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: `Observed third-party SDK or process boundary in ${filePath}`,
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
+      else if (kind === 'config_env_var') {
+        const varName = obs.properties?.varName || obs.label || 'ENV_VAR';
+
+        const ev = mkEv({
+          filePath,
+          symbol: String(varName),
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'config_env_var',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'security',
+          title: `Config Environment Variable: ${varName}`,
+          statement: `Application reads environment variable "${varName}" in ${filePath}.`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: `Observed environment variable access in ${filePath}`,
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
+      else if (kind === 'function_definition' || kind === 'class_definition') {
+        const name = obs.properties?.name || obs.label || 'unknown';
+        const isClass = kind === 'class_definition';
+
+        const ev = mkEv({
+          filePath,
+          symbol: String(name),
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'ast_export',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'feature',
+          title: `${isClass ? 'Class' : 'Function'}: ${name}`,
+          statement: `Source code ${isClass ? 'class' : 'function'} "${name}" defined in ${filePath}.`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: `Observed ${isClass ? 'class' : 'function'} declaration in ${filePath}`,
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
     }
   }
 

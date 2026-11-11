@@ -502,7 +502,7 @@ describe('ReForge Phase 6.4 Security Testing', () => {
       expect([201, 400, 413]).toContain(res.status);
       if (res.status === 201) {
         // If accepted, file size should be reasonable
-        expect(res.body.artifact.sizeBytes).toBeLessThan(100 * 1024 * 1024);
+        expect(res.body.artifact.sizeBytes).toBeLessThan(200 * 1024 * 1024);
       }
     });
 

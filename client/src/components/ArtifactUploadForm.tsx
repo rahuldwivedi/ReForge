@@ -26,7 +26,7 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess, onCancel
     lawfulUseAck &&
     rightsHolderAck &&
     ipOwnershipAck &&
-    file.size <= 100 * 1024 * 1024;
+    file.size <= 200 * 1024 * 1024;
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
@@ -48,6 +48,7 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess, onCancel
       let createdJob: AnalysisJob | undefined;
       if (autoAnalyze) {
         setUploadStage('initiating_job');
+        setUploadProgress(70);
         try {
           const jobRes = await api.createAnalysisJob(token, projectId, res.artifact._id, 'analysis.run');
           createdJob = jobRes.job;
@@ -112,7 +113,7 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess, onCancel
 
       <form onSubmit={handleUpload}>
         <div className="form-group">
-          <label>Select Application Package (Max 100MB)</label>
+          <label>Select Application Package (Max 200MB)</label>
           <input
             type="file"
             className="form-control"
@@ -120,8 +121,8 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess, onCancel
             onChange={(e) => {
               if (e.target.files && e.target.files[0]) {
                 const selected = e.target.files[0];
-                if (selected.size > 100 * 1024 * 1024) {
-                  setError('Selected file exceeds maximum limit of 100MB.');
+                if (selected.size > 200 * 1024 * 1024) {
+                  setError('Selected file exceeds maximum limit of 200MB.');
                   setFile(null);
                 } else {
                   setError(null);

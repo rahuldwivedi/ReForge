@@ -21,9 +21,9 @@ export function canTransitionJob(current: JobStatus, next: JobStatus): boolean {
     case 'queued':
       return next === 'running' || next === 'canceled';
     case 'running':
-      return next === 'completed' || next === 'partial' || next === 'failed' || next === 'canceled';
+      return next === 'completed' || next === 'partial' || next === 'failed' || next === 'canceled' || next === 'queued';
     case 'failed':
-      return next === 'queued'; // Retry
+      return next === 'queued' || next === 'running'; // Retry
     case 'completed':
     case 'partial':
     case 'canceled':

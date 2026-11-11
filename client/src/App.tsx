@@ -303,6 +303,10 @@ export function App() {
     if (!token || !selectedProject) return;
 
     if (selectedProject.visibility !== 'public') {
+      if (blueprintCount === 0) {
+        setError('A blueprint must be generated before publishing to the Community Showcase. Please generate a blueprint first.');
+        return;
+      }
       setAttestationChecked(false);
       setShowPublishModal(true);
       return;
@@ -323,6 +327,11 @@ export function App() {
 
   async function handleConfirmPublish() {
     if (!token || !selectedProject || !attestationChecked) return;
+    if (blueprintCount === 0) {
+      setError('A blueprint must be generated before publishing to the Community Showcase. Please generate a blueprint first.');
+      setShowPublishModal(false);
+      return;
+    }
     try {
       setError(null);
       const res = await api.updateProjectVisibility(token, selectedProject._id, 'public');

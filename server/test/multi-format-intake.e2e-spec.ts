@@ -267,9 +267,9 @@ describe('ReForge Phase 7 Multi-Format Intake, Isolation & E2E Suite', () => {
       expect(adapter).toBeUndefined();
     });
 
-    it('confirms all 6 analysis adapters are properly registered in registry', () => {
+    it('confirms all 7 analysis adapters are properly registered in registry', () => {
       const allAdapters = adapterRegistry.getAllAdapters();
-      expect(allAdapters.length).toBe(6);
+      expect(allAdapters.length).toBe(7);
       const adapterIds = allAdapters.map(a => a.id).sort();
       expect(adapterIds).toEqual([
         'android-analysis-adapter',
@@ -277,6 +277,7 @@ describe('ReForge Phase 7 Multi-Format Intake, Isolation & E2E Suite', () => {
         'electron-analysis-adapter',
         'java-analysis-adapter',
         'linux-analysis-adapter',
+        'source-analysis-adapter',
         'windows-analysis-adapter'
       ]);
     });

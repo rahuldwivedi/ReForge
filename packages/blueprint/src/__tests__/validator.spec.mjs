@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { assembleBlueprint, validateBlueprint, generateQualityReport } from '../../dist/index.js';
+import { assembleBlueprint, validateBlueprint, generateQualityReport, validateDomainSemanticIntegrity } from '../../dist/index.js';
 import { BlueprintSchema } from '@reforge/contracts';
 
 console.log('Running @reforge/blueprint validator test suite...');
@@ -277,4 +277,142 @@ const validation11 = validateBlueprint(unknownWithEvidenceResult.blueprint);
 assert.ok(validation11.warnings.some(w => w.ruleId === 'V-025'), 'Should warn about unknown with evidence');
 console.log('✓ Test 12: Unknown finding with evidence warning');
 
-console.log('ALL @reforge/blueprint VALIDATOR TESTS PASSED SUCCESSFULLY (12/12).');
+// Test 13: Semantic Domain Integrity Quality Gate (V-034)
+const cleanMessagingBp = {
+  ...validResult.blueprint,
+  project: {
+    ...validResult.blueprint.project,
+    domain: 'messaging'
+  },
+  databaseDesign: [
+    {
+      entityId: 'ENT-0001',
+      name: 'Conversation',
+      description: 'Chat thread',
+      attributes: [],
+      relationships: [],
+      indexes: [],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ],
+  apiContracts: [
+    {
+      contractId: 'API-0001',
+      method: 'GET',
+      path: '/api/v1/conversations',
+      summary: 'List conversations',
+      request: { params: [], query: [] },
+      responses: []
+    }
+  ],
+  architecture: [
+    {
+      componentId: 'ARCH-0001',
+      name: 'Native Presentation Tier',
+      type: 'frontend',
+      responsibility: 'UI',
+      technology: 'Compose',
+      interfaces: [],
+      dependsOn: [],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ],
+  tasks: Array.from({ length: 20 }, (_, i) => ({
+    taskId: `T-${String(i + 1).padStart(4, '0')}`,
+    phaseId: 'P1',
+    title: `Task ${i + 1}`,
+    description: `Task desc ${i + 1}`,
+    requirementIds: [],
+    dependsOn: [],
+    acceptanceCriteria: ['Done'],
+    status: 'not_started',
+    executionOrder: i + 1
+  }))
+};
+
+// 13a. Clean messaging blueprint passes semantic gate with 0 issues
+const cleanIssues = validateDomainSemanticIntegrity(cleanMessagingBp);
+assert.strictEqual(cleanIssues.length, 0, 'Clean messaging blueprint must have 0 semantic integrity issues');
+
+// 13b. Prohibited database entity (VideoProject) detected
+const dirtyDbBp = {
+  ...cleanMessagingBp,
+  databaseDesign: [
+    ...cleanMessagingBp.databaseDesign,
+    {
+      entityId: 'ENT-9999',
+      name: 'VideoProject',
+      description: 'Video pipeline project',
+      attributes: [],
+      relationships: [],
+      indexes: [],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ]
+};
+const dirtyDbIssues = validateDomainSemanticIntegrity(dirtyDbBp);
+assert.ok(dirtyDbIssues.some(i => i.ruleId === 'V-034' && i.message.includes('VideoProject')), 'Must detect prohibited VideoProject entity');
+
+// 13c. Prohibited CLI route (/cli/render) detected
+const dirtyApiBp = {
+  ...cleanMessagingBp,
+  apiContracts: [
+    ...cleanMessagingBp.apiContracts,
+    {
+      contractId: 'API-9999',
+      method: 'POST',
+      path: '/cli/render',
+      summary: 'Render video',
+      request: { params: [], query: [] },
+      responses: []
+    }
+  ]
+};
+const dirtyApiIssues = validateDomainSemanticIntegrity(dirtyApiBp);
+assert.ok(dirtyApiIssues.some(i => i.ruleId === 'V-034' && i.message.includes('/cli/render')), 'Must detect prohibited /cli/render endpoint');
+
+// 13d. Prohibited CLI architecture component detected
+const dirtyArchBp = {
+  ...cleanMessagingBp,
+  architecture: [
+    ...cleanMessagingBp.architecture,
+    {
+      componentId: 'ARCH-9999',
+      name: 'Command Parser & CLI Interface Tier',
+      type: 'frontend',
+      responsibility: 'CLI',
+      technology: 'Click',
+      interfaces: [],
+      dependsOn: [],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ]
+};
+const dirtyArchIssues = validateDomainSemanticIntegrity(dirtyArchBp);
+assert.ok(dirtyArchIssues.some(i => i.ruleId === 'V-034' && i.message.includes('Command Parser & CLI Interface Tier')), 'Must detect prohibited CLI component');
+
+// 13e. Task explosion (>100 tasks) detected
+const explodedTasksBp = {
+  ...cleanMessagingBp,
+  tasks: Array.from({ length: 110 }, (_, i) => ({
+    taskId: `T-${String(i + 1).padStart(4, '0')}`,
+    phaseId: 'P1',
+    title: `Raw Component Task ${i + 1}`,
+    description: `Desc ${i + 1}`,
+    requirementIds: [],
+    dependsOn: [],
+    acceptanceCriteria: ['Done'],
+    status: 'not_started',
+    executionOrder: i + 1
+  }))
+};
+const explodedIssues = validateDomainSemanticIntegrity(explodedTasksBp);
+assert.ok(explodedIssues.some(i => i.ruleId === 'V-034' && i.message.includes('Task count is 110')), 'Must detect task explosion (>100 tasks)');
+
+console.log('✓ Test 13: Semantic Domain Integrity Quality Gate (V-034) verified');
+
+console.log('ALL @reforge/blueprint VALIDATOR TESTS PASSED SUCCESSFULLY (13/13).');

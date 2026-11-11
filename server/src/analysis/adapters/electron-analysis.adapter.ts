@@ -10,6 +10,7 @@ import {
   removeJobScratchDir,
   executeIsolatedWorker
 } from './worker-isolation.js';
+import { SourceAnalysisAdapter } from './source-analysis.adapter.js';
 
 @Injectable()
 export class ElectronAnalysisAdapter implements AnalysisAdapter {
@@ -101,6 +102,12 @@ export class ElectronAnalysisAdapter implements AnalysisAdapter {
         }
       }
 
+      // Check if target is a polyglot source repository (Python, Go, Rust, etc.)
+      if (SourceAnalysisAdapter.isPolyglotSourceDirectory(targetForRea)) {
+        this.logger.log(`Target is a polyglot source repository (Python/Go/Rust/Node). Running SourceAnalysisAdapter.`);
+        return SourceAnalysisAdapter.analyzeDirectory(targetForRea, evidenceOutputFile, safePath, jobId);
+      }
+
       this.logger.log(`Spawning REA 6.9.0 on target: ${targetForRea}`);
 
       const args = [
@@ -114,11 +121,25 @@ export class ElectronAnalysisAdapter implements AnalysisAdapter {
         'json'
       ];
 
-      const execResult = await this.execCommand(args, timeoutMs, signal);
+      let execResult;
+      try {
+        execResult = await this.execCommand(args, timeoutMs, signal);
+      } catch (err: any) {
+        // If REA failed on source repository without JS files, fallback to static analysis
+        if (fs.existsSync(targetForRea)) {
+          this.logger.warn(`REA execution failed (${err.message}). Falling back to SourceAnalysisAdapter.`);
+          return SourceAnalysisAdapter.analyzeDirectory(targetForRea, evidenceOutputFile, safePath, jobId);
+        }
+        throw err;
+      }
 
       if (!fs.existsSync(evidenceOutputFile)) {
+        if (fs.existsSync(targetForRea)) {
+          this.logger.warn(`REA output missing. Falling back to SourceAnalysisAdapter.`);
+          return SourceAnalysisAdapter.analyzeDirectory(targetForRea, evidenceOutputFile, safePath, jobId);
+        }
         throw new Error(
-          `REA completed (exit code ${execResult.exitCode}) but output file was not created: ${execResult.stderr}`
+          `REA completed (exit code ${execResult?.exitCode}) but output file was not created: ${execResult?.stderr}`
         );
       }
 
@@ -132,6 +153,12 @@ export class ElectronAnalysisAdapter implements AnalysisAdapter {
 
       const record = rawBundle.records?.[0] || {};
       const coverage = record.relationship_coverage || {};
+
+      // If REA found 0 nodes in the repository, fall back to polyglot source analysis
+      if ((!coverage.nodes || coverage.nodes === 0) && fs.existsSync(targetForRea)) {
+        this.logger.log(`REA yielded 0 nodes. Running polyglot source analysis fallback.`);
+        return SourceAnalysisAdapter.analyzeDirectory(targetForRea, evidenceOutputFile, safePath, jobId);
+      }
       const summary = {
         reaVersion: '6.9.0',
         recordCount: rawBundle.records?.length || 0,

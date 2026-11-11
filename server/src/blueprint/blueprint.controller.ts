@@ -152,7 +152,7 @@ export class BlueprintController {
     };
   }
 
-  @Get(':blueprintId/documents/*')
+  @Get(':blueprintId/documents/*path')
   async getBlueprintDocument(
     @Param('projectId') projectId: string,
     @Param('blueprintId') blueprintId: string,

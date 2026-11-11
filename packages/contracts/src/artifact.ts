@@ -44,6 +44,7 @@ export const SourceArtifactSchema = z.object({
   purgedAt: z.coerce.date().optional(),
   retentionPolicy: RetentionPolicySchema.default('zero_retention'),
   attestation: AuthorizationAttestationSchema,
+  metadata: z.record(z.unknown()).optional(),
   createdAt: z.date().default(() => new Date()),
   updatedAt: z.date().default(() => new Date())
 });

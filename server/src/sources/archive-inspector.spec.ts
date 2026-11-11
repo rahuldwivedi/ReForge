@@ -489,6 +489,61 @@ describe('Windows PE (.exe) detection', () => {
         expect(result.valid).toBe(false);
         expect(result.error).toContain('Security violation');
       });
+
+      it('permits archives with large entry counts (e.g. enterprise APKs with > 10,000 files)', async () => {
+        // Verify ArchiveInspector.MAX_ENTRIES is set to 60000
+        expect((ArchiveInspector as any).MAX_ENTRIES).toBe(60000);
+      });
+    });
+
+    describe('Polyglot project classification', () => {
+      it('classifies Python repository with requirements.txt and CLI entrypoints', async () => {
+        const JSZip = require('jszip');
+        const zip = new JSZip();
+        zip.file('requirements.txt', 'moviepy==1.0.3\nclick==8.1.7\n');
+        zip.file('cli.py', 'import click\n');
+        zip.file('pipeline/render.py', 'def render(): pass\n');
+        const zipBuf = await zip.generateAsync({ type: 'nodebuffer' });
+        const filePath = writeFile('python-cli.zip', zipBuf);
+        const result = ArchiveInspector.inspect(filePath, 'python-cli.zip');
+        expect(result.valid).toBe(true);
+        expect(result.format).toBe('zip_archive');
+        expect(result.metadata?.projectType).toBe('python');
+        expect(result.metadata?.entrypoints).toContain('cli.py');
+        expect(result.metadata?.manifests).toContain('requirements.txt');
+        expect(result.metadata?.isCliTool).toBe(true);
+        expect(result.metadata?.isMediaPipeline).toBe(true);
+      });
+
+      it('classifies Go repository with go.mod', async () => {
+        const JSZip = require('jszip');
+        const zip = new JSZip();
+        zip.file('go.mod', 'module example.com/tool\n\ngo 1.22\n');
+        zip.file('main.go', 'package main\n\nfunc main() {}\n');
+        const zipBuf = await zip.generateAsync({ type: 'nodebuffer' });
+        const filePath = writeFile('go-repo.zip', zipBuf);
+        const result = ArchiveInspector.inspect(filePath, 'go-repo.zip');
+        expect(result.valid).toBe(true);
+        expect(result.format).toBe('zip_archive');
+        expect(result.metadata?.projectType).toBe('go');
+        expect(result.metadata?.entrypoints).toContain('main.go');
+        expect(result.metadata?.manifests).toContain('go.mod');
+      });
+
+      it('classifies Rust repository with Cargo.toml', async () => {
+        const JSZip = require('jszip');
+        const zip = new JSZip();
+        zip.file('Cargo.toml', '[package]\nname = "my-tool"\n');
+        zip.file('src/main.rs', 'fn main() {}\n');
+        const zipBuf = await zip.generateAsync({ type: 'nodebuffer' });
+        const filePath = writeFile('rust-repo.zip', zipBuf);
+        const result = ArchiveInspector.inspect(filePath, 'rust-repo.zip');
+        expect(result.valid).toBe(true);
+        expect(result.format).toBe('zip_archive');
+        expect(result.metadata?.projectType).toBe('rust');
+        expect(result.metadata?.entrypoints).toContain('src/main.rs');
+        expect(result.metadata?.manifests).toContain('Cargo.toml');
+      });
     });
   });
 });

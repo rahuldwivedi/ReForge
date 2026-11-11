@@ -54,6 +54,9 @@ export const InvestigationPage: React.FC = () => {
   }
 
   const handleToggleVisibility = async () => {
+    if (activeProject.visibility !== 'public' && blueprintCount === 0) {
+      return;
+    }
     const nextVis = activeProject.visibility === 'public' ? 'private' : 'public';
     await updateProjectVisibility(activeProject._id, nextVis);
   };

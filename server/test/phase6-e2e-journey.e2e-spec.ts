@@ -333,7 +333,7 @@ describe('ReForge Phase 6.3 Unified E2E User Journey', () => {
         const promptContent = promptRes.body.content;
         
         // Should reference other documents with relative paths
-        expect(promptContent).toContain('00-START-HERE/');
+        expect(promptContent).toContain('README.md');
         expect(promptContent).toContain('01-ANALYSIS/');
         expect(promptContent).toContain('02-REQUIREMENTS/');
         expect(promptContent).toContain('03-UI-UX/');

@@ -49,14 +49,16 @@ assert.strictEqual(canTransitionJob('canceled', 'canceled'), true);
 assert.strictEqual(canTransitionJob('queued', 'running'), true);
 assert.strictEqual(canTransitionJob('queued', 'canceled'), true);
 
-// Running -> completed / partial / failed / canceled
+// Running -> completed / partial / failed / canceled / queued
 assert.strictEqual(canTransitionJob('running', 'completed'), true);
 assert.strictEqual(canTransitionJob('running', 'partial'), true);
 assert.strictEqual(canTransitionJob('running', 'failed'), true);
 assert.strictEqual(canTransitionJob('running', 'canceled'), true);
+assert.strictEqual(canTransitionJob('running', 'queued'), true);
 
-// Failed -> queued (retry)
+// Failed -> queued / running (retry)
 assert.strictEqual(canTransitionJob('failed', 'queued'), true);
+assert.strictEqual(canTransitionJob('failed', 'running'), true);
 
 // Terminal states -> nothing else
 assert.strictEqual(canTransitionJob('completed', 'running'), false);

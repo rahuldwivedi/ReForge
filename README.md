@@ -174,14 +174,20 @@ LC_ALL=C LANG=C redis-server --port 0 --unixsocket $(pwd)/storage/redis.sock --d
 pnpm -r run build
 ```
 
-### 4. Start Development Servers
-In separate terminal sessions:
+### 4. Start Development Services
+Start Client, Server, and Background Jobs with a single command:
 ```bash
-# Start backend API (http://localhost:3000)
-pnpm --filter @reforge/server run dev
+# Starts Client (Vite: 5173), Server (NestJS: 3000), and Background Jobs (BullMQ)
+pnpm run dev
+```
+
+Alternatively, to run services in separate terminals:
+```bash
+# Start backend API & background processor (http://localhost:3000)
+pnpm dev:server
 
 # Start frontend dashboard (http://localhost:5173)
-pnpm --filter @reforge/client run dev
+pnpm dev:client
 ```
 
 ---

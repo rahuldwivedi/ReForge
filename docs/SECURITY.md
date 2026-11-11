@@ -19,8 +19,8 @@ All uploaded packages pass through the zero-dependency `ArchiveInspector` prior 
 
 ```mermaid
 flowchart TD
-    Upload[Incoming Multer Stream] --> SizeCheck{File Size <= 100MB?}
-    SizeCheck -- No --> RejectSize[Reject: File Exceeds 100MB]
+    Upload[Incoming Multer Stream] --> SizeCheck{File Size <= 200MB?}
+    SizeCheck -- No --> RejectSize[Reject: File Exceeds 200MB]
     SizeCheck -- Yes --> AttestCheck{Valid Lawful Attestation?}
     AttestCheck -- No --> RejectAttest[Reject: Invalid/Missing Attestation]
     AttestCheck -- Yes --> MagicCheck[Inspect Header Magic Bytes]
@@ -52,9 +52,9 @@ Symbolic links can be exploited to read sensitive host files (e.g., `/etc/passwd
 - **ASAR:** JSON entries containing `"link": "..."` are detected and rejected.
 
 ### 2.3 Decompression Bomb Protection
-- **Uncompressed Size Cap:** Maximum total uncompressed size across all archive entries is capped at 250MB.
+- **Uncompressed Size Cap:** Maximum total uncompressed size across all archive entries is capped at 500MB.
 - **Compression Ratio Cap:** Archives with an uncompressed-to-compressed ratio greater than 100:1 for packages over 10MB are rejected.
-- **Entry Count Cap:** Maximum allowed archive entries is capped at 10,000 files.
+- **Entry Count Cap:** Maximum allowed archive entries is capped at 60,000 files (accommodating complex multi-DEX mobile packages and polyglot repositories).
 
 ---
 

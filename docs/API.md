@@ -167,7 +167,7 @@
 - **Method:** `POST /api/v1/projects/:projectId/artifacts`
 - **Headers:** `Authorization: Bearer <token>`, `Content-Type: multipart/form-data`
 - **Form Fields:**
-  - `file`: Binary file (max 100MB)
+  - `file`: Binary file (max 200MB)
   - `attestation`: JSON string conforming to `AuthorizationAttestationSchema`
 - **Attestation Schema:**
   ```json

@@ -135,7 +135,7 @@ export class PublicBlueprintController {
     };
   }
 
-  @Get(':projectId/documents/*')
+  @Get(':projectId/documents/*path')
   async getPublicDocument(
     @Param('projectId') projectId: string,
     @Req() req: Request

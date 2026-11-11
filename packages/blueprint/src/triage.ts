@@ -8,7 +8,15 @@ export interface TriageResult {
 
 // Format-specific and global boilerplate exclusion rules
 const ANDROID_EXCLUDE_PATTERNS = [
-  /com\.(braze|adjust|google\.android\.gms|google\.firebase|facebook|appsflyer)\..*/i,
+  /com\.(braze|adjust|google\.android\.gms|google\.firebase|facebook|appsflyer|applovin|mbridge|ironsource)\..*/i,
+  /MaxDebugger.*/i,
+  /com\.google\.android\.gms\.(ads|auth)\..*/i,
+  /com\.facebook\.ads\..*/i,
+  /com\.google\.(android\.libraries\.(phenotype|performance\.primes|social\.licenses|directboot|onegoogle)|apps\.tiktok|android\.datatransport|frameworks)\..*/i,
+  /android\.net\.http\.MetaDataHolder/i,
+  /com\.google\.android\.build\..*/i,
+  /^(intent\s*action|android\.intent\.action|io\.grpc\.action|android\.accounts\.action)\..*/i,
+  /^(Intent Action|Broadcast Action|IPC Action):/i,
   /androidx\.(room|work|lifecycle|arch|core|fragment|appcompat|annotation|tracing)\..*/i,
   /classes\d*\.dex/i,
   /android\.permission\.ACCESS_ADSERVICES_.*/i,

@@ -88,14 +88,6 @@ describe('Phase 9 Public Blueprint Showcase & Community Publishing E2E Suite', (
       });
     publicProjectId = pubProjRes.body.project._id;
 
-    // Toggle publicProjectId to visibility: 'public'
-    const patchRes = await request(app.getHttpServer())
-      .patch(`/api/v1/projects/${publicProjectId}`)
-      .set('Authorization', `Bearer ${tokenUserA}`)
-      .send({ visibility: 'public' });
-    expect(patchRes.status).toBe(200);
-    expect(patchRes.body.project.visibility).toBe('public');
-
     // 3. Create Private Project under User A
     const privProjRes = await request(app.getHttpServer())
       .post('/api/v1/projects')
@@ -180,6 +172,14 @@ describe('Phase 9 Public Blueprint Showcase & Community Publishing E2E Suite', (
       });
     expect(bpRes.status).toBe(201);
     publicBlueprintId = bpRes.body.blueprintId;
+
+    // Toggle publicProjectId to visibility: 'public' after blueprint generated
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/api/v1/projects/${publicProjectId}`)
+      .set('Authorization', `Bearer ${tokenUserA}`)
+      .send({ visibility: 'public' });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.project.visibility).toBe('public');
   }, 60000);
 
   afterAll(async () => {

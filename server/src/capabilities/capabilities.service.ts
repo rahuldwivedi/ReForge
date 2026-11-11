@@ -122,7 +122,7 @@ export class CapabilitiesService {
       systemStatus: {
         dockerAvailable,
         isolationMode: dockerAvailable ? 'container_sandbox' : 'subprocess_restricted',
-        maxFileSizeMb: 100,
+        maxFileSizeMb: 200,
         externalLlmEnabled: this.aiService?.isAvailable() ?? false,
         redisConnected
       },
@@ -172,7 +172,32 @@ export class CapabilitiesService {
   }
 
   private async checkRedisConnection(): Promise<boolean> {
-    // Check unix domain socket first
+    // Check REDIS_URL first if configured
+    if (process.env.REDIS_URL) {
+      try {
+        const parsed = new URL(process.env.REDIS_URL);
+        const urlPort = parseInt(parsed.port || '6379', 10);
+        const urlHost = parsed.hostname || '127.0.0.1';
+        return new Promise<boolean>((resolve) => {
+          const socket = new net.Socket();
+          socket.setTimeout(1000);
+          socket.on('connect', () => {
+            socket.destroy();
+            resolve(true);
+          });
+          socket.on('error', () => resolve(false));
+          socket.on('timeout', () => {
+            socket.destroy();
+            resolve(false);
+          });
+          socket.connect(urlPort, urlHost);
+        });
+      } catch {
+        // Fallback
+      }
+    }
+
+    // Check unix domain socket next
     const socketPath = path.resolve(getProjectRoot(), 'storage', 'redis.sock');
     if (fs.existsSync(socketPath)) {
       try {

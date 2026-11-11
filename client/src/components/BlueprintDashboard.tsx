@@ -32,21 +32,19 @@ const STATUS_LABELS: Record<string, string> = {
   blocked: 'Blocked'
 };
 
-function getStackPlaceholders(format: string): { frontend: string; backend: string; database: string } {
-  
+function getProposedStack(format: string): { frontend: string; backend: string; database: string } {
   switch (format) {
     case 'android_apk':
       return {
         frontend: 'Android (Kotlin / Jetpack Compose)',
-        backend: 'Native Android (Jetpack Lifecycle)',
+        backend: 'Native Android (Kotlin Coroutines)',
         database: 'Room (SQLite) / Jetpack DataStore'
       };
     case 'windows_pe':
-      // Can't detect mobile port from format alone; show both options
       return {
-        frontend: 'C# (.NET 8 / WinUI 3) ·or· Android (Kotlin / SurfaceView)',
-        backend: 'Native Desktop Runtime ·or· Native Android',
-        database: 'SQLite / Local Storage ·or· Room (SQLite)'
+        frontend: 'C# (.NET 8 / WinUI 3)',
+        backend: 'Native Desktop Runtime',
+        database: 'SQLite / Local AppData'
       };
     case 'debian_package':
       return {
@@ -174,11 +172,27 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
       .catch(() => {});
   }, []);
 
+  const handleOpenGenerateModal = () => {
+    const artId = generateForm.sourceArtifactId || (sourceArtifacts.length > 0 ? sourceArtifacts[0]._id : '');
+    const art = sourceArtifacts.find(a => a._id === artId);
+    const proposed = getProposedStack(art?.detectedFormat || '');
+    setGenerateForm(prev => ({
+      ...prev,
+      sourceArtifactId: artId,
+      targetStack: {
+        frontend: prev.targetStack?.frontend || proposed.frontend,
+        backend: prev.targetStack?.backend || proposed.backend,
+        database: prev.targetStack?.database || proposed.database,
+      }
+    }));
+    setShowGenerateModal(true);
+  };
+
   useEffect(() => {
     if (initialShowGenerateModal) {
-      setShowGenerateModal(true);
+      handleOpenGenerateModal();
     }
-  }, [initialShowGenerateModal]);
+  }, [initialShowGenerateModal, sourceArtifacts]);
 
   const handleCloseModal = () => {
     setShowGenerateModal(false);
@@ -281,9 +295,15 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
       setSourceArtifacts(res.artifacts);
       if (res.artifacts.length > 0) {
         const firstArtifact = res.artifacts[0];
+        const proposed = getProposedStack(firstArtifact.detectedFormat || '');
         setGenerateForm(prev => ({
           ...prev,
-          sourceArtifactId: prev.sourceArtifactId || firstArtifact._id
+          sourceArtifactId: prev.sourceArtifactId || firstArtifact._id,
+          targetStack: {
+            frontend: prev.targetStack?.frontend || proposed.frontend,
+            backend: prev.targetStack?.backend || proposed.backend,
+            database: prev.targetStack?.database || proposed.database,
+          }
         }));
       }
     } catch (err) {
@@ -342,11 +362,14 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
         setActiveJobId(res.jobId);
         // Poll job status until completed or failed
         let pollCount = 0;
-        const maxPolls = 60;
+        let consecutiveErrors = 0;
+        const maxPolls = 120;
+        const maxConsecutiveErrors = 5;
         const pollInterval = setInterval(async () => {
           pollCount++;
           try {
             const check = await api.getJob(token, projectId, res.jobId!);
+            consecutiveErrors = 0;
             const job = check.job;
             setJobProgress(job.progressPercent || 0);
             setJobStage(job.stage || 'running');
@@ -380,10 +403,13 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
               setError('Blueprint generation timed out. Please check the Jobs monitor.');
             }
           } catch (pollErr: any) {
-            clearInterval(pollInterval);
-            setGenerating(false);
-            setActiveJobId(null);
-            setError(pollErr.message || 'Error tracking blueprint generation progress');
+            consecutiveErrors++;
+            if (consecutiveErrors >= maxConsecutiveErrors) {
+              clearInterval(pollInterval);
+              setGenerating(false);
+              setActiveJobId(null);
+              setError(pollErr.message || 'Error tracking blueprint generation progress');
+            }
           }
         }, 1000);
       } else {
@@ -684,7 +710,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
             </button>
             <h1 style={{ fontSize: '1.75rem', fontWeight: 700 }}>Development Blueprints</h1>
           </div>
-          <button onClick={() => setShowGenerateModal(true)} className="btn btn-primary" disabled={generating}>
+          <button onClick={handleOpenGenerateModal} className="btn btn-primary" disabled={generating}>
             {generating ? 'Generating...' : '+ Generate Blueprint'}
           </button>
         </div>
@@ -796,7 +822,17 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     value={generateForm.sourceArtifactId}
                     onChange={e => {
                       const artifactId = e.target.value;
-                      setGenerateForm({ ...generateForm, sourceArtifactId: artifactId });
+                      const selectedArt = sourceArtifacts.find(a => a._id === artifactId);
+                      const proposed = getProposedStack(selectedArt?.detectedFormat || '');
+                      setGenerateForm({
+                        ...generateForm,
+                        sourceArtifactId: artifactId,
+                        targetStack: {
+                          frontend: proposed.frontend,
+                          backend: proposed.backend,
+                          database: proposed.database
+                        }
+                      });
                     }}
                     required
                   >
@@ -878,7 +914,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                 </div>
                 <div className="form-group" style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem', marginTop: '0.75rem' }}>
                   <label style={{ fontSize: '0.875rem', fontWeight: 600, display: 'block', marginBottom: '0.25rem' }}>
-                    Preferred Tech Stack <span style={{ fontWeight: 400, color: 'var(--text-secondary)', fontSize: '0.75rem' }}>(Optional — ReForge auto-recommends if omitted)</span>
+                    Proposed Tech Stack <span style={{ fontWeight: 400, color: 'var(--text-secondary)', fontSize: '0.75rem' }}>(Auto-selected for artifact — edit to customize)</span>
                   </label>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', marginTop: '0.375rem' }}>
                     <div>
@@ -886,9 +922,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                       <input
                         type="text"
                         className="form-control"
-                        placeholder={getStackPlaceholders(
-                          sourceArtifacts.find(a => a._id === generateForm.sourceArtifactId)?.detectedFormat || ''
-                        ).frontend}
+                        placeholder="e.g. Android (Kotlin / Jetpack Compose)"
                         value={generateForm.targetStack?.frontend || ''}
                         onChange={e => setGenerateForm({
                           ...generateForm,
@@ -901,9 +935,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                       <input
                         type="text"
                         className="form-control"
-                        placeholder={getStackPlaceholders(
-                          sourceArtifacts.find(a => a._id === generateForm.sourceArtifactId)?.detectedFormat || ''
-                        ).backend}
+                        placeholder="e.g. Native Android (Kotlin Coroutines)"
                         value={generateForm.targetStack?.backend || ''}
                         onChange={e => setGenerateForm({
                           ...generateForm,
@@ -916,9 +948,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                       <input
                         type="text"
                         className="form-control"
-                        placeholder={getStackPlaceholders(
-                          sourceArtifacts.find(a => a._id === generateForm.sourceArtifactId)?.detectedFormat || ''
-                        ).database}
+                        placeholder="e.g. Room (SQLite) / Jetpack DataStore"
                         value={generateForm.targetStack?.database || ''}
                         onChange={e => setGenerateForm({
                           ...generateForm,
@@ -1976,7 +2006,20 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                 <select
                   className="form-control"
                   value={generateForm.sourceArtifactId}
-                  onChange={e => setGenerateForm({ ...generateForm, sourceArtifactId: e.target.value })}
+                  onChange={e => {
+                    const artifactId = e.target.value;
+                    const selectedArt = sourceArtifacts.find(a => a._id === artifactId);
+                    const proposed = getProposedStack(selectedArt?.detectedFormat || '');
+                    setGenerateForm({
+                      ...generateForm,
+                      sourceArtifactId: artifactId,
+                      targetStack: {
+                        frontend: proposed.frontend,
+                        backend: proposed.backend,
+                        database: proposed.database
+                      }
+                    });
+                  }}
                   required
                 >
                   <option value="">Select artifact...</option>
@@ -2057,7 +2100,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
               </div>
               <div className="form-group" style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem', marginTop: '0.75rem' }}>
                 <label style={{ fontSize: '0.875rem', fontWeight: 600, display: 'block', marginBottom: '0.25rem' }}>
-                  Preferred Tech Stack <span style={{ fontWeight: 400, color: 'var(--text-secondary)', fontSize: '0.75rem' }}>(Optional — ReForge auto-recommends if omitted)</span>
+                  Proposed Tech Stack <span style={{ fontWeight: 400, color: 'var(--text-secondary)', fontSize: '0.75rem' }}>(Auto-selected for artifact — edit to customize)</span>
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', marginTop: '0.375rem' }}>
                   <div>
@@ -2065,7 +2108,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     <input
                       type="text"
                       className="form-control"
-                      placeholder="e.g. React / Next.js"
+                      placeholder="e.g. Android (Kotlin / Jetpack Compose)"
                       value={generateForm.targetStack?.frontend || ''}
                       onChange={e => setGenerateForm({
                         ...generateForm,
@@ -2078,7 +2121,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     <input
                       type="text"
                       className="form-control"
-                      placeholder="e.g. NestJS / FastAPI"
+                      placeholder="e.g. Native Android (Kotlin Coroutines)"
                       value={generateForm.targetStack?.backend || ''}
                       onChange={e => setGenerateForm({
                         ...generateForm,
@@ -2091,7 +2134,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     <input
                       type="text"
                       className="form-control"
-                      placeholder="e.g. PostgreSQL / MongoDB"
+                      placeholder="e.g. Room (SQLite) / Jetpack DataStore"
                       value={generateForm.targetStack?.database || ''}
                       onChange={e => setGenerateForm({
                         ...generateForm,

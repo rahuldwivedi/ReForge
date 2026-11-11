@@ -48,6 +48,13 @@ export class AnalysisProcessor extends WorkerHost {
         return { canceled: true };
       }
 
+      // If BullMQ is retrying a previously failed attempt, allow recovery to running
+      const isRetry = (bullJob.attemptsMade || 0) > 0;
+      if (isRetry && dbJob.status === 'failed') {
+        this.logger.log(`Job ${jobId} attempt ${(bullJob.attemptsMade || 0) + 1} retrying after previous failure.`);
+        dbJob.status = 'queued';
+      }
+
       if (!canTransitionJob(dbJob.status as any, 'running')) {
         throw new Error(`Cannot transition job ${jobId} from ${dbJob.status} to running`);
       }
@@ -56,9 +63,13 @@ export class AnalysisProcessor extends WorkerHost {
       dbJob.status = 'running';
       dbJob.stage = 'preflight';
       dbJob.progressPercent = 10;
-      dbJob.currentMilestone = 'Job accepted by worker. Validating environment.';
+      dbJob.currentMilestone = isRetry
+        ? `Job retry attempt ${(bullJob.attemptsMade || 0) + 1} accepted by worker. Validating environment.`
+        : 'Job accepted by worker. Validating environment.';
       dbJob.logs.push(
         `[${new Date().toISOString()}] Worker accepted job ${jobId} (${kind})${
+          isRetry ? ` [attempt ${(bullJob.attemptsMade || 0) + 1}]` : ''
+        }${
           correlationId ? ` [correlationId: ${correlationId}]` : ''
         }`
       );
@@ -266,43 +277,59 @@ export class AnalysisProcessor extends WorkerHost {
         return { status: 'canceled' };
       }
 
-      // Phase 11: Terminal failure cleanup to prevent disk leaks on corrupt/rejected binaries
-      try {
-        if (sourceArtifactId && projectId) {
-          const failedArtifact = await this.artifactModel.findOne({ _id: sourceArtifactId, projectId }).exec();
-          if (failedArtifact && failedArtifact.storagePath && fs.existsSync(failedArtifact.storagePath)) {
-            const otherRefs = await this.artifactModel.countDocuments({
-              _id: { $ne: failedArtifact._id },
-              storagePath: failedArtifact.storagePath,
-              storageState: 'stored'
-            }).exec();
-            if (otherRefs === 0) {
-              fs.unlinkSync(failedArtifact.storagePath);
-            }
-            await this.artifactModel.updateOne(
-              { _id: failedArtifact._id },
-              {
-                $set: {
-                  storageState: 'purged',
-                  purgedAt: new Date()
-                },
-                $unset: {
-                  storagePath: 1
-                }
-              }
-            );
-          }
-        }
-      } catch (cleanupErr: any) {
-        this.logger.warn(`Failed terminal zero-retention cleanup for artifact ${sourceArtifactId}: ${cleanupErr.message}`);
-      }
+      const maxAttempts = bullJob.opts?.attempts ?? 1;
+      const isFinalAttempt = (bullJob.attemptsMade || 0) >= maxAttempts - 1;
 
-      this.logger.error(`Job ${jobId} execution failed: ${err.message}`, err.stack);
-      dbJob.status = 'failed';
-      dbJob.errorCode = 'EXECUTION_FAILED';
-      dbJob.errorSummary = err.message || 'Worker task execution error';
-      dbJob.logs.push(`[${new Date().toISOString()}] ERROR: ${err.message}`);
-      await dbJob.save();
+      if (isFinalAttempt) {
+        // Phase 11: Terminal failure cleanup to prevent disk leaks on corrupt/rejected binaries
+        try {
+          if (sourceArtifactId && projectId) {
+            const failedArtifact = await this.artifactModel.findOne({ _id: sourceArtifactId, projectId }).exec();
+            if (failedArtifact && failedArtifact.storagePath && fs.existsSync(failedArtifact.storagePath)) {
+              const otherRefs = await this.artifactModel.countDocuments({
+                _id: { $ne: failedArtifact._id },
+                storagePath: failedArtifact.storagePath,
+                storageState: 'stored'
+              }).exec();
+              if (otherRefs === 0) {
+                fs.unlinkSync(failedArtifact.storagePath);
+              }
+              await this.artifactModel.updateOne(
+                { _id: failedArtifact._id },
+                {
+                  $set: {
+                    storageState: 'purged',
+                    purgedAt: new Date()
+                  },
+                  $unset: {
+                    storagePath: 1
+                  }
+                }
+              );
+            }
+          }
+        } catch (cleanupErr: any) {
+          this.logger.warn(`Failed terminal zero-retention cleanup for artifact ${sourceArtifactId}: ${cleanupErr.message}`);
+        }
+
+        this.logger.error(`Job ${jobId} execution permanently failed: ${err.message}`, err.stack);
+        dbJob.status = 'failed';
+        dbJob.errorCode = 'EXECUTION_FAILED';
+        dbJob.errorSummary = err.message || 'Worker task execution error';
+        dbJob.logs.push(`[${new Date().toISOString()}] PERMANENT FAILURE: ${err.message}`);
+        await dbJob.save();
+      } else {
+        this.logger.warn(
+          `Job ${jobId} attempt ${(bullJob.attemptsMade || 0) + 1}/${maxAttempts} failed: ${err.message}. Retrying via BullMQ...`
+        );
+        dbJob.status = 'queued';
+        dbJob.errorCode = 'ATTEMPT_FAILED';
+        dbJob.errorSummary = `Attempt ${(bullJob.attemptsMade || 0) + 1} failed: ${err.message}`;
+        dbJob.logs.push(
+          `[${new Date().toISOString()}] Attempt ${(bullJob.attemptsMade || 0) + 1}/${maxAttempts} failed: ${err.message}. Retrying...`
+        );
+        await dbJob.save();
+      }
       throw err;
     }
     });

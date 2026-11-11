@@ -132,4 +132,4 @@ ReForge provides dual endpoints for Kubernetes, Docker, and load balancer health
 
 ### 3. Untrusted Decompiler or REA Timeout
 - **Diagnostic:** Look for `EXECUTION_FAILED` or `TIMEOUT` in `AnalysisJobModel.logs`.
-- **Resolution:** Verify binary version (`rea --version` must be 6.9.0 with Node `>=22.23.4`). Ensure uploaded artifact satisfies `ArchiveInspector` constraints (uncompressed size <= 250MB, no symlinks, valid magic bytes).
+- **Resolution:** Verify binary version (`rea --version` must be 6.9.0 with Node `>=22.23.4`). Ensure uploaded artifact satisfies `ArchiveInspector` constraints (uncompressed size <= 500MB, no symlinks, valid magic bytes).

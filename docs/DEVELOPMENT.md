@@ -39,18 +39,25 @@ pnpm -r run build
 
 ## 3. Running Development Services
 
-Run backend and frontend servers in separate terminal sessions:
+Start Client, Server, and Background Jobs concurrently with one command:
 
-### Backend API (NestJS)
+```bash
+# Starts Client (Vite: 5173), Server (NestJS: 3000), and Background Jobs (BullMQ)
+pnpm run dev
+```
+
+Alternatively, to run services in separate terminal sessions:
+
+### Backend API & Background Jobs (NestJS)
 ```bash
 # Starts NestJS server with file watching on port 3000
-pnpm --filter @reforge/server run dev
+pnpm dev:server
 ```
 
 ### Frontend Client (React 19 + Vite)
 ```bash
 # Starts Vite development server on port 5173 with proxy to backend
-pnpm --filter @reforge/client run dev
+pnpm dev:client
 ```
 
 ---

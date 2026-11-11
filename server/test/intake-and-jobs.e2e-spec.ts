@@ -103,7 +103,7 @@ describe('ReForge Phase 2 Intake & Background Jobs E2E Suite', () => {
       expect(apkFormat?.supported).toBe(true);
 
       expect(res.body.systemStatus).toBeDefined();
-      expect(res.body.systemStatus.maxFileSizeMb).toBe(100);
+      expect(res.body.systemStatus.maxFileSizeMb).toBe(200);
       expect(res.body.systemStatus.externalLlmEnabled).toBe(false);
     });
   });

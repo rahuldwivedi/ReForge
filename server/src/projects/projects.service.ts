@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Project, ProjectDocument } from './schemas/project.schema.js';
@@ -92,13 +92,31 @@ export class ProjectsService {
   }
 
   async list(ownerId: string): Promise<ProjectDocument[]> {
-    return this.projectModel
+    const projects = await this.projectModel
       .find({
         ownerId: new Types.ObjectId(ownerId),
         status: { $ne: 'tombstoned' }
       })
       .sort({ createdAt: -1 })
       .exec();
+
+    // Auto-heal legacy projects published without a blueprint
+    if (this.blueprintModel) {
+      for (const project of projects) {
+        if (project.visibility === 'public') {
+          const bpCount = await this.blueprintModel.countDocuments({
+            projectId: project._id.toString(),
+            status: { $ne: 'deleted' }
+          });
+          if (bpCount === 0) {
+            project.visibility = 'private';
+            await project.save();
+          }
+        }
+      }
+    }
+
+    return projects;
   }
 
   async findById(ownerId: string, projectId: string): Promise<ProjectDocument> {
@@ -114,6 +132,18 @@ export class ProjectsService {
 
     if (!project) {
       throw new NotFoundException('Project not found or inaccessible');
+    }
+
+    // Auto-heal legacy projects published without a blueprint
+    if (project.visibility === 'public' && this.blueprintModel) {
+      const bpCount = await this.blueprintModel.countDocuments({
+        projectId: project._id.toString(),
+        status: { $ne: 'deleted' }
+      });
+      if (bpCount === 0) {
+        project.visibility = 'private';
+        await project.save();
+      }
     }
 
     return project;
@@ -138,7 +168,22 @@ export class ProjectsService {
 
     if (dto.description !== undefined) project.description = dto.description;
     if (dto.intendedUse !== undefined) project.intendedUse = dto.intendedUse;
-    if (dto.visibility !== undefined) project.visibility = dto.visibility;
+    if (dto.visibility !== undefined) {
+      if (dto.visibility === 'public') {
+        const bpCount = this.blueprintModel
+          ? await this.blueprintModel.countDocuments({
+              projectId: project._id.toString(),
+              status: { $ne: 'deleted' }
+            })
+          : 0;
+        if (bpCount === 0) {
+          throw new BadRequestException(
+            'A blueprint must be generated before publishing to the Community Showcase. Please generate a blueprint first.'
+          );
+        }
+      }
+      project.visibility = dto.visibility;
+    }
     if (dto.targetStack) {
       project.targetStack = {
         ...project.targetStack,

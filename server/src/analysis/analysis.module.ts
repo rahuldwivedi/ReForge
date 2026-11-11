@@ -11,6 +11,7 @@ import { JavaAnalysisAdapter } from './adapters/java-analysis.adapter.js';
 import { WindowsAnalysisAdapter } from './adapters/windows-analysis.adapter.js';
 import { LinuxAnalysisAdapter } from './adapters/linux-analysis.adapter.js';
 import { AppleAnalysisAdapter } from './adapters/apple-analysis.adapter.js';
+import { SourceAnalysisAdapter } from './adapters/source-analysis.adapter.js';
 import { AnalysisAdapterRegistry } from './adapters/analysis-adapter.registry.js';
 import { ProjectsModule } from '../projects/projects.module.js';
 import { SourcesModule } from '../sources/sources.module.js';
@@ -36,6 +37,7 @@ import { AuthModule } from '../auth/auth.module.js';
     WindowsAnalysisAdapter,
     LinuxAnalysisAdapter,
     AppleAnalysisAdapter,
+    SourceAnalysisAdapter,
     AnalysisAdapterRegistry
   ],
   exports: [
@@ -46,6 +48,7 @@ import { AuthModule } from '../auth/auth.module.js';
     WindowsAnalysisAdapter,
     LinuxAnalysisAdapter,
     AppleAnalysisAdapter,
+    SourceAnalysisAdapter,
     AnalysisAdapterRegistry
   ]
 })

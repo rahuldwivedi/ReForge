@@ -382,7 +382,7 @@ describe('Phase 8 — Universal AI Connector & Blueprint Enrichment Suite', () =
     expect(gapsDoc.content).toContain('proposed');
 
     const rootGapsDoc = docs.find((d: any) => d.path === 'RESOLVED-GAPS-AND-RECOMMENDATIONS.md');
-    expect(rootGapsDoc).toBeDefined();
+    expect(rootGapsDoc).toBeUndefined();
   });
 
   it('8.8: Deep Markdown Generation produces full Mermaid diagrams, PostgreSQL DDLs, and agent instructions', async () => {

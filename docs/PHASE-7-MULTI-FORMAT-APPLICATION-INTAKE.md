@@ -54,7 +54,7 @@ The `ArchiveInspector` validates files before storage:
 - **EXE:** Reads DOS header (`MZ`), validates offset `0x3C` for PE header signature (`PE\0\0`), and differentiates between native PE and managed .NET CLI assemblies.
 - **DEB:** Reads first 8 bytes for `!<arch>\n`, inspects the member table for `control.tar.*` and `data.tar.*`.
 - **DMG & .app:** Sniffs `koly` block or inspects ZIP bundle for `Contents/Info.plist`.
-- **Safety Boundaries:** Path traversal (`../`), null bytes (`\0`), absolute paths, zip bombs (>250MB uncompressed, compression ratio > 100), and symlinks are strictly rejected across all formats.
+- **Safety Boundaries:** Path traversal (`../`), null bytes (`\0`), absolute paths, zip bombs (>500MB uncompressed, compression ratio > 100), and symlinks are strictly rejected across all formats.
 
 ### 3.3 Modular Analysis Adapters (`server/src/analysis/`)
 Refactor `REAAdapter` into a dispatching engine with modular format adapters:

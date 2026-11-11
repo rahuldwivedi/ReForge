@@ -382,7 +382,10 @@ assert.ok(firstPromptDoc, 'FIRST-PROMPT.md should exist');
 const firstPrompt = firstPromptDoc.content;
 assert.ok(firstPrompt.includes('First Prompt for AI Coding Agent'), 'First prompt should contain header');
 assert.ok(firstPrompt.includes('Phase 1 Tasks'), 'First prompt should list phase 1 tasks');
-console.log('✓ Test 3: FIRST-PROMPT contains agent instructions');
+assert.ok(firstPrompt.includes('Read `README.md`, `09-AGENT-HANDOFF/AGENTS.md`'), 'First prompt must contain exact verifiable paths');
+assert.ok(firstPrompt.includes('`08-TESTING/TEST-PLAN.md`'), 'First prompt must reference TEST-PLAN.md');
+assert.ok(!firstPrompt.includes('00-START-HERE/README.md'), 'First prompt must not contain broken 00-START-HERE/README.md path');
+console.log('✓ Test 3: FIRST-PROMPT contains agent instructions and valid verifiable document paths');
 
 // Test 4: Check evidence register
 const evidenceRegDoc = docs.find(d => d.path === '01-ANALYSIS/EVIDENCE-REGISTER.md');
@@ -495,8 +498,8 @@ assert.ok(gapsDoc, 'RESOLVED-GAPS-AND-RECOMMENDATIONS document should exist in 0
 assert.ok(gapsDoc.content.includes('Resolved Gaps & Architecture Risk Advisory'), 'Gaps doc should have proper title');
 assert.ok(gapsDoc.content.includes('proposed'), 'Gaps doc recommendations must be strictly proposed');
 const rootGapsDoc = docs.find(d => d.path === 'RESOLVED-GAPS-AND-RECOMMENDATIONS.md');
-assert.ok(rootGapsDoc, 'RESOLVED-GAPS-AND-RECOMMENDATIONS document should exist at root');
-console.log('✓ Test 16: Resolved Gaps & Risk Advisory document generated with epistemic boundaries');
+assert.strictEqual(rootGapsDoc, undefined, 'Duplicate root RESOLVED-GAPS-AND-RECOMMENDATIONS.md must be removed');
+console.log('✓ Test 16: Resolved Gaps & Risk Advisory document generated with epistemic boundaries and canonical path');
 
 // Test 17: SYSTEM-ARCHITECTURE.md Mermaid diagrams validation
 const t17ArchDoc = docs.find(d => d.path === '04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md');
@@ -708,4 +711,279 @@ assert.ok(androidPrompt.content.includes('^1.7.0'), 'Must include Jetpack Compos
 
 console.log('✓ Test 23: Dynamic Stack Pinned Dependencies, Directory Structure & Architecture Components passed');
 
-console.log('ALL @reforge/docs-renderer TESTS PASSED SUCCESSFULLY (23/23).');
+// Test 24: Binary Identity Collision Alert Banner
+const mismatchBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    name: 'Messaging App'
+  },
+  generationOptions: {
+    identityCheck: {
+      declaredProjectName: 'Messaging App',
+      detectedPackageId: 'com.aptoide.android.aptoidegames',
+      detectedBinaryName: 'Aptoide App Store',
+      isMismatch: true
+    }
+  }
+};
+const mismatchDocs = renderAllDocuments(mismatchBp);
+const mismatchReadme = mismatchDocs.find(d => d.path === 'README.md');
+const mismatchPrd = mismatchDocs.find(d => d.path === '02-REQUIREMENTS/PRD.md');
+const mismatchPrompt = mismatchDocs.find(d => d.path === '00-START-HERE/FIRST-PROMPT.md');
+assert.ok(mismatchReadme.content.includes('Empirical Binary Identity Notice'), 'README must contain identity collision banner');
+assert.ok(mismatchReadme.content.includes('com.aptoide.android.aptoidegames'), 'README must include detected package ID');
+assert.ok(mismatchPrd.content.includes('Empirical Binary Identity Notice'), 'PRD must contain identity collision banner');
+assert.ok(mismatchPrompt.content.includes('Empirical Binary Identity Notice'), 'FIRST-PROMPT must contain identity collision banner');
+console.log('✓ Test 24: Binary Identity Collision Alert Banner properly injected into README, PRD, and FIRST-PROMPT');
+
+// Test 25: False-Positive Identity Mismatch Suppression for Authenticator / Authentication App
+const authAppBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    name: 'Authentication App'
+  },
+  evidence: [
+    {
+      evidenceId: 'EV-AUTH-01',
+      sourceArtifactId: 'art-001',
+      sourceLocator: { filePath: 'AndroidManifest.xml', symbol: 'android.permission.CAMERA' },
+      observationType: 'manifest_permission',
+      tool: 'REA',
+      toolVersion: '6.9.0',
+      digest: 'c1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+      dataSnippet: '<uses-permission android:name="android.permission.CAMERA"/>',
+      limitations: []
+    }
+  ],
+  generationOptions: {
+    identityCheck: {
+      declaredProjectName: 'Authentication App',
+      detectedPackageId: 'com.google.android.apps.authenticator2',
+      detectedBinaryName: 'Authenticator',
+      isMismatch: false
+    }
+  }
+};
+const authDocs = renderAllDocuments(authAppBp);
+const authReadme = authDocs.find(d => d.path === 'README.md');
+const authPrd = authDocs.find(d => d.path === '02-REQUIREMENTS/PRD.md');
+assert.ok(!authReadme.content.includes('Empirical Binary Identity Notice'), 'Authentication App must not trigger false-positive identity notice');
+assert.ok(!authPrd.content.includes('Empirical Binary Identity Notice'), 'PRD must not contain false-positive notice');
+assert.ok(!authReadme.content.includes('android.permission'), 'Must never treat permission symbol as authentic package');
+console.log('✓ Test 25: False-positive identity banner suppressed for authentic domain overlap and blacklisted permissions');
+
+// Test 26: Stack-Native AGENTS.md & CLAUDE.md Coding Standards & Commands
+const androidAgentsDoc = androidDocs.find(d => d.path === '09-AGENT-HANDOFF/AGENTS.md');
+const androidClaudeDoc = androidDocs.find(d => d.path === '09-AGENT-HANDOFF/CLAUDE.md');
+assert.ok(androidAgentsDoc.content.includes('Kotlin') || androidAgentsDoc.content.includes('Detekt'), 'Android AGENTS.md must include Kotlin/Detekt standards');
+assert.ok(androidAgentsDoc.content.includes('Room SQLite') || androidAgentsDoc.content.includes('DataStore'), 'Android AGENTS.md must include Room/DataStore');
+assert.ok(androidClaudeDoc.content.includes('./gradlew assembleDebug'), 'Android CLAUDE.md must include ./gradlew assembleDebug');
+assert.ok(androidClaudeDoc.content.includes('./gradlew test'), 'Android CLAUDE.md must include ./gradlew test');
+assert.ok(!androidClaudeDoc.content.includes('pnpm dev'), 'Android CLAUDE.md must not include pnpm dev');
+
+const webAgentsDoc = mismatchDocs.find(d => d.path === '09-AGENT-HANDOFF/AGENTS.md');
+const webClaudeDoc = mismatchDocs.find(d => d.path === '09-AGENT-HANDOFF/CLAUDE.md');
+assert.ok(webAgentsDoc.content.includes('TypeScript strict mode'), 'Web AGENTS.md must include TypeScript strict mode');
+assert.ok(webClaudeDoc.content.includes('pnpm install') && webClaudeDoc.content.includes('pnpm dev'), 'Web CLAUDE.md must include pnpm install/dev');
+
+// Go stack test
+const goBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    targetStack: {
+      frontend: 'React',
+      backend: 'Go / Golang',
+      database: 'PostgreSQL'
+    }
+  }
+};
+const goDocs = renderAllDocuments(goBp);
+const goAgentsDoc = goDocs.find(d => d.path === '09-AGENT-HANDOFF/AGENTS.md');
+const goClaudeDoc = goDocs.find(d => d.path === '09-AGENT-HANDOFF/CLAUDE.md');
+assert.ok(goAgentsDoc.content.includes('golangci-lint') || goAgentsDoc.content.includes('gofmt'), 'Go AGENTS.md must include Go standards');
+assert.ok(goClaudeDoc.content.includes('go run ./cmd/server'), 'Go CLAUDE.md must include go run command');
+assert.ok(goClaudeDoc.content.includes('go test ./...'), 'Go CLAUDE.md must include go test command');
+console.log('✓ Test 26: Stack-native AGENTS.md and CLAUDE.md coding standards and commands verified for Android, Web, and Go');
+
+// Test 27: Cross-Stack & Unspecified Inferred Stack Verification
+// 27a. Explicit stack: Flutter + Spring Boot
+const flutterSpringBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    targetStack: {
+      frontend: 'Flutter / Dart',
+      backend: 'Spring Boot (Java)',
+      database: 'PostgreSQL'
+    }
+  }
+};
+const fsDocs = renderAllDocuments(flutterSpringBp);
+const fsAgentsDoc = fsDocs.find(d => d.path === '09-AGENT-HANDOFF/AGENTS.md');
+const fsClaudeDoc = fsDocs.find(d => d.path === '09-AGENT-HANDOFF/CLAUDE.md');
+assert.ok(fsClaudeDoc.content.includes('flutter run'), 'Flutter+Spring CLAUDE.md must include flutter run');
+assert.ok(fsClaudeDoc.content.includes('./gradlew bootRun'), 'Flutter+Spring CLAUDE.md must include ./gradlew bootRun');
+assert.ok(fsAgentsDoc.content.includes('Flutter') || fsAgentsDoc.content.includes('Spring Boot'), 'Flutter+Spring AGENTS.md must reflect stack');
+
+// 27b. Explicit stack: Python FastAPI + React
+const pythonReactBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    targetStack: {
+      frontend: 'React / TypeScript',
+      backend: 'Python (FastAPI)',
+      database: 'PostgreSQL'
+    }
+  }
+};
+const prDocs = renderAllDocuments(pythonReactBp);
+const prClaudeDoc = prDocs.find(d => d.path === '09-AGENT-HANDOFF/CLAUDE.md');
+assert.ok(prClaudeDoc.content.includes('pnpm dev'), 'Python+React CLAUDE.md must include pnpm dev for React frontend');
+assert.ok(prClaudeDoc.content.includes('pytest') || prClaudeDoc.content.includes('poetry install'), 'Python+React CLAUDE.md must include Python backend tooling');
+
+// 27c. Unspecified stack inferred from source artifact format (Windows PE -> C# / .NET)
+const winPeBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    targetStack: undefined
+  },
+  source: {
+    kind: 'windows_pe',
+    sha256: 'e1e2e3e4e5e6e1e2e3e4e5e6e1e2e3e4e5e6e1e2e3e4e5e6e1e2e3e4e5e6e1e2'
+  }
+};
+const winPeDocs = renderAllDocuments(winPeBp);
+const winPeClaudeDoc = winPeDocs.find(d => d.path === '09-AGENT-HANDOFF/CLAUDE.md');
+assert.ok(winPeClaudeDoc.content.includes('dotnet build'), 'Windows PE inferred stack must include dotnet build');
+assert.ok(winPeClaudeDoc.content.includes('dotnet test'), 'Windows PE inferred stack must include dotnet test');
+assert.ok(!winPeClaudeDoc.content.includes('pnpm dev'), 'Windows PE inferred stack must not fall back to pnpm dev');
+
+// 27d. Unspecified stack inferred from APK -> Android / Kotlin
+const apkInferredBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    targetStack: undefined
+  },
+  source: {
+    kind: 'android_apk',
+    sha256: 'f1f2f3f4f5f6f1f2f3f4f5f6f1f2f3f4f5f6f1f2f3f4f5f6f1f2f3f4f5f6f1f2'
+  }
+};
+const apkInferredDocs = renderAllDocuments(apkInferredBp);
+const apkInferredClaudeDoc = apkInferredDocs.find(d => d.path === '09-AGENT-HANDOFF/CLAUDE.md');
+assert.ok(apkInferredClaudeDoc.content.includes('./gradlew assembleDebug'), 'APK inferred stack must include ./gradlew assembleDebug');
+assert.ok(!apkInferredClaudeDoc.content.includes('pnpm dev'), 'APK inferred stack must not fall back to pnpm dev');
+console.log('✓ Test 27: Cross-stack (Flutter+Spring, Python+React) and artifact-inferred stacks (.NET for PE, Kotlin for APK) verified');
+
+// ==========================================
+// Test 28: Python Stack FIRST-PROMPT.md Scaffolding & Directory Structure
+// ==========================================
+const pythonCliBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    name: 'AI Video Creator',
+    domain: 'cli_tool',
+    targetStack: {
+      language: 'Python',
+      frontend: 'Typer / Rich',
+      backend: 'Python',
+      database: 'SQLite / Local Cache'
+    }
+  },
+  generationOptions: {
+    identityCheck: {
+      declaredProjectName: 'AI Video Creator',
+      detectedPackageId: 'storyclip-cli',
+      detectedBinaryName: 'storyclip-cli',
+      isMismatch: false
+    }
+  }
+};
+
+const pythonCliDocs = renderAllDocuments(pythonCliBp);
+const pyFirstPrompt = pythonCliDocs.find(d => d.path === '00-START-HERE/FIRST-PROMPT.md');
+assert.ok(pyFirstPrompt, 'FIRST-PROMPT.md must exist for Python CLI');
+
+// 1. Python-native scaffolding commands
+assert.ok(pyFirstPrompt.content.includes('poetry install') || pyFirstPrompt.content.includes('pip install -r requirements.txt'), 'Must include poetry or pip install commands');
+assert.ok(pyFirstPrompt.content.includes('pytest'), 'Must include pytest execution command');
+assert.ok(!pyFirstPrompt.content.includes('pnpm dev'), 'Python FIRST-PROMPT must NOT generate pnpm dev');
+assert.ok(!pyFirstPrompt.content.includes('server/src/main.ts'), 'Python FIRST-PROMPT must NOT generate TypeScript main.ts');
+
+// 2. Python repository directory structure
+assert.ok(pyFirstPrompt.content.includes('app/'), 'Directory structure must include app/');
+assert.ok(pyFirstPrompt.content.includes('cli/'), 'Directory structure must include cli/');
+assert.ok(pyFirstPrompt.content.includes('services/'), 'Directory structure must include services/');
+assert.ok(pyFirstPrompt.content.includes('models/'), 'Directory structure must include models/');
+assert.ok(pyFirstPrompt.content.includes('tests/'), 'Directory structure must include tests/');
+assert.ok(pyFirstPrompt.content.includes('pyproject.toml'), 'Directory structure must include pyproject.toml');
+
+// 3. Zero false-positive collision banner
+const pyReadme = pythonCliDocs.find(d => d.path === 'README.md');
+const pyPrd = pythonCliDocs.find(d => d.path === '02-REQUIREMENTS/PRD.md');
+assert.ok(!pyFirstPrompt.content.includes('Empirical Binary Identity Notice'), 'FIRST-PROMPT must NOT have identity mismatch banner');
+assert.ok(!pyReadme.content.includes('Empirical Binary Identity Notice'), 'README must NOT have identity mismatch banner');
+assert.ok(!pyPrd.content.includes('Empirical Binary Identity Notice'), 'PRD must NOT have identity mismatch banner');
+
+console.log('✓ Test 28: Python Stack FIRST-PROMPT.md Scaffolding, Directory Structure, & Banner Suppression verified');
+
+// ==========================================
+// Test 29: Consumer Messaging Personas & Kotlin Paths in Docs Renderer
+// ==========================================
+const messagingBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    name: 'WhatsApp Messenger',
+    description: 'Simple, reliable, private messaging and calling',
+    domain: 'mobile_native',
+    targetStack: {
+      frontend: 'Android (Jetpack Compose)',
+      backend: 'Kotlin Native',
+      database: 'Room SQLite'
+    }
+  },
+  features: [
+    {
+      featureId: 'FEAT-0001',
+      title: 'Conversation & Chat Engine',
+      description: 'Real-time messaging, conversation threads, and text input',
+      category: 'feature',
+      priority: 'P0',
+      sourceFindingIds: ['F-0001'],
+      epistemicStatus: 'observed',
+      acceptanceCriteria: ['Chats work'],
+      relatedRequirementIds: [],
+      humanOverview: 'Provides conversation capability for users.',
+      agentSpec: {
+        componentPath: 'app/src/main/java/com/app/ui/ConversationEngineScreen.kt',
+        stateModel: 'ConversationEngineState',
+        testCriteria: ['Given chat screen, When message sent, Then displayed.']
+      }
+    }
+  ]
+};
+
+const messagingDocs = renderAllDocuments(messagingBp);
+const msgPrd = messagingDocs.find(d => d.path === '02-REQUIREMENTS/PRD.md');
+assert.ok(msgPrd, 'PRD.md must exist for messaging blueprint');
+
+// 1. Consumer messaging personas present
+assert.ok(msgPrd.content.includes('Mobile Chatter'), 'PRD must contain Primary: Mobile Chatter persona');
+assert.ok(msgPrd.content.includes('Group Coordinator'), 'PRD must contain Secondary: Group Coordinator persona');
+assert.ok(msgPrd.content.includes('Privacy-Conscious User'), 'PRD must contain Tertiary: Privacy-Conscious User persona');
+assert.ok(msgPrd.content.includes('Fast text messaging, instant voice notes'), 'PRD must reflect messaging goals');
+
+// 2. Feature specifications reflect Kotlin component paths
+assert.ok(msgPrd.content.includes('app/src/main/java/com/app/ui/ConversationEngineScreen.kt'), 'PRD must display Kotlin component path');
+
+console.log('✓ Test 29: Consumer Messaging Personas & Kotlin Paths in Docs Renderer verified');
+
+console.log('ALL @reforge/docs-renderer TESTS PASSED SUCCESSFULLY (29/29).');

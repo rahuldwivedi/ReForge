@@ -47,7 +47,7 @@ export class SourcesController {
     FileInterceptor('file', {
       storage: uploadStorage,
       limits: {
-        fileSize: 100 * 1024 * 1024 // 100 MB hard limit
+        fileSize: 200 * 1024 * 1024 // 200 MB hard limit
       }
     })
   )

@@ -29,6 +29,8 @@ import { NormalizationResult } from '@reforge/evidence';
 import { triageFindings } from './triage.js';
 import { verifyBinaryIdentity } from './identity-verifier.js';
 
+export type TargetStack = Record<string, any>;
+
 export interface BlueprintAssemblyInput {
   projectId: string;
   projectName: string;
@@ -174,11 +176,273 @@ function groupFindingsByCategory(findings: Finding[]): Map<string, Finding[]> {
   return map;
 }
 
+function getComponentPaths(
+  category: Feature['category'],
+  componentName: string,
+  targetStack?: TargetStack
+): { componentPath: string; stateModel: string } {
+  const fe = (targetStack?.frontend || '').toLowerCase();
+  const be = (targetStack?.backend || '').toLowerCase();
+
+  const isAndroid = fe.includes('android') || fe.includes('kotlin') || (be.includes('android') && !fe.includes('react') && !fe.includes('vue'));
+  const isFlutter = fe.includes('flutter');
+  const isGo = be.includes('go') || be.includes('golang');
+  const isJava = be.includes('spring') || be.includes('java') || fe.includes('java');
+  const isVue = fe.includes('vue');
+  const isPython = be.includes('python') || be.includes('fastapi') || be.includes('flask') || be.includes('django') ||
+                   fe.includes('python') || fe.includes('typer') || fe.includes('click') || fe.includes('rich') ||
+                   (targetStack as any)?.language?.toLowerCase().includes('python');
+
+  const safeName = componentName || (category === 'ui' ? 'Component' : 'Service');
+
+  if (isPython) {
+    const cleanName = safeName
+      .replace(/([a-z])([A-Z])/g, '$1_$2')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '_');
+    let subfolder = 'services';
+    if (category === 'ui') {
+      subfolder = 'cli';
+    } else if (cleanName.includes('provider') || cleanName.includes('auth')) {
+      subfolder = 'providers';
+    } else if (category === 'data') {
+      subfolder = 'models';
+    }
+    const componentPath = `${subfolder}/${cleanName}.py`;
+    return { componentPath, stateModel: `${safeName}Model` };
+  }
+
+  if (isAndroid) {
+    let componentPath: string;
+    if (category === 'ui') {
+      componentPath = `app/src/main/java/com/app/ui/${safeName}Screen.kt`;
+    } else if (category === 'data') {
+      componentPath = `app/src/main/java/com/app/data/model/${safeName}.kt`;
+    } else {
+      componentPath = `app/src/main/java/com/app/domain/${category}/${safeName}.kt`;
+    }
+    return { componentPath, stateModel: `${safeName}State` };
+  }
+
+  if (isFlutter) {
+    const componentPath = category === 'ui'
+      ? `client/lib/features/${safeName.toLowerCase()}.dart`
+      : `client/lib/${category}/${safeName.toLowerCase()}.dart`;
+    return { componentPath, stateModel: `${safeName}State` };
+  }
+
+  if (isGo) {
+    const componentPath = category === 'ui'
+      ? `client/src/features/${safeName}.${isVue ? 'vue' : 'tsx'}`
+      : `server/internal/${category}/${safeName.toLowerCase()}.go`;
+    return { componentPath, stateModel: `${safeName}State` };
+  }
+
+  if (isJava) {
+    const componentPath = category === 'ui'
+      ? `client/src/features/${safeName}.${isVue ? 'vue' : 'tsx'}`
+      : `server/src/main/java/com/app/${category}/${safeName}.java`;
+    return { componentPath, stateModel: `${safeName}State` };
+  }
+
+  // Modern web default (React / Next.js / Vue / Node.js)
+  const uiExt = isVue ? 'vue' : 'tsx';
+  const componentPath = category === 'ui'
+    ? `client/src/features/${safeName}.${uiExt}`
+    : `src/${category}/${safeName}.ts`;
+  return { componentPath, stateModel: `I${safeName}State` };
+}
+
+export function isAndroidComponentFinding(finding: Finding): boolean {
+  const t = finding.title.toLowerCase();
+  const s = finding.statement.toLowerCase();
+  return (
+    /^(android\s+)?(activity|service|receiver|provider):/i.test(finding.title) ||
+    /^(activity|service|receiver|provider)\b/i.test(finding.title) ||
+    /\b(com\.[a-z0-9_.]+\.[a-z0-9_]+)\b/i.test(finding.title) ||
+    (finding.category === 'screen' && /\b(activity|screen:\s*activity)\b/i.test(finding.title))
+  );
+}
+
+interface AndroidClusterDef {
+  key: string;
+  title: string;
+  description: string;
+  category: Feature['category'];
+  priority: Feature['priority'];
+  pattern: RegExp;
+  componentName: string;
+}
+
+const ANDROID_CAPABILITY_CLUSTERS: AndroidClusterDef[] = [
+  {
+    key: 'account_auth',
+    title: 'Account Lifecycle, Registration & Authentication',
+    description: 'Manage user registration, phone number verification, authentication tokens, and account profile lifecycle',
+    category: 'security',
+    priority: 'P0',
+    pattern: /\b(account\w*|registration|register\w*|login|otp|verify\w*|auth\w*|identity|profile)\b/i,
+    componentName: 'AccountManager'
+  },
+  {
+    key: 'conversation_chat',
+    title: 'Conversation & Chat Engine',
+    description: 'Real-time messaging, conversation threads, text input, and message lifecycle management',
+    category: 'feature',
+    priority: 'P0',
+    pattern: /\b(conversation\w*|chat\w*|messag\w*|text|inbox|compose|thread\w*)\b/i,
+    componentName: 'ConversationEngine'
+  },
+  {
+    key: 'realtime_delivery',
+    title: 'Realtime Delivery & Read Receipts',
+    description: 'Reliable real-time message transport, delivery state synchronization, and read receipts',
+    category: 'feature',
+    priority: 'P0',
+    pattern: /\b(sync\w*|transport|network|push|receipt\w*|delivery|presence|gateway|socket)\b/i,
+    componentName: 'RealtimeDeliveryService'
+  },
+  {
+    key: 'media_sharing',
+    title: 'Media Sharing & Voice Notes',
+    description: 'Capture, compress, preview, and transmit photos, videos, audio notes, and attachments',
+    category: 'feature',
+    priority: 'P1',
+    pattern: /\b(media\w*|audio\w*|camera\w*|gallery|storage|photo\w*|video\w*|voice\w*|document\w*|attachment\w*)\b/i,
+    componentName: 'MediaSharingManager'
+  },
+  {
+    key: 'voip_calling',
+    title: 'Voice & Video Calling (VoIP)',
+    description: 'Low-latency bidirectional voice and video calling over IP networks with signaling and media negotiation',
+    category: 'feature',
+    priority: 'P1',
+    pattern: /\b(voip\w*|calling\w*|call\w*|webrtc|telephony|ring\w*)\b/i,
+    componentName: 'VoipCallingService'
+  },
+  {
+    key: 'contact_discovery',
+    title: 'Contact Discovery & Address Book Integration',
+    description: 'Address book synchronization, contact matching, and user directory discovery',
+    category: 'feature',
+    priority: 'P1',
+    pattern: /\b(contact\w*|phonematching\w*|people|addressbook|picker)\b/i,
+    componentName: 'ContactDiscoveryManager'
+  },
+  {
+    key: 'status_stories',
+    title: 'Status Updates & Ephemeral Stories',
+    description: 'Ephemeral multimedia status updates, story viewing, and broadcast messaging',
+    category: 'feature',
+    priority: 'P2',
+    pattern: /\b(status\w*|story\w*|updates|ephemeral|broadcast)\b/i,
+    componentName: 'StatusManager'
+  },
+  {
+    key: 'security_privacy',
+    title: 'Security, Privacy & Data Protection',
+    description: 'End-to-end encryption, local chat backup, biometric lock, and granular user privacy controls',
+    category: 'security',
+    priority: 'P0',
+    pattern: /\b(privacy\w*|encrypt\w*|backup\w*|security\w*|e2e|block\w*|fingerprint|pin|lock\w*)\b/i,
+    componentName: 'SecurityPrivacyManager'
+  },
+  {
+    key: 'system_workers',
+    title: 'System Integration & Background Workers',
+    description: 'Background worker execution, system broadcast receivers, push notification handling, and lifecycle sync',
+    category: 'feature',
+    priority: 'P2',
+    pattern: /\b(service\w*|receiver\w*|alarm\w*|job\w*|worker\w*|boot\w*|notification\w*|handler\w*|splitapks)\b/i,
+    componentName: 'SystemWorkerService'
+  },
+  {
+    key: 'core_navigation',
+    title: 'Application Navigation & Core Screens',
+    description: 'Primary application navigation hierarchy, splash presentation, and core user-facing screen coordination',
+    category: 'ui',
+    priority: 'P1',
+    pattern: /\b(main\w*|splash\w*|home\w*|navigat\w*|screen|activity)\b/i,
+    componentName: 'NavigationManager'
+  }
+];
+
+export function clusterAndroidComponents(
+  findings: Finding[],
+  targetStack?: TargetStack,
+  startSeq: number = 1
+): { features: Feature[]; nextSeq: number } {
+  const clusterMap = new Map<string, Finding[]>();
+  for (const c of ANDROID_CAPABILITY_CLUSTERS) {
+    clusterMap.set(c.key, []);
+  }
+
+  for (const f of findings) {
+    const text = `${f.title} ${f.statement}`.toLowerCase();
+    let matched = false;
+    for (const c of ANDROID_CAPABILITY_CLUSTERS) {
+      if (c.pattern.test(text)) {
+        clusterMap.get(c.key)!.push(f);
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      clusterMap.get('system_workers')!.push(f);
+    }
+  }
+
+  const features: Feature[] = [];
+  let seq = startSeq;
+
+  for (const c of ANDROID_CAPABILITY_CLUSTERS) {
+    const matched = clusterMap.get(c.key) || [];
+    if (matched.length === 0) continue;
+
+    const allObserved = matched.every(f => f.epistemicStatus === 'observed');
+    const { componentPath, stateModel } = getComponentPaths(c.category, c.componentName, targetStack);
+
+    const sampleComponents = matched
+      .map(f => f.title.replace(/^(android\s+)?(activity|service|receiver|provider):\s*/i, '').trim())
+      .filter(Boolean)
+      .slice(0, 5)
+      .join(', ');
+    const descSuffix = sampleComponents ? ` (components: ${sampleComponents})` : '';
+
+    features.push({
+      featureId: generateId('FEAT', seq++),
+      title: c.title,
+      description: `${c.description}${descSuffix}`,
+      category: c.category,
+      priority: c.priority,
+      sourceFindingIds: matched.map(f => f.findingId),
+      epistemicStatus: allObserved ? 'observed' : 'inferred',
+      acceptanceCriteria: [
+        `${c.title} workflows and interfaces are implemented`,
+        `Component lifecycle, state management, and error boundaries verified`
+      ],
+      relatedRequirementIds: [],
+      humanOverview: `Provides ${c.title.toLowerCase()} for application users, ensuring robust operation and expected platform behavior.`,
+      agentSpec: {
+        componentPath,
+        stateModel,
+        testCriteria: [
+          `Given ${c.title}, When user interacts with component, Then expected state transitions succeed.`,
+          `Given network or lifecycle changes, When processed, Then errors are handled gracefully without application crash.`
+        ]
+      }
+    });
+  }
+
+  return { features, nextSeq: seq };
+}
+
 function deriveFeatures(
   findings: Finding[],
   evidence: EvidenceRecord[],
   domain: ProjectDomainType,
-  artifactKind: string = ''
+  artifactKind: string = '',
+  targetStack?: TargetStack
 ): Feature[] {
   const features: Feature[] = [];
   let seq = 1;
@@ -206,7 +470,17 @@ function deriveFeatures(
     (rawPermPattern.test(f.title) || androidPermPattern.test(f.title))
   );
 
-  for (const finding of candidateFindings) {
+  // Split candidate findings into Android component declarations vs other findings
+  const androidComponentFindings = candidateFindings.filter(f => isAndroidComponentFinding(f));
+  const otherCandidateFindings = candidateFindings.filter(f => !isAndroidComponentFinding(f));
+
+  if (androidComponentFindings.length > 0) {
+    const clusterResult = clusterAndroidComponents(androidComponentFindings, targetStack, seq);
+    features.push(...clusterResult.features);
+    seq = clusterResult.nextSeq;
+  }
+
+  for (const finding of otherCandidateFindings) {
     const isPESection = peSectionPattern.test(finding.title) || peSectionPattern.test(finding.statement);
     const isOSPrimitive = osPrimitivePattern.test(finding.title) || osPrimitivePattern.test(finding.statement);
     
@@ -219,6 +493,14 @@ function deriveFeatures(
       finding.category === 'security' && 
       (rawPermPattern.test(finding.title) || androidPermPattern.test(finding.title));
     if (isRawPermission) {
+      continue;
+    }
+
+    const isIntentAction =
+      /^((intent|broadcast|ipc)\s*action:|(android\.intent\.action\.|io\.grpc\.action\.))/i.test(finding.title) ||
+      /android\.intent\.action\./i.test(finding.title) ||
+      /io\.grpc\.action\./i.test(finding.title);
+    if (isIntentAction) {
       continue;
     }
 
@@ -237,9 +519,10 @@ function deriveFeatures(
     // Dual-perspective fallback defaults
     const humanOverview = `Provides ${cleanTitle.toLowerCase()} capability for users, ensuring expected domain workflow behavior and business continuity.`;
     const componentName = cleanTitle.replace(/[^a-zA-Z0-9]/g, '');
+    const { componentPath, stateModel } = getComponentPaths(category, componentName, targetStack);
     const agentSpec = {
-      componentPath: category === 'ui' ? `client/src/features/${componentName || 'Component'}.tsx` : `src/${category}/${componentName || 'Service'}.ts`,
-      stateModel: `I${componentName || 'Domain'}State`,
+      componentPath,
+      stateModel,
       testCriteria: [
         `Given the application is running, When ${cleanTitle.toLowerCase()} is invoked, Then state transitions correctly.`,
         `Given invalid inputs, When processed, Then errors are handled gracefully without application crash.`
@@ -266,6 +549,7 @@ function deriveFeatures(
 
   if (rawPermissionFindings.length > 0) {
     const allObserved = rawPermissionFindings.every(f => f.epistemicStatus === 'observed');
+    const permComponent = getComponentPaths('security', 'PermissionManager', targetStack);
     features.push({
       featureId: generateId('FEAT', seq++),
       title: 'Runtime Permissions & Device Security Integration',
@@ -281,8 +565,8 @@ function deriveFeatures(
       relatedRequirementIds: [],
       humanOverview: 'Integrates runtime permission handling and security enforcement required for device operation.',
       agentSpec: {
-        componentPath: 'src/security/PermissionManager.ts',
-        stateModel: 'IPermissionState',
+        componentPath: permComponent.componentPath,
+        stateModel: permComponent.stateModel,
         testCriteria: [
           'Given required permissions, When checked, Then runtime status is verified'
         ]
@@ -297,16 +581,25 @@ function deriveRequirements(features: Feature[], findings: Finding[]): Requireme
   const requirements: Requirement[] = [];
   let seq = 1;
   const findingMap = new Map(findings.map(f => [f.findingId, f]));
+  const isIntentActionOrFilter = /((intent|broadcast|ipc)\s*action:|(android\.intent\.action\.|io\.grpc\.action\.))/i;
 
   for (const feature of features) {
+    if (isIntentActionOrFilter.test(feature.title) || isIntentActionOrFilter.test(feature.description)) {
+      continue;
+    }
     const sourceFinding = feature.sourceFindingIds[0];
     const finding = sourceFinding ? findingMap.get(sourceFinding) : undefined;
     if (!finding && feature.sourceFindingIds.length === 0) continue;
 
+    const cleanStatement = feature.description
+      .replace(/^(allows the application to|enables the application to|provides capability to)\s+/i, '')
+      .trim();
+    const statement = `The system shall support ${cleanStatement.charAt(0).toLowerCase() + cleanStatement.slice(1)}`;
+
     const req: Requirement = {
       requirementId: generateId('REQ', seq++),
-      title: `Implement ${feature.title}`,
-      statement: `The system shall support ${feature.description.toLowerCase()}`,
+      title: feature.title.startsWith('Implement ') ? feature.title : `Implement ${feature.title}`,
+      statement,
       sourceFindingIds: feature.sourceFindingIds,
       priority: feature.priority,
       acceptanceCriteria: feature.acceptanceCriteria,
@@ -324,7 +617,14 @@ function deriveRequirements(features: Feature[], findings: Finding[]): Requireme
   return requirements;
 }
 
-function deriveScreenSpecs(findings: Finding[], evidence: EvidenceRecord[], domain: ProjectDomainType): ScreenSpec[] {
+function deriveScreenSpecs(
+  findings: Finding[],
+  evidence: EvidenceRecord[],
+  domain: ProjectDomainType,
+  projectName?: string,
+  projectDescription?: string,
+  features?: Feature[]
+): ScreenSpec[] {
   // Filter out OS/kernel findings from screen candidates
   const osKernelPattern = /(kernel32|user32|gdi32|advapi32|ntdll|libc|libm|pthread|import:|pe\s+section)/i;
   const screenFindings = findings.filter(f => 
@@ -335,6 +635,151 @@ function deriveScreenSpecs(findings: Finding[], evidence: EvidenceRecord[], doma
   const specs: ScreenSpec[] = [];
   let seq = 1;
 
+  // If messaging domain or large Android activity screen dump, synthesize cohesive screens
+  const universalDomain = classifyUniversalDomain(domain, projectName, projectDescription, features);
+  const isMessagingScreenDump = universalDomain === 'messaging' ||
+    (domain as string) === 'messaging' ||
+    (screenFindings.length > 5 && screenFindings.some(f => /com\.whatsapp|conversation|chat|voip|message/i.test(`${f.title} ${f.statement}`)));
+
+  if (isMessagingScreenDump) {
+    const messagingScreens = [
+      {
+        id: 'SCR-0001',
+        name: 'Conversation List & Recent Chats Screen',
+        componentName: 'ConversationListScreen',
+        route: '/chats',
+        desc: 'Displays active conversations, unread badges, and search bar',
+        uiElements: [
+          { elementId: 'EL-0001', type: 'container', label: 'TopAppBar with Application Title & Search Action', validation: ['Search bar triggers filtered list within 50ms'] },
+          { elementId: 'EL-0002', type: 'navigation', label: 'Navigation TabBar (Chats, Status, Calls)', validation: ['Smooth swipe tab transitions'] },
+          { elementId: 'EL-0003', type: 'list', label: 'Recent Chat Threads LazyColumn', validation: ['Renders at 60 FPS with avatar, title, snippet, and unread counter badge'] },
+          { elementId: 'EL-0004', type: 'button', label: 'FloatingActionButton (Start New Chat)', validation: ['Opens contact picker dialog on click'] }
+        ],
+        navigation: [
+          { from: 'SCR-0001', to: 'SCR-0002', trigger: 'Tap conversation item' },
+          { from: 'SCR-0001', to: 'SCR-0005', trigger: 'Tap FloatingActionButton' },
+          { from: 'SCR-0001', to: 'SCR-0006', trigger: 'Select Status tab' },
+          { from: 'SCR-0001', to: 'SCR-0007', trigger: 'Select Settings in overflow menu' }
+        ]
+      },
+      {
+        id: 'SCR-0002',
+        name: 'Active Chat & Message Thread Screen',
+        componentName: 'ChatScreen',
+        route: '/chats/{id}',
+        desc: 'Message history stream, text input bar, voice note recording, and media attachment menu',
+        uiElements: [
+          { elementId: 'EL-0005', type: 'container', label: 'ChatTopBar with Contact Avatar, Presence Indicator & VoIP Call Buttons', validation: ['Displays online/typing state in real-time'] },
+          { elementId: 'EL-0006', type: 'list', label: 'Encrypted Message Bubble Stream (LazyColumn)', validation: ['Reverse scrolling with automatic scroll-to-bottom on new message'] },
+          { elementId: 'EL-0007', type: 'input', label: 'Message Input Bar with Emoji Picker & Attachment Sheet Button', validation: ['Dynamic multi-line auto-expand up to 6 lines'] },
+          { elementId: 'EL-0008', type: 'button', label: 'Push-To-Talk Voice Record Mic Button & Send Button', validation: ['Hold to record voice note, swipe left to cancel'] }
+        ],
+        navigation: [
+          { from: 'SCR-0002', to: 'SCR-0001', trigger: 'Tap back arrow' },
+          { from: 'SCR-0002', to: 'SCR-0003', trigger: 'Tap media message bubble' },
+          { from: 'SCR-0002', to: 'SCR-0004', trigger: 'Tap voice or video call button in top bar' }
+        ]
+      },
+      {
+        id: 'SCR-0003',
+        name: 'Media Viewer & Audio Playback Screen',
+        componentName: 'MediaViewerScreen',
+        route: '/media',
+        desc: 'Full-screen media viewer for photos, video playback, and audio waveform scrubber',
+        uiElements: [
+          { elementId: 'EL-0009', type: 'container', label: 'Interactive Fullscreen Media Canvas (Pinch-to-zoom & Pan)', validation: ['Smooth hardware-accelerated zoom up to 4x'] },
+          { elementId: 'EL-0010', type: 'media', label: 'Audio/Video Playback Controller with Dynamic Waveform Scrub Bar', validation: ['Accurate frame seek and zero audio stutter'] },
+          { elementId: 'EL-0011', type: 'button', label: 'Top Action Toolbar (Share, Forward, Save to Device)', validation: ['Exports decrypted media to sandboxed storage'] }
+        ],
+        navigation: [
+          { from: 'SCR-0003', to: 'SCR-0002', trigger: 'Tap close/back button' }
+        ]
+      },
+      {
+        id: 'SCR-0004',
+        name: 'Voice & Video Call Screen',
+        componentName: 'CallScreen',
+        route: '/call',
+        desc: 'VoIP call interface with participant video stream, audio controls, and call state',
+        uiElements: [
+          { elementId: 'EL-0012', type: 'container', label: 'Full-Screen Remote Video Surface & Picture-in-Picture Local Preview', validation: ['Hardware-accelerated WebRTC rendering with zero dropped frames'] },
+          { elementId: 'EL-0013', type: 'text', label: 'Call Status & Duration Header with E2EE Encryption Indicator', validation: ['Live elapsed timer and verified identity badge'] },
+          { elementId: 'EL-0014', type: 'container', label: 'Call Control Dock (Mute Mic, Switch Camera, Speakerphone, Hang Up)', validation: ['Immediate audio route toggle and call termination'] }
+        ],
+        navigation: [
+          { from: 'SCR-0004', to: 'SCR-0001', trigger: 'Call ended or rejected' }
+        ]
+      },
+      {
+        id: 'SCR-0005',
+        name: 'Contact Directory & New Chat Screen',
+        componentName: 'ContactPickerScreen',
+        route: '/contacts',
+        desc: 'Address book contact list, search filtering, and conversation initiation',
+        uiElements: [
+          { elementId: 'EL-0015', type: 'input', label: 'Contact Search & Filter Bar', validation: ['Instant query debouncing (150ms)'] },
+          { elementId: 'EL-0016', type: 'list', label: 'Device Contact Directory with Fast Alphabetic Scrollbar', validation: ['Renders registered users with high-resolution avatar and status'] },
+          { elementId: 'EL-0017', type: 'button', label: 'Create New Group & New Broadcast Actions', validation: ['Navigates to group participant selector'] }
+        ],
+        navigation: [
+          { from: 'SCR-0005', to: 'SCR-0002', trigger: 'Tap contact item' },
+          { from: 'SCR-0005', to: 'SCR-0001', trigger: 'Tap back arrow' }
+        ]
+      },
+      {
+        id: 'SCR-0006',
+        name: 'Status Updates & Ephemeral Stories Screen',
+        componentName: 'StatusPlaybackScreen',
+        route: '/status',
+        desc: 'Ephemeral multimedia story viewer with progress bar and reply input',
+        uiElements: [
+          { elementId: 'EL-0018', type: 'container', label: 'Segmented Multi-Story Progress Bar', validation: ['Timed auto-advance every 5 seconds per photo'] },
+          { elementId: 'EL-0019', type: 'media', label: 'Fullscreen Ephemeral Media Surface with Text Caption Overlay', validation: ['Preloads next story in background'] },
+          { elementId: 'EL-0020', type: 'input', label: 'Quick Reaction Emoji Bar & Text Reply Input', validation: ['Sends reply directly to sender conversation thread'] }
+        ],
+        navigation: [
+          { from: 'SCR-0006', to: 'SCR-0001', trigger: 'Tap close or swipe down' }
+        ]
+      },
+      {
+        id: 'SCR-0007',
+        name: 'Settings & Privacy Controls Screen',
+        componentName: 'SettingsScreen',
+        route: '/settings',
+        desc: 'Account security, privacy preferences, notifications, and storage management',
+        uiElements: [
+          { elementId: 'EL-0021', type: 'container', label: 'Profile Header Card (Avatar, Display Name, About Snippet & QR Code)', validation: ['Opens profile editor on tap'] },
+          { elementId: 'EL-0022', type: 'navigation', label: 'Account Security & Two-Step Verification Tile', validation: ['Opens PIN / Passkey security setup'] },
+          { elementId: 'EL-0023', type: 'navigation', label: 'Privacy Controls Tile (Last Seen, Read Receipts, Disappearing Messages)', validation: ['Persists privacy preferences locally and synchronizes to gateway'] },
+          { elementId: 'EL-0024', type: 'navigation', label: 'Storage & Network Data Usage Dashboard Tile', validation: ['Displays accurate cached media breakdown with selective clean tool'] }
+        ],
+        navigation: [
+          { from: 'SCR-0007', to: 'SCR-0001', trigger: 'Tap back arrow' }
+        ]
+      }
+    ];
+
+    for (const ms of messagingScreens) {
+      specs.push({
+        screenId: ms.id,
+        name: ms.name,
+        description: ms.desc,
+        route: ms.route,
+        componentName: ms.componentName,
+        epistemicStatus: 'proposed',
+        sourceFindingIds: screenFindings.length > 0 ? screenFindings.slice(0, 5).map(f => f.findingId) : [],
+        uiElements: ms.uiElements,
+        navigation: ms.navigation,
+        states: [
+          { stateId: generateId('ST', 1), name: 'Default', description: 'Normal display state with populated data' },
+          { stateId: generateId('ST', 2), name: 'Loading', description: 'Shimmer placeholder loading state' },
+          { stateId: generateId('ST', 3), name: 'Error', description: 'Network disconnect or retry action banner' }
+        ]
+      });
+    }
+    return specs;
+  }
+
   for (const finding of screenFindings) {
     const spec: ScreenSpec = {
       screenId: generateId('SCR', seq++),
@@ -344,7 +789,9 @@ function deriveScreenSpecs(findings: Finding[], evidence: EvidenceRecord[], doma
       componentName: undefined,
       epistemicStatus: finding.epistemicStatus,
       sourceFindingIds: [finding.findingId],
-      uiElements: [],
+      uiElements: [
+        { elementId: generateId('EL', 1), type: 'container', label: `${finding.title.replace(/^Screen:?\s*/i, '')} Container`, validation: ['Renders without error'] }
+      ],
       navigation: [],
       states: [
         { stateId: generateId('ST', 1), name: 'Default', description: 'Normal display state' },
@@ -462,7 +909,78 @@ function deriveUserWorkflows(
 
   // 2. If fewer than 3 domain workflows exist, synthesize realistic end-to-end user workflows matching the domain
   if (workflows.length < 3) {
-    if (domain === 'mobile_native') {
+    const universalDomain = classifyUniversalDomain(domain, projectName, undefined, features);
+    if (universalDomain === 'messaging' || (domain as string) === 'messaging') {
+      const templates = [
+        {
+          name: 'Account Onboarding & SMS Verification',
+          description: 'User enters phone number, verifies via SMS OTP, establishes cryptographic identity keys, and initializes user profile.',
+          actor: 'Mobile User',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Enter phone number and request SMS verification code', expectedOutcome: 'SMS gateway dispatches verification OTP' },
+            { stepId: 'STEP-0002', description: 'Enter 6-digit verification code and verify with server', expectedOutcome: 'Authentication session token issued and cryptographic identity keys stored in Keystore' },
+            { stepId: 'STEP-0003', description: 'Set display name and optional profile avatar', expectedOutcome: 'Profile synchronized and main chat list rendered' }
+          ],
+          preconditions: ['Device online with valid cellular or Wi-Fi network'],
+          postconditions: ['Account active and local conversation database initialized']
+        },
+        {
+          name: 'Real-time Messaging & Delivery Receipts',
+          description: 'User navigates to a conversation thread, sends a text message or voice note, and tracks delivery and read status receipts.',
+          actor: 'Mobile Chatter',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Select contact or conversation from active chat list', expectedOutcome: 'Chat thread loads message history from local Room SQLite database' },
+            { stepId: 'STEP-0002', description: 'Compose text message or record voice note and tap send', expectedOutcome: 'Message saved locally with pending status and dispatched over WebSocket' },
+            { stepId: 'STEP-0003', description: 'Server acks transmission and recipient returns delivery receipt', expectedOutcome: 'Message status updates from clock icon to single checkmark to double checkmark' }
+          ],
+          preconditions: ['User authenticated and inside active conversation thread'],
+          postconditions: ['Message persisted locally and delivered to recipient']
+        },
+        {
+          name: 'Media Attachment Capture & Sharing',
+          description: 'User captures a photo, selects a video from gallery, or records an audio note with compression and secure transport.',
+          actor: 'Mobile Chatter',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Tap attachment icon and select Camera, Gallery, or Voice Note', expectedOutcome: 'Media picker or audio recorder opens with necessary runtime permissions' },
+            { stepId: 'STEP-0002', description: 'Capture media and preview with optional caption', expectedOutcome: 'Media compressed locally and thumbnail generated' },
+            { stepId: 'STEP-0003', description: 'Upload encrypted media payload and send media message', expectedOutcome: 'Media message rendered in chat stream with inline progress and playback controls' }
+          ],
+          preconditions: ['Camera and storage/microphone permissions granted'],
+          postconditions: ['Encrypted media stored in app sandbox and transferred successfully']
+        },
+        {
+          name: 'Privacy Settings & Biometric App Lock',
+          description: 'User manages read receipts, profile visibility, disappearing messages, and biometric lock protection.',
+          actor: 'Privacy-Conscious User',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Navigate to Settings -> Privacy menu', expectedOutcome: 'Privacy configuration loaded from DataStore preferences' },
+            { stepId: 'STEP-0002', description: 'Toggle read receipts, last seen visibility, or app lock timeout', expectedOutcome: 'Updated privacy preferences persisted and enforced immediately' },
+            { stepId: 'STEP-0003', description: 'Background application and re-open to verify biometric lock', expectedOutcome: 'Fingerprint/Face biometric prompt displayed before revealing conversations' }
+          ],
+          preconditions: ['User authenticated and inside settings menu'],
+          postconditions: ['Privacy and security settings active across application lifecycle']
+        }
+      ];
+
+      for (const t of templates) {
+        if (workflows.length >= 4) break;
+        workflows.push({
+          workflowId: generateId('WF', seq++),
+          name: t.name,
+          description: t.description,
+          actor: t.actor,
+          steps: t.steps.map((s, idx) => ({
+            stepId: generateId('STEP', idx + 1),
+            description: s.description,
+            expectedOutcome: s.expectedOutcome
+          })),
+          preconditions: t.preconditions,
+          postconditions: t.postconditions,
+          epistemicStatus: 'proposed',
+          sourceFindingIds: []
+        });
+      }
+    } else if (domain === 'mobile_native') {
       const templates = [
         {
           name: 'Application Initialization & Onboarding',
@@ -654,7 +1172,14 @@ function deriveUserWorkflows(
   return workflows;
 }
 
-function deriveArchitecture(features: Feature[], requirements: Requirement[], targetStack: Record<string, any>, domain: ProjectDomainType): ArchitectureComponent[] {
+function deriveArchitecture(
+  features: Feature[],
+  requirements: Requirement[],
+  targetStack: Record<string, any>,
+  domain: ProjectDomainType,
+  projectName?: string,
+  projectDescription?: string
+): ArchitectureComponent[] {
   const components: ArchitectureComponent[] = [];
   let seq = 1;
 
@@ -666,7 +1191,172 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
     !osKernelPattern.test(f.description)
   );
 
-  if (domain === 'game_2d') {
+  const universalDomain = classifyUniversalDomain(domain, projectName, projectDescription, features);
+
+  if (universalDomain === 'messaging') {
+    // Dedicated Real-Time Messaging Architecture (WhatsApp / Signal / Modern Chat App)
+    const arch1 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch1,
+      name: 'Client Presentation & UI Tier',
+      type: 'frontend',
+      responsibility: 'Jetpack Compose UI components, reactive view state flows, navigation graphs, and local user interactions',
+      technology: targetStack.frontend || 'Android Jetpack Compose / Kotlin Flow',
+      interfaces: [
+        { name: 'UI State Flow Observers', protocol: 'Kotlin StateFlow / Coroutines', contract: undefined },
+        { name: 'Navigation Router', protocol: 'Android Jetpack Navigation', contract: undefined }
+      ],
+      dependsOn: [],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    const arch2 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch2,
+      name: 'Local Encrypted Persistence Tier',
+      type: 'database',
+      responsibility: 'Encrypted message caching, conversation threads, contact directory, and offline sync queue with Room DAO and SQLCipher',
+      technology: targetStack.database || 'Room SQLite / SQLCipher / Jetpack DataStore',
+      interfaces: [
+        { name: 'Conversation DAO', protocol: 'Room Flow Queries', contract: undefined },
+        { name: 'Encrypted KeyStore', protocol: 'Android Keystore Provider', contract: undefined }
+      ],
+      dependsOn: [arch1],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    const arch3 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch3,
+      name: 'Real-Time Transport & Gateway Tier',
+      type: 'service',
+      responsibility: 'Bidirectional WebSocket connection, message framing protocol, delivery receipts, typing indicators, and presence synchronization',
+      technology: targetStack.backend || 'WebSocket Gateway / OkHttp / Netty / Coroutines',
+      interfaces: [
+        { name: 'WebSocket Framing Gateway', protocol: 'WSS / Protobuf Framing', contract: undefined },
+        { name: 'Delivery Receipt Dispatcher', protocol: 'JSON / Binary Protocol', contract: undefined }
+      ],
+      dependsOn: [arch1, arch2],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    const arch4 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch4,
+      name: 'End-to-End Cryptography Engine',
+      type: 'service',
+      responsibility: 'Signal Protocol double ratchet session management, pre-key bundle generation, identity verification, and message payload encryption/decryption',
+      technology: 'Signal Protocol / Libsignal Client / Curve25519 & AES-GCM',
+      interfaces: [
+        { name: 'Ratchet Session Manager', protocol: 'Native Crypto Binding', contract: undefined },
+        { name: 'Pre-Key Distribution Client', protocol: 'REST HTTPS', contract: undefined }
+      ],
+      dependsOn: [arch2, arch3],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    const arch5 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch5,
+      name: 'Media Pipeline & Storage Sandbox',
+      type: 'worker',
+      responsibility: 'Client-side media compression (image resizing, video transcoding), audio note AAC encoding, chunked encrypted upload/download to CDN',
+      technology: 'Android MediaCodec / FFmpeg / Exponent CDN / WorkManager',
+      interfaces: [
+        { name: 'Media Chunk Uploader', protocol: 'HTTPS Multipart Chunking', contract: undefined },
+        { name: 'Voice Note Recorder', protocol: 'Android AudioRecord / MediaRecorder', contract: undefined }
+      ],
+      dependsOn: [arch1, arch2],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    const arch6 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch6,
+      name: 'VoIP Signaling & Media Engine',
+      type: 'service',
+      responsibility: 'Peer-to-peer audio/video call setup, WebRTC SDP signaling exchange, ICE/STUN/TURN negotiation, and Opus/VP8 codec pipeline',
+      technology: 'WebRTC / STUN / TURN / Android Telecom Framework',
+      interfaces: [
+        { name: 'Call Signaling Protocol', protocol: 'WebSocket JSON-RPC / Protobuf', contract: undefined },
+        { name: 'PeerConnection Stream Engine', protocol: 'SRTP / WebSockets', contract: undefined }
+      ],
+      dependsOn: [arch3],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+  } else if (universalDomain === 'media_pipeline' || universalDomain === 'cli_tool') {
+    // Modular CLI & Media Pipeline Engine
+    const arch1 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch1,
+      name: 'Command Parser & CLI Interface Tier',
+      type: 'frontend',
+      responsibility: 'CLI command routing, subcommand dispatch (generate, render, preview, config), argument validation, and terminal formatting',
+      technology: targetStack.cli || targetStack.frontend || 'Click / Typer / Rich Terminal UI',
+      interfaces: [
+        { name: 'CLI Command Dispatcher', protocol: 'Terminal CLI', contract: 'API-0001' },
+        { name: 'Terminal Reporter', protocol: 'ANSI / Rich Console', contract: undefined }
+      ],
+      dependsOn: [],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    const arch2 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch2,
+      name: 'Asset Generation & Pipeline Engine',
+      type: 'service',
+      responsibility: 'AI script generation, LLM prompt orchestration, voice synthesis (TTS), and subtitle alignment (Whisper)',
+      technology: targetStack.backend || 'Python AsyncIO / AI SDKs (OpenAI, ElevenLabs, Whisper)',
+      interfaces: [
+        { name: 'Asset Pipeline Orchestrator', protocol: 'Internal Service', contract: undefined },
+        { name: 'TTS Voice Synthesizer', protocol: 'REST / Streaming API', contract: undefined },
+        { name: 'Subtitle Aligner', protocol: 'Whisper Model Interface', contract: undefined }
+      ],
+      dependsOn: [arch1],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    const arch3 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch3,
+      name: 'Audio-Video Muxing Worker & Render Engine',
+      type: 'worker',
+      responsibility: 'FFmpeg subprocess execution, audio-video stitching, dynamic caption burning, pan/zoom effects, and final video encoding',
+      technology: 'FFmpeg / MoviePy Native Worker Subsystem',
+      interfaces: [
+        { name: 'Stitching Pipeline Controller', protocol: 'FFmpeg CLI / Subprocess', contract: 'API-0002' },
+        { name: 'Muxing Worker', protocol: 'Process Pipe', contract: undefined }
+      ],
+      dependsOn: [arch2],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    const arch4 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch4,
+      name: 'Local Cache & Artifact Vault',
+      type: 'database',
+      responsibility: 'Local disk storage and caching for audio stems, video segments, subtitle JSONs, project metadata, and generated media files',
+      technology: targetStack.database || 'Local Filesystem Storage / SQLite / JSON Vault',
+      interfaces: [
+        { name: 'Artifact Vault Interface', protocol: 'Filesystem / POSIX IO', contract: undefined },
+        { name: 'Local Config Store', protocol: 'JSON / TOML', contract: undefined }
+      ],
+      dependsOn: [arch3],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+  } else if (domain === 'game_2d') {
     // Game Client & Presentation Tier
     components.push({
       componentId: generateId('ARCH', seq++),
@@ -733,8 +1423,9 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
     });
   } else if (domain === 'mobile_native') {
     // Native Mobile Architecture (Android / iOS / Cross-Platform)
+    const arch1 = generateId('ARCH', seq++);
     components.push({
-      componentId: generateId('ARCH', seq++),
+      componentId: arch1,
       name: 'Native UI & Presentation Tier',
       type: 'frontend',
       responsibility: 'Declarative user interface, navigation flows, and reactive view state management',
@@ -748,8 +1439,9 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
       sourceFindingIds: []
     });
 
+    const arch2 = generateId('ARCH', seq++);
     components.push({
-      componentId: generateId('ARCH', seq++),
+      componentId: arch2,
       name: 'Domain Application & Service Tier',
       type: 'service',
       responsibility: 'Application lifecycle management, domain use cases, and background synchronization',
@@ -758,13 +1450,14 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
         { name: 'Use Case Dispatcher', protocol: 'Internal Coroutine', contract: undefined },
         { name: 'WorkManager Background Scheduler', protocol: 'Android System Service', contract: undefined }
       ],
-      dependsOn: ['Native UI & Presentation Tier'],
+      dependsOn: [arch1],
       epistemicStatus: 'proposed',
       sourceFindingIds: []
     });
 
+    const arch3 = generateId('ARCH', seq++);
     components.push({
-      componentId: generateId('ARCH', seq++),
+      componentId: arch3,
       name: 'Local Persistence & Cache Engine',
       type: 'database',
       responsibility: 'Local offline-first database, preferences storage, and cached resource management',
@@ -773,13 +1466,14 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
         { name: 'Room DAO Layer', protocol: 'SQLite / Room', contract: undefined },
         { name: 'Encrypted DataStore Preferences', protocol: 'DataStore Protocol', contract: undefined }
       ],
-      dependsOn: ['Domain Application & Service Tier'],
+      dependsOn: [arch2],
       epistemicStatus: 'proposed',
       sourceFindingIds: []
     });
 
+    const arch4 = generateId('ARCH', seq++);
     components.push({
-      componentId: generateId('ARCH', seq++),
+      componentId: arch4,
       name: 'Remote Network & Sync Layer',
       type: 'gateway',
       responsibility: 'REST API client, TLS certificate pinning, payload serialization, and retry policy',
@@ -787,14 +1481,15 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
       interfaces: [
         { name: 'REST Client Interface', protocol: 'HTTPS / JSON', contract: 'API-0001' }
       ],
-      dependsOn: ['Domain Application & Service Tier'],
+      dependsOn: [arch2],
       epistemicStatus: 'proposed',
       sourceFindingIds: []
     });
   } else {
     // Web SaaS / Desktop Utility - Original 3-tier architecture
+    const archFe = generateId('ARCH', seq++);
     components.push({
-      componentId: generateId('ARCH', seq++),
+      componentId: archFe,
       name: 'Frontend Application',
       type: 'frontend',
       responsibility: 'User interface and client-side state management',
@@ -807,8 +1502,9 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
       sourceFindingIds: []
     });
 
+    const archBe = generateId('ARCH', seq++);
     components.push({
-      componentId: generateId('ARCH', seq++),
+      componentId: archBe,
       name: 'Backend API Service',
       type: 'backend',
       responsibility: 'Business logic, authentication, and data access',
@@ -817,14 +1513,15 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
         { name: 'REST API', protocol: 'HTTP/REST', contract: 'API-0001' },
         { name: 'Database', protocol: 'Native Driver', contract: 'DB-0001' }
       ],
-      dependsOn: [],
+      dependsOn: [archFe],
       epistemicStatus: 'proposed',
       sourceFindingIds: []
     });
 
     // Database component
+    const archDb = generateId('ARCH', seq++);
     components.push({
-      componentId: generateId('ARCH', seq++),
+      componentId: archDb,
       name: 'Primary Database',
       type: 'database',
       responsibility: 'Persistent data storage',
@@ -832,7 +1529,7 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
       interfaces: [
         { name: 'Database Connection', protocol: 'Native Driver', contract: 'DB-0001' }
       ],
-      dependsOn: [],
+      dependsOn: [archBe],
       epistemicStatus: 'proposed',
       sourceFindingIds: []
     });
@@ -848,7 +1545,7 @@ function deriveArchitecture(features: Feature[], requirements: Requirement[], ta
         interfaces: [
           { name: 'External API', protocol: 'HTTP/REST', contract: undefined }
         ],
-        dependsOn: ['Backend API Service'],
+        dependsOn: [archBe],
         epistemicStatus: 'proposed',
         sourceFindingIds: feature.sourceFindingIds
       });
@@ -886,7 +1583,104 @@ function deriveCleanEntityName(title: string, seq: number): string {
   return pascal;
 }
 
-function deriveDatabaseDesign(features: Feature[], requirements: Requirement[], domain: ProjectDomainType): DatabaseEntity[] {
+export type UniversalDomain =
+  | 'auth'
+  | 'messaging'
+  | 'commerce'
+  | 'productivity'
+  | 'package_manager'
+  | 'media_pipeline'
+  | 'cli_tool'
+  | 'generic';
+
+export function classifyUniversalDomain(
+  domain?: ProjectDomainType,
+  projectName?: string,
+  projectDescription?: string,
+  features: Feature[] = []
+): UniversalDomain {
+  const combined = [
+    domain || '',
+    projectName || '',
+    projectDescription || '',
+    ...features.map(f => `${f.title} ${f.description}`)
+  ].join(' ').toLowerCase();
+
+  // 1. Messaging / Chat / Communications (Evaluated before media_pipeline and cli_tool to prevent audio/voice notes from poisoning domain)
+  const isMessaging =
+    /\b(messag\w*|chat\w*|conversation\w*|whatsapp|telegram|signal|sms|inbox|direct[-_ ]message|im[-_ ]client)\b/i.test(combined) ||
+    (domain && (domain.includes('communication') || domain.includes('messaging')));
+  if (isMessaging) {
+    return 'messaging';
+  }
+
+  // 2. Media Pipeline / Video Generation / Audio-Video Processing
+  // Requires affirmative video/rendering pipeline keywords (standalone words audio and voice do NOT trigger media pipeline)
+  const isMediaPipeline =
+    /\b(moviepy|ffmpeg|tts|whisper|storyclip|transcrib\w*|subtitles?|video[-_ ]render\w*|video[-_ ]gen\w*|clip[-_ ]stitch\w*)\b/i.test(combined) ||
+    /\b(video\s+(generation|rendering|editor|pipeline|clip))\b/i.test(combined) ||
+    (domain && (domain.includes('media_pipeline') || domain.includes('video_generation')));
+  if (isMediaPipeline) {
+    return 'media_pipeline';
+  }
+
+  // 3. CLI / Terminal Tool (Only if not already classified as messaging, mobile_native, or game_2d)
+  const isCliTool =
+    /\b(cli|terminal|command[-_ ]line|argparse|click|typer|cobra|clap)\b/i.test(combined) ||
+    (domain && (domain.includes('cli') || domain.includes('terminal')));
+  if (isCliTool && domain !== 'mobile_native' && domain !== 'game_2d' && (domain as string) !== 'messaging') {
+    return 'cli_tool';
+  }
+
+  // 4. Auth / Identity / Security
+  if (
+    /\b(auth|authenticat\w*|identit\w*|credential\w*|totp|hotp|otp|2fa|mfa|security)\b/i.test(combined) ||
+    (domain && (domain.includes('auth') || domain.includes('security')))
+  ) {
+    return 'auth';
+  }
+
+  // 5. Package Manager / App Distribution (matched before productivity to avoid 'uptodown' -> 'todo' collision)
+  if (
+    /\b(package\w*|installer\w*|appstore|downloader|splitapk|uptodown|distribution|apkinstaller)\b/i.test(combined)
+  ) {
+    return 'package_manager';
+  }
+
+  // 6. Commerce / Finance / Billing
+  if (
+    /\b(commerce|checkout|payment\w*|order\w*|cart|invoice\w*|billing|finance)\b/i.test(combined) ||
+    (/\bstore\b/i.test(combined) && /\b(buy|product\w*|price\w*)\b/i.test(combined)) ||
+    (domain && (domain.includes('commerce') || domain.includes('finance')))
+  ) {
+    return 'commerce';
+  }
+
+  // 7. Productivity / Tasks / Notes
+  if (
+    /\b(task\w*|todo\w*|productivity|note\w*|document\w*|workspace\w*)\b/i.test(combined)
+  ) {
+    return 'productivity';
+  }
+
+  return 'generic';
+}
+
+function isAuthDomain(domain?: ProjectDomainType, projectName?: string, features: Feature[] = []): boolean {
+  return classifyUniversalDomain(domain, projectName, undefined, features) === 'auth';
+}
+
+function isPackageManagerDomain(projectName?: string, features: Feature[] = []): boolean {
+  return classifyUniversalDomain(undefined, projectName, undefined, features) === 'package_manager';
+}
+
+function deriveDatabaseDesign(
+  features: Feature[],
+  requirements: Requirement[],
+  domain?: ProjectDomainType,
+  projectName?: string,
+  projectDescription?: string
+): DatabaseEntity[] {
   const entities: DatabaseEntity[] = [];
   let seq = 1;
 
@@ -976,8 +1770,411 @@ function deriveDatabaseDesign(features: Feature[], requirements: Requirement[], 
         sourceFindingIds: feature.sourceFindingIds
       });
     }
-  } else if (domain === 'mobile_native') {
-    // Mobile native app settings / preferences entity
+
+    return entities;
+  }
+
+  const universalDomain = classifyUniversalDomain(domain, projectName, projectDescription, features);
+
+  if (universalDomain === 'auth') {
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'AccountCredential',
+      description: 'Two-factor authentication credentials, OTP secrets, and account tokens',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique credential identifier' },
+        { name: 'issuer', type: 'string', required: true, description: 'Account issuer or service provider' },
+        { name: 'accountName', type: 'string', required: true, description: 'Account user name or identifier' },
+        { name: 'secretKeyEncrypted', type: 'string', required: true, description: 'Encrypted shared secret seed' },
+        { name: 'algorithm', type: 'string', required: true, description: 'Hashing algorithm (SHA1, SHA256, SHA512)' },
+        { name: 'digits', type: 'number', required: true, description: 'Token digit length (6 or 8)' },
+        { name: 'period', type: 'number', required: true, description: 'Time-step interval in seconds' },
+        { name: 'type', type: 'string', required: true, description: 'Credential type (TOTP, HOTP)' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'issuer', 'accountName'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'UserSession',
+      description: 'Active user authentication sessions and device authorizations',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Session identifier' },
+        { name: 'userId', type: 'string', required: true, description: 'User identifier or device binding' },
+        { name: 'tokenHash', type: 'string', required: true, description: 'Cryptographic hash of active session token' },
+        { name: 'expiresAt', type: 'Date', required: true, description: 'Session expiration timestamp' },
+        { name: 'ipAddress', type: 'string', required: false, description: 'Originating IP address or network identifier' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Session creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'userId', 'expiresAt'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'AuditLog',
+      description: 'Audit records for security events, credential access, and authorization actions',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique audit log identifier' },
+        { name: 'action', type: 'string', required: true, description: 'Action performed (generate_otp, authenticate, delete_credential)' },
+        { name: 'actor', type: 'string', required: true, description: 'Actor initiating the action' },
+        { name: 'targetEntity', type: 'string', required: true, description: 'Target credential or account' },
+        { name: 'details', type: 'json', required: false, description: 'Structured event details' },
+        { name: 'ipAddress', type: 'string', required: false, description: 'Originating IP address or device identifier' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Event timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Record update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['action', 'createdAt'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'AppPreferences',
+      description: 'Local device preferences, security settings, and theme configuration',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Preferences key' },
+        { name: 'preferencesPayload', type: 'json', required: true, description: 'Serialized configuration values' },
+        { name: 'themeMode', type: 'string', required: false, description: 'Theme setting (system, light, dark)' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+  } else if (universalDomain === 'messaging') {
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'Conversation',
+      description: 'Direct or group messaging conversation thread',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Conversation identifier' },
+        { name: 'title', type: 'string', required: false, description: 'Conversation title or group name' },
+        { name: 'isGroup', type: 'boolean', required: true, description: 'Whether the conversation is a group chat' },
+        { name: 'participantIds', type: 'json', required: true, description: 'Array of participant user IDs' },
+        { name: 'lastMessageAt', type: 'Date', required: false, description: 'Timestamp of the most recent message' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'lastMessageAt'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'MessagePayload',
+      description: 'Individual message content, media attachment reference, and transmission metadata',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Message identifier' },
+        { name: 'conversationId', type: 'string', required: true, description: 'Parent conversation reference' },
+        { name: 'senderId', type: 'string', required: true, description: 'Sender user ID' },
+        { name: 'content', type: 'string', required: true, description: 'Message text or payload body' },
+        { name: 'contentType', type: 'string', required: true, description: 'MIME type: text/plain, image/png, application/octet-stream' },
+        { name: 'status', type: 'string', required: true, description: 'Status: sent, delivered, read' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Message timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [
+        { type: 'many-to-one', targetEntityId: 'ENT-0001', description: 'Belongs to conversation' }
+      ],
+      indexes: ['conversationId', 'createdAt'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'Contact',
+      description: 'Address book contact profile and presence status',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Contact record identifier' },
+        { name: 'userId', type: 'string', required: true, description: 'Associated user identifier' },
+        { name: 'displayName', type: 'string', required: true, description: 'Contact display name' },
+        { name: 'avatarUrl', type: 'string', required: false, description: 'Avatar image URL' },
+        { name: 'publicKey', type: 'string', required: false, description: 'End-to-end encryption public identity key' },
+        { name: 'status', type: 'string', required: true, description: 'Presence state: online, offline, away' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Contact creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'displayName'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'UserPreferences',
+      description: 'Messaging client preferences, notification rules, and audio/visual themes',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Preferences identifier' },
+        { name: 'notificationsEnabled', type: 'boolean', required: true, description: 'Push notification toggle' },
+        { name: 'theme', type: 'string', required: false, description: 'Client UI theme' },
+        { name: 'soundAlerts', type: 'boolean', required: true, description: 'Sound alerts toggle' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'MediaAttachment',
+      description: 'Encrypted media attachment metadata, thumbnail references, and delivery status',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Attachment identifier' },
+        { name: 'messageId', type: 'string', required: true, description: 'Associated message payload ID' },
+        { name: 'mediaType', type: 'string', required: true, description: 'Media category: image, video, audio, document' },
+        { name: 'mimeType', type: 'string', required: true, description: 'Canonical MIME format string' },
+        { name: 'fileSizeBytes', type: 'number', required: true, description: 'Payload size in bytes' },
+        { name: 'storageUrl', type: 'string', required: true, description: 'Remote encrypted CDN storage URL' },
+        { name: 'localUri', type: 'string', required: false, description: 'Local sandboxed device URI' },
+        { name: 'sha256Digest', type: 'string', required: true, description: 'Cryptographic hash of ciphertext' },
+        { name: 'durationSeconds', type: 'number', required: false, description: 'Audio or video playback duration' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [
+        { type: 'many-to-one', targetEntityId: 'ENT-0002', description: 'Belongs to message payload' }
+      ],
+      indexes: ['id', 'messageId'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'DevicePreKey',
+      description: 'Signal Protocol end-to-end encryption pre-key bundle and identity keys',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Pre-key bundle identifier' },
+        { name: 'userId', type: 'string', required: true, description: 'Associated user account identifier' },
+        { name: 'deviceId', type: 'string', required: true, description: 'Multi-device client identifier' },
+        { name: 'identityKey', type: 'string', required: true, description: 'Curve25519 identity public key' },
+        { name: 'signedPreKey', type: 'string', required: true, description: 'Curve25519 signed pre-key' },
+        { name: 'signedPreKeySignature', type: 'string', required: true, description: 'Ed25519 signature over signed pre-key' },
+        { name: 'oneTimePreKeys', type: 'json', required: true, description: 'Array of ephemeral one-time public pre-keys' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Key registration timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Key rotation timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'userId', 'deviceId'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'CallRecord',
+      description: 'VoIP call history, participant session metadata, and call completion state',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Call session identifier' },
+        { name: 'callerUserId', type: 'string', required: true, description: 'User ID of call initiator' },
+        { name: 'calleeUserId', type: 'string', required: true, description: 'User ID of recipient or group room ID' },
+        { name: 'callType', type: 'string', required: true, description: 'Call medium: audio, video, group' },
+        { name: 'status', type: 'string', required: true, description: 'State: connected, missed, declined, busy' },
+        { name: 'durationSeconds', type: 'number', required: false, description: 'Completed call duration in seconds' },
+        { name: 'startedAt', type: 'Date', required: true, description: 'Call initiation timestamp' },
+        { name: 'endedAt', type: 'Date', required: false, description: 'Call teardown timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'callerUserId', 'calleeUserId', 'startedAt'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'EphemeralStatus',
+      description: '24-hour disappearing story update, media payload, and viewer interactions',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Status update identifier' },
+        { name: 'userId', type: 'string', required: true, description: 'Author user identifier' },
+        { name: 'mediaUrl', type: 'string', required: true, description: 'Encrypted media content URL' },
+        { name: 'caption', type: 'string', required: false, description: 'Optional story text caption' },
+        { name: 'expiresAt', type: 'Date', required: true, description: 'TTL expiration timestamp (24h from post)' },
+        { name: 'viewedCount', type: 'number', required: true, description: 'Counter of unique contact views' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Post creation timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'userId', 'expiresAt'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+  } else if (universalDomain === 'commerce') {
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'OrderRecord',
+      description: 'Canonical customer purchase order, itemized ledger, and fulfillment lifecycle',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique order identifier' },
+        { name: 'customerId', type: 'string', required: true, description: 'Customer profile identifier' },
+        { name: 'totalAmount', type: 'number', required: true, description: 'Total charge amount' },
+        { name: 'currency', type: 'string', required: true, description: 'ISO 4217 currency code (USD, EUR, etc.)' },
+        { name: 'status', type: 'string', required: true, description: 'Order state: pending, completed, cancelled, refunded' },
+        { name: 'items', type: 'json', required: true, description: 'Itemized line items array' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Order placement timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'customerId', 'status'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'PaymentTransaction',
+      description: 'Financial payment transaction, gateway authorization, and settlement records',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Transaction identifier' },
+        { name: 'orderId', type: 'string', required: true, description: 'Associated order reference' },
+        { name: 'paymentMethod', type: 'string', required: true, description: 'Payment method: credit_card, bank_transfer, wallet' },
+        { name: 'amount', type: 'number', required: true, description: 'Processed transaction amount' },
+        { name: 'currency', type: 'string', required: true, description: 'Currency code' },
+        { name: 'status', type: 'string', required: true, description: 'Status: authorized, captured, failed, refunded' },
+        { name: 'transactionReference', type: 'string', required: true, description: 'Payment processor authorization reference' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Transaction timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [
+        { type: 'many-to-one', targetEntityId: 'ENT-0001', description: 'Belongs to order' }
+      ],
+      indexes: ['orderId', 'transactionReference'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'CustomerProfile',
+      description: 'Customer account information, billing details, and saved credentials',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Customer identifier' },
+        { name: 'email', type: 'string', required: true, description: 'Customer email address' },
+        { name: 'fullName', type: 'string', required: true, description: 'Customer full name' },
+        { name: 'billingAddress', type: 'json', required: false, description: 'Postal and tax address payload' },
+        { name: 'phoneNumber', type: 'string', required: false, description: 'Contact phone number' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Registration timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'email'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'AccountLedger',
+      description: 'Immutable financial double-entry bookkeeping ledger and balances',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Ledger entry identifier' },
+        { name: 'accountIdentifier', type: 'string', required: true, description: 'Target ledger account identifier' },
+        { name: 'entryType', type: 'string', required: true, description: 'Entry type: debit or credit' },
+        { name: 'balanceAfter', type: 'number', required: true, description: 'Account balance following entry' },
+        { name: 'referenceId', type: 'string', required: true, description: 'Originating transaction or invoice reference' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Entry posting timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['accountIdentifier', 'createdAt'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+  } else if (universalDomain === 'productivity') {
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'DocumentItem',
+      description: 'User-created document, note body, and revision payload',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Document identifier' },
+        { name: 'title', type: 'string', required: true, description: 'Document title' },
+        { name: 'content', type: 'string', required: true, description: 'Document Markdown or plain-text body' },
+        { name: 'folderId', type: 'string', required: false, description: 'Parent folder workspace reference' },
+        { name: 'status', type: 'string', required: true, description: 'Document lifecycle status: draft, published, archived' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'title', 'folderId'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'TaskItem',
+      description: 'Actionable task item, completion state, priority, and deadline schedule',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Task identifier' },
+        { name: 'title', type: 'string', required: true, description: 'Task summary title' },
+        { name: 'isCompleted', type: 'boolean', required: true, description: 'Completion status flag' },
+        { name: 'priority', type: 'string', required: true, description: 'Task priority: low, medium, high, urgent' },
+        { name: 'dueDate', type: 'Date', required: false, description: 'Target completion deadline' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'isCompleted', 'dueDate'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'FolderWorkspace',
+      description: 'Organizational folder workspace, collection container, and nesting hierarchy',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Folder identifier' },
+        { name: 'name', type: 'string', required: true, description: 'Folder display name' },
+        { name: 'color', type: 'string', required: false, description: 'Visual UI color hex code' },
+        { name: 'icon', type: 'string', required: false, description: 'Visual icon identifier' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'name'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'AuditTrail',
+      description: 'Operational audit trail tracking document edits, task transitions, and workspace modifications',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Audit trail record identifier' },
+        { name: 'action', type: 'string', required: true, description: 'Operation performed: create, update, delete, archive' },
+        { name: 'resourceType', type: 'string', required: true, description: 'Target entity type: document, task, folder' },
+        { name: 'resourceId', type: 'string', required: true, description: 'Target resource ID' },
+        { name: 'actor', type: 'string', required: true, description: 'User or agent who performed the action' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Event timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Record update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['resourceId', 'createdAt'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+  } else if (universalDomain === 'package_manager') {
     entities.push({
       entityId: generateId('ENT', seq++),
       name: 'AppPreferences',
@@ -996,309 +2193,310 @@ function deriveDatabaseDesign(features: Feature[], requirements: Requirement[], 
       sourceFindingIds: []
     });
 
-    // Dynamically derive entities from clean domain data features, filtering out all bytecode symbols
-    const validDomainFeatures = cleanDataFeatures.filter(f => {
-      const name = deriveCleanEntityName(f.title, 0);
-      return name &&
-        !name.startsWith('DomainRecord') &&
-        !isNonDataComponentFeature(name) &&
-        !/class:?\s*l/i.test(name) &&
-        !/^lcom/i.test(name) &&
-        !/dex/i.test(name);
-    });
-
-    if (validDomainFeatures.length > 0) {
-      for (const feature of validDomainFeatures.slice(0, 3)) {
-        const entityName = deriveCleanEntityName(feature.title, seq);
-        entities.push({
-          entityId: generateId('ENT', seq++),
-          name: entityName,
-          description: `Entity derived from ${feature.title}`,
-          attributes: [
-            { name: 'id', type: 'string', required: true, description: 'Unique identifier' },
-            { name: 'name', type: 'string', required: true, description: 'Display name' },
-            { name: 'metadata', type: 'json', required: false, description: 'Associated domain payload' },
-            { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
-            { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
-          ],
-          relationships: [],
-          indexes: ['id'],
-          epistemicStatus: 'proposed',
-          sourceFindingIds: feature.sourceFindingIds
-        });
-      }
-    } else {
-      // Clean domain models matching detected capabilities: PackageRecord, AppPreferences, AuditLog, DownloadTask
-      entities.push({
-        entityId: generateId('ENT', seq++),
-        name: 'PackageRecord',
-        description: 'Canonical package metadata, versioning records, and binary verification hashes',
-        attributes: [
-          { name: 'id', type: 'string', required: true, description: 'Canonical package identifier' },
-          { name: 'packageName', type: 'string', required: true, description: 'Application package name' },
-          { name: 'versionName', type: 'string', required: true, description: 'Display version name' },
-          { name: 'versionCode', type: 'number', required: true, description: 'Monotonic integer version code' },
-          { name: 'checksumSha256', type: 'string', required: true, description: 'SHA-256 binary integrity digest' },
-          { name: 'fileSizeBytes', type: 'number', required: true, description: 'Payload size in bytes' },
-          { name: 'downloadUrl', type: 'string', required: false, description: 'Package distribution download URL' },
-          { name: 'installationStatus', type: 'string', required: true, description: 'Status: installed, pending, uninstalled' },
-          { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
-          { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
-        ],
-        relationships: [],
-        indexes: ['packageName', 'checksumSha256'],
-        epistemicStatus: 'proposed',
-        sourceFindingIds: []
-      });
-
-      entities.push({
-        entityId: generateId('ENT', seq++),
-        name: 'AuditLog',
-        description: 'Audit records for package operations, permission events, and security status',
-        attributes: [
-          { name: 'id', type: 'string', required: true, description: 'Unique audit log identifier' },
-          { name: 'action', type: 'string', required: true, description: 'Action performed (install, verify, update)' },
-          { name: 'actor', type: 'string', required: true, description: 'Actor initiating the action' },
-          { name: 'targetEntity', type: 'string', required: true, description: 'Target entity or package ID' },
-          { name: 'details', type: 'json', required: false, description: 'Structured event details' },
-          { name: 'ipAddress', type: 'string', required: false, description: 'Originating IP address or device identifier' },
-          { name: 'createdAt', type: 'Date', required: true, description: 'Event timestamp' },
-          { name: 'updatedAt', type: 'Date', required: true, description: 'Record update timestamp' }
-        ],
-        relationships: [],
-        indexes: ['action', 'createdAt'],
-        epistemicStatus: 'proposed',
-        sourceFindingIds: []
-      });
-
-      entities.push({
-        entityId: generateId('ENT', seq++),
-        name: 'DownloadTask',
-        description: 'Background WorkManager download tasks and execution states',
-        attributes: [
-          { name: 'id', type: 'string', required: true, description: 'Unique task identifier' },
-          { name: 'packageId', type: 'string', required: true, description: 'Target package reference' },
-          { name: 'status', type: 'string', required: true, description: 'Task state: pending, downloading, completed, failed' },
-          { name: 'progressPercentage', type: 'number', required: true, description: 'Current download progress (0-100)' },
-          { name: 'localFilePath', type: 'string', required: false, description: 'Sandboxed cache destination path' },
-          { name: 'retryCount', type: 'number', required: true, description: 'Number of failed download retries' },
-          { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
-          { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
-        ],
-        relationships: [
-          { type: 'many-to-one', targetEntityId: 'ENT-0002', description: 'Associated package manifest' }
-        ],
-        indexes: ['packageId', 'status'],
-        epistemicStatus: 'proposed',
-        sourceFindingIds: []
-      });
-
-      entities.push({
-        entityId: generateId('ENT', seq++),
-        name: 'LocalCacheItem',
-        description: 'Locally cached item metadata, icons, and offline resources',
-        attributes: [
-          { name: 'id', type: 'string', required: true, description: 'Cache entry identifier' },
-          { name: 'cacheKey', type: 'string', required: true, description: 'Lookup key for the cached item' },
-          { name: 'contentPayload', type: 'json', required: true, description: 'Cached JSON data or resource metadata' },
-          { name: 'expiresAt', type: 'Date', required: false, description: 'Cache expiration timestamp' },
-          { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
-          { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
-        ],
-        relationships: [],
-        indexes: ['cacheKey'],
-        epistemicStatus: 'proposed',
-        sourceFindingIds: []
-      });
-    }
-  } else {
-    // Web SaaS / Desktop Utility - Original SaaS User entity
     entities.push({
       entityId: generateId('ENT', seq++),
-      name: 'User',
-      description: 'Application user account and authentication state',
+      name: 'PackageRecord',
+      description: 'Canonical package metadata, versioning records, and binary verification hashes',
       attributes: [
-        { name: 'id', type: 'string', required: true, description: 'Unique identifier' },
-        { name: 'email', type: 'string', required: true, description: 'User email address' },
-        { name: 'passwordHash', type: 'string', required: true, description: 'Hashed password' },
-        { name: 'role', type: 'string', required: true, description: 'User role: admin, user, guest' },
-        { name: 'createdAt', type: 'Date', required: true, description: 'Account creation timestamp' },
+        { name: 'id', type: 'string', required: true, description: 'Canonical package identifier' },
+        { name: 'packageName', type: 'string', required: true, description: 'Application package name' },
+        { name: 'versionName', type: 'string', required: true, description: 'Display version name' },
+        { name: 'versionCode', type: 'number', required: true, description: 'Monotonic integer version code' },
+        { name: 'checksumSha256', type: 'string', required: true, description: 'SHA-256 binary integrity digest' },
+        { name: 'fileSizeBytes', type: 'number', required: true, description: 'Payload size in bytes' },
+        { name: 'downloadUrl', type: 'string', required: false, description: 'Package distribution download URL' },
+        { name: 'installationStatus', type: 'string', required: true, description: 'Status: installed, pending, uninstalled' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
         { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
       ],
       relationships: [],
-      indexes: ['email'],
+      indexes: ['packageName', 'checksumSha256'],
       epistemicStatus: 'proposed',
       sourceFindingIds: []
     });
 
-    // Add entity for each clean feature that suggests data storage
-    if (cleanDataFeatures.length > 0) {
-      for (const feature of cleanDataFeatures.slice(0, 3)) {
-        const entityName = deriveCleanEntityName(feature.title, seq);
-        entities.push({
-          entityId: generateId('ENT', seq++),
-          name: entityName,
-          description: `Entity for ${feature.title}`,
-          attributes: [
-            { name: 'id', type: 'string', required: true, description: 'Unique identifier' },
-            { name: 'name', type: 'string', required: true, description: 'Display name' },
-            { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
-            { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
-          ],
-          relationships: [
-            { type: 'many-to-one', targetEntityId: 'ENT-0001', description: 'Belongs to user' }
-          ],
-          indexes: ['id'],
-          epistemicStatus: 'proposed',
-          sourceFindingIds: feature.sourceFindingIds
-        });
-      }
-    } else {
-      entities.push({
-        entityId: generateId('ENT', seq++),
-        name: 'LocalCacheItem',
-        description: 'Locally cached data item and operational state',
-        attributes: [
-          { name: 'id', type: 'string', required: true, description: 'Cache entry identifier' },
-          { name: 'cacheKey', type: 'string', required: true, description: 'Cache lookup key' },
-          { name: 'contentPayload', type: 'json', required: true, description: 'Payload' },
-          { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
-          { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
-        ],
-        relationships: [
-          { type: 'many-to-one', targetEntityId: 'ENT-0001', description: 'Belongs to user' }
-        ],
-        indexes: ['cacheKey'],
-        epistemicStatus: 'proposed',
-        sourceFindingIds: []
-      });
-    }
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'AuditLog',
+      description: 'Audit records for package operations, permission events, and security status',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique audit log identifier' },
+        { name: 'action', type: 'string', required: true, description: 'Action performed (install, verify, update)' },
+        { name: 'actor', type: 'string', required: true, description: 'Actor initiating the action' },
+        { name: 'targetEntity', type: 'string', required: true, description: 'Target entity or package ID' },
+        { name: 'details', type: 'json', required: false, description: 'Structured event details' },
+        { name: 'ipAddress', type: 'string', required: false, description: 'Originating IP address or device identifier' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Event timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Record update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['action', 'createdAt'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'DownloadTask',
+      description: 'Background WorkManager download tasks and execution states',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique task identifier' },
+        { name: 'packageId', type: 'string', required: true, description: 'Target package reference' },
+        { name: 'status', type: 'string', required: true, description: 'Task state: pending, downloading, completed, failed' },
+        { name: 'progressPercentage', type: 'number', required: true, description: 'Current download progress (0-100)' },
+        { name: 'localFilePath', type: 'string', required: false, description: 'Sandboxed cache destination path' },
+        { name: 'retryCount', type: 'number', required: true, description: 'Number of failed download retries' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [
+        { type: 'many-to-one', targetEntityId: 'ENT-0002', description: 'Associated package manifest' }
+      ],
+      indexes: ['packageId', 'status'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'LocalCacheItem',
+      description: 'Locally cached item metadata, icons, and offline resources',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Cache entry identifier' },
+        { name: 'cacheKey', type: 'string', required: true, description: 'Lookup key for the cached item' },
+        { name: 'contentPayload', type: 'json', required: true, description: 'Cached JSON data or resource metadata' },
+        { name: 'expiresAt', type: 'Date', required: false, description: 'Cache expiration timestamp' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['cacheKey'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+  } else if (universalDomain === 'media_pipeline') {
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'VideoProject',
+      description: 'Video generation project configuration, aspect ratio, prompt, and rendering status',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique video project identifier' },
+        { name: 'title', type: 'string', required: true, description: 'Project title or video topic' },
+        { name: 'prompt', type: 'string', required: true, description: 'Source user prompt or script text' },
+        { name: 'aspectRatio', type: 'string', required: true, description: 'Target aspect ratio (16:9, 9:16)' },
+        { name: 'fps', type: 'number', required: true, description: 'Frame rate' },
+        { name: 'resolution', type: 'string', required: true, description: 'Output resolution' },
+        { name: 'status', type: 'string', required: true, description: 'Status: draft, rendering, completed' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'status', 'createdAt'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'MediaScene',
+      description: 'Individual video scene segment, narration text, assets, and duration',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique scene identifier' },
+        { name: 'projectId', type: 'string', required: true, description: 'Parent video project ID' },
+        { name: 'sequenceNumber', type: 'number', required: true, description: 'Scene sequence number' },
+        { name: 'sceneText', type: 'string', required: true, description: 'Narration script text' },
+        { name: 'narrationAudioPath', type: 'string', required: false, description: 'Synthesized voiceover audio path' },
+        { name: 'imageAssetPath', type: 'string', required: false, description: 'Visual asset or frame path' },
+        { name: 'durationSeconds', type: 'number', required: true, description: 'Scene duration in seconds' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [
+        { type: 'many-to-one', targetEntityId: 'ENT-0001', description: 'Belongs to video project' }
+      ],
+      indexes: ['projectId', 'sequenceNumber'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'AudioTrack',
+      description: 'Synthesized audio narration track, voice parameters, and subtitle words',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique audio track identifier' },
+        { name: 'projectId', type: 'string', required: true, description: 'Parent video project ID' },
+        { name: 'voiceId', type: 'string', required: true, description: 'TTS voice identifier' },
+        { name: 'ttsProvider', type: 'string', required: true, description: 'TTS provider' },
+        { name: 'audioDuration', type: 'number', required: true, description: 'Audio duration in seconds' },
+        { name: 'subtitlesJson', type: 'json', required: false, description: 'Word-level subtitle alignment' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [
+        { type: 'many-to-one', targetEntityId: 'ENT-0001', description: 'Belongs to video project' }
+      ],
+      indexes: ['projectId', 'voiceId'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'RenderJob',
+      description: 'Video stitching and rendering job with output path, codec, progress, and exit code',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique render job identifier' },
+        { name: 'projectId', type: 'string', required: true, description: 'Target video project ID' },
+        { name: 'outputPath', type: 'string', required: true, description: 'Rendered video file path' },
+        { name: 'codec', type: 'string', required: true, description: 'Video codec' },
+        { name: 'progress', type: 'number', required: true, description: 'Rendering progress percentage' },
+        { name: 'exitCode', type: 'number', required: false, description: 'Render process exit code' },
+        { name: 'status', type: 'string', required: true, description: 'Job status: queued, rendering, completed, failed' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Job creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [
+        { type: 'many-to-one', targetEntityId: 'ENT-0001', description: 'Belongs to video project' }
+      ],
+      indexes: ['projectId', 'status'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+  } else if (universalDomain === 'cli_tool') {
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'CLICommandConfig',
+      description: 'CLI tool execution configuration, flags, and runtime settings',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Configuration profile identifier' },
+        { name: 'commandName', type: 'string', required: true, description: 'Command name or subcommand' },
+        { name: 'defaultFlags', type: 'json', required: true, description: 'Default arguments and flags' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['commandName'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'ExecutionSession',
+      description: 'CLI process execution session, return code, and runtime log',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Execution session identifier' },
+        { name: 'command', type: 'string', required: true, description: 'Command string executed' },
+        { name: 'exitCode', type: 'number', required: true, description: 'Process exit code' },
+        { name: 'durationMs', type: 'number', required: true, description: 'Execution duration in ms' },
+        { name: 'status', type: 'string', required: true, description: 'Status: running, success, error' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Execution start timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Completion timestamp' }
+      ],
+      relationships: [],
+      indexes: ['command', 'status'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+  } else {
+    // Generic Domain Fallback
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'DomainResource',
+      description: 'Core domain resource representation and application payload',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique resource identifier' },
+        { name: 'name', type: 'string', required: true, description: 'Display name or resource label' },
+        { name: 'resourceType', type: 'string', required: true, description: 'Categorical type of domain resource' },
+        { name: 'status', type: 'string', required: true, description: 'Lifecycle status: active, pending, archived' },
+        { name: 'payload', type: 'json', required: false, description: 'Structured domain payload and attributes' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'name', 'resourceType'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'AppSetting',
+      description: 'Application configuration parameters and runtime settings',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Configuration setting identifier' },
+        { name: 'key', type: 'string', required: true, description: 'Configuration key' },
+        { name: 'value', type: 'json', required: true, description: 'Setting value payload' },
+        { name: 'description', type: 'string', required: false, description: 'Setting description and purpose' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['key'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'AuditLog',
+      description: 'Audit records for application events, operations, and security status',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique audit log identifier' },
+        { name: 'action', type: 'string', required: true, description: 'Action performed' },
+        { name: 'actor', type: 'string', required: true, description: 'Actor initiating the action' },
+        { name: 'targetEntity', type: 'string', required: true, description: 'Target entity' },
+        { name: 'details', type: 'json', required: false, description: 'Structured event details' },
+        { name: 'ipAddress', type: 'string', required: false, description: 'Originating IP address or device identifier' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Event timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Record update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['action', 'createdAt'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
   }
 
   return entities;
 }
 
-function deriveAPIContracts(features: Feature[], architecture: ArchitectureComponent[], domain?: ProjectDomainType): APIContract[] {
+function deriveAPIContracts(
+  features: Feature[],
+  architecture: ArchitectureComponent[],
+  domain?: ProjectDomainType,
+  projectName?: string,
+  projectDescription?: string
+): APIContract[] {
   const contracts: APIContract[] = [];
   let seq = 1;
 
-  // Filter out any features that represent Android components or DEX bytecode symbols
-  const cleanDataFeatures = features.filter(
-    f => (f.category === 'data' || f.category === 'feature') &&
-         !isNonDataComponentFeature(f.title) &&
-         !/class:?\s*l/i.test(f.title) &&
-         !/^lcom\//i.test(f.title) &&
-         !/dex/i.test(f.title) &&
-         !/classes\d*\.dex/i.test(f.title)
-  ).filter(f => {
-    const rawSlug = f.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
-    return rawSlug.length > 0 &&
-      !rawSlug.includes('class') &&
-      !rawSlug.includes('dex') &&
-      !rawSlug.includes('service') &&
-      !rawSlug.includes('activity');
-  });
+  const universalDomain = classifyUniversalDomain(domain, projectName, projectDescription, features);
 
-  if (cleanDataFeatures.length > 0) {
-    for (const feature of cleanDataFeatures.slice(0, 3)) {
-      const rawSlug = feature.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '');
-      const resourceSlug = rawSlug.endsWith('s') ? rawSlug : `${rawSlug}s`;
-      const basePath = `/api/v1/${resourceSlug}`;
-      const entityName = deriveCleanEntityName(feature.title, seq);
-
-      contracts.push({
-        contractId: generateId('API', seq++),
-        method: 'GET',
-        path: basePath,
-        summary: `List all ${feature.title} records with pagination`,
-        request: {
-          params: [],
-          query: [
-            { name: 'limit', type: 'number', required: false },
-            { name: 'offset', type: 'number', required: false }
-          ],
-          body: undefined
-        },
-        responses: [
-          { status: 200, description: 'Success', schema: `${entityName}[]` },
-          { status: 400, description: 'Invalid query parameters' },
-          { status: 401, description: 'Unauthorized' },
-          { status: 500, description: 'Internal server error' }
-        ],
-        authentication: 'bearer',
-        authorization: ['user'],
-        rateLimit: { requests: 100, window: '1m' },
-        epistemicStatus: 'proposed',
-        sourceFindingIds: feature.sourceFindingIds
-      });
-
-      contracts.push({
-        contractId: generateId('API', seq++),
-        method: 'POST',
-        path: basePath,
-        summary: `Create or register a new ${feature.title}`,
-        request: {
-          params: [],
-          query: [],
-          body: { schema: `Create${entityName}Request`, example: '{\n  "name": "example"\n}' }
-        },
-        responses: [
-          { status: 201, description: 'Created successfully', schema: entityName },
-          { status: 400, description: 'Validation failed' },
-          { status: 401, description: 'Unauthorized' },
-          { status: 500, description: 'Internal server error' }
-        ],
-        authentication: 'bearer',
-        authorization: ['user'],
-        rateLimit: { requests: 50, window: '1m' },
-        epistemicStatus: 'proposed',
-        sourceFindingIds: feature.sourceFindingIds
-      });
-    }
-  }
-
-  // If no clean domain contracts derived, generate clean RESTful kebab-case endpoints
-  if (contracts.length === 0) {
-    const defaultEndpoints = [
+  if (universalDomain === 'auth') {
+    const authEndpoints = [
       {
-        path: '/api/v1/packages',
+        path: '/api/v1/credentials',
         method: 'GET' as const,
-        summary: 'List available resource packages with metadata',
-        schema: 'PackageRecord[]'
+        summary: 'List all registered authentication credentials',
+        schema: 'AccountCredential[]'
       },
       {
-        path: '/api/v1/tasks',
-        method: 'GET' as const,
-        summary: 'List background tasks and operational status',
-        schema: 'DownloadTask[]'
-      },
-      {
-        path: '/api/v1/tasks',
+        path: '/api/v1/credentials',
         method: 'POST' as const,
-        summary: 'Enqueue a background task or operation',
-        schema: 'DownloadTask'
+        summary: 'Enroll and store a new 2FA/MFA account credential',
+        schema: 'AccountCredential'
       },
       {
-        path: '/api/v1/preferences',
-        method: 'GET' as const,
-        summary: 'Retrieve user device preferences and sync state',
-        schema: 'AppPreferences'
-      },
-      {
-        path: '/api/v1/preferences',
-        method: 'PUT' as const,
-        summary: 'Update application configuration and preferences',
-        schema: 'AppPreferences'
+        path: '/api/v1/auth/verify',
+        method: 'POST' as const,
+        summary: 'Verify a time-based one-time password (TOTP) or auth token',
+        schema: '{ verified: boolean }'
       }
     ];
 
-    for (const ep of defaultEndpoints) {
+    for (const ep of authEndpoints) {
       contracts.push({
         contractId: generateId('API', seq++),
         method: ep.method,
@@ -1310,11 +2508,422 @@ function deriveAPIContracts(features: Feature[], architecture: ArchitectureCompo
             { name: 'limit', type: 'number', required: false },
             { name: 'offset', type: 'number', required: false }
           ] : [],
-          body: ep.method === 'POST' || ep.method === 'PUT' ? { schema: 'Record<string, any>', example: '{\n  "name": "example"\n}' } : undefined
+          body: ep.method === 'POST' ? {
+            schema: ep.path.includes('verify') ? 'VerifyTokenRequest' : 'CreateCredentialRequest',
+            example: ep.path.includes('verify')
+              ? '{\n  "credentialId": "cred-01",\n  "token": "123456"\n}'
+              : '{\n  "issuer": "Google",\n  "accountName": "user@example.com",\n  "secret": "JBSWY3DPEHPK3PXP"\n}'
+          } : undefined
+        },
+        responses: [
+          { status: ep.method === 'POST' ? (ep.path.includes('verify') ? 200 : 201) : 200, description: 'Success', schema: ep.schema },
+          { status: 400, description: 'Bad request' },
+          { status: 401, description: 'Unauthorized' },
+          { status: 500, description: 'Internal server error' }
+        ],
+        authentication: 'bearer',
+        authorization: ['user'],
+        rateLimit: { requests: ep.path.includes('verify') ? 30 : 100, window: '1m' },
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+    }
+  } else if (universalDomain === 'messaging') {
+    const messagingEndpoints = [
+      {
+        path: '/api/v1/conversations',
+        method: 'GET' as const,
+        summary: 'List active conversations with pagination',
+        schema: 'Conversation[]'
+      },
+      {
+        path: '/api/v1/conversations',
+        method: 'POST' as const,
+        summary: 'Initiate a new direct or group conversation',
+        schema: 'Conversation'
+      },
+      {
+        path: '/api/v1/conversations/{id}/messages',
+        method: 'GET' as const,
+        summary: 'Retrieve message history for a conversation',
+        schema: 'MessagePayload[]'
+      },
+      {
+        path: '/api/v1/conversations/{id}/messages',
+        method: 'POST' as const,
+        summary: 'Send a message payload to a conversation',
+        schema: 'MessagePayload'
+      },
+      {
+        path: '/api/v1/media/upload',
+        method: 'POST' as const,
+        summary: 'Upload an encrypted media attachment (photo, video, voice note, document) to CDN',
+        schema: 'MediaAttachment'
+      },
+      {
+        path: '/api/v1/keys/prekey-bundle',
+        method: 'GET' as const,
+        summary: 'Fetch recipient E2EE Signal Protocol pre-key bundle for session initialization',
+        schema: 'DevicePreKey'
+      },
+      {
+        path: '/api/v1/keys/prekey-bundle',
+        method: 'POST' as const,
+        summary: 'Publish or replenish device public identity key and one-time pre-keys',
+        schema: '{ success: boolean, keysRegistered: number }'
+      },
+      {
+        path: '/api/v1/calls/signal',
+        method: 'POST' as const,
+        summary: 'Transmit WebRTC SDP offer, answer, or ICE candidates for VoIP calling',
+        schema: '{ status: string, sessionId: string }'
+      },
+      {
+        path: '/api/v1/contacts/sync',
+        method: 'POST' as const,
+        summary: 'Synchronize hashed phone numbers against user directory to discover registered contacts',
+        schema: 'Contact[]'
+      },
+      {
+        path: '/api/v1/status',
+        method: 'GET' as const,
+        summary: 'Retrieve active 24-hour disappearing stories from address book contacts',
+        schema: 'EphemeralStatus[]'
+      },
+      {
+        path: '/api/v1/status',
+        method: 'POST' as const,
+        summary: 'Publish a new ephemeral status story with encrypted media attachment',
+        schema: 'EphemeralStatus'
+      }
+    ];
+
+    for (const ep of messagingEndpoints) {
+      const isPost = ep.method === 'POST';
+      contracts.push({
+        contractId: generateId('API', seq++),
+        method: ep.method,
+        path: ep.path,
+        summary: ep.summary,
+        request: {
+          params: ep.path.includes('{id}') ? [{ name: 'id', type: 'string', required: true }] : [],
+          query: !isPost ? [
+            { name: 'limit', type: 'number', required: false },
+            { name: 'offset', type: 'number', required: false },
+            ...(ep.path.includes('prekey') ? [{ name: 'userId', type: 'string', required: true }] : [])
+          ] : [],
+          body: isPost ? {
+            schema: ep.path.includes('messages')
+              ? 'SendMessageRequest'
+              : ep.path.includes('media')
+              ? 'UploadMediaRequest'
+              : ep.path.includes('keys')
+              ? 'RegisterPreKeysRequest'
+              : ep.path.includes('calls')
+              ? 'VoipSignalingPayload'
+              : ep.path.includes('contacts')
+              ? 'ContactSyncRequest'
+              : ep.path.includes('status')
+              ? 'PublishStatusRequest'
+              : 'CreateConversationRequest',
+            example: ep.path.includes('messages')
+              ? '{\n  "content": "Hello world",\n  "contentType": "text/plain"\n}'
+              : ep.path.includes('media')
+              ? '{\n  "mediaType": "image",\n  "fileSizeBytes": 1048576,\n  "sha256": "abcdef..."\n}'
+              : ep.path.includes('keys')
+              ? '{\n  "identityKey": "curve25519-pubkey",\n  "signedPreKey": "key",\n  "signature": "sig"\n}'
+              : ep.path.includes('calls')
+              ? '{\n  "targetUserId": "user-2",\n  "type": "offer",\n  "sdp": "v=0..."\n}'
+              : ep.path.includes('contacts')
+              ? '{\n  "phoneHashes": ["sha256(phone1)", "sha256(phone2)"]\n}'
+              : ep.path.includes('status')
+              ? '{\n  "mediaUrl": "https://cdn.example.com/status.jpg",\n  "caption": "My update"\n}'
+              : '{\n  "participantIds": ["user-1", "user-2"],\n  "isGroup": false\n}'
+          } : undefined
+        },
+        responses: [
+          { status: isPost ? 201 : 200, description: 'Success', schema: ep.schema },
+          { status: 400, description: 'Invalid request payload' },
+          { status: 401, description: 'Unauthorized' },
+          { status: 500, description: 'Internal server error' }
+        ],
+        authentication: 'bearer',
+        authorization: ['user'],
+        rateLimit: { requests: ep.path.includes('upload') ? 30 : 120, window: '1m' },
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+    }
+  } else if (universalDomain === 'commerce') {
+    const commerceEndpoints = [
+      {
+        path: '/api/v1/orders',
+        method: 'GET' as const,
+        summary: 'List customer orders with pagination',
+        schema: 'OrderRecord[]'
+      },
+      {
+        path: '/api/v1/orders',
+        method: 'POST' as const,
+        summary: 'Create a new order record',
+        schema: 'OrderRecord'
+      },
+      {
+        path: '/api/v1/checkout',
+        method: 'POST' as const,
+        summary: 'Execute order checkout and initiate payment transaction',
+        schema: 'PaymentTransaction'
+      }
+    ];
+
+    for (const ep of commerceEndpoints) {
+      const isPost = ep.method === 'POST';
+      contracts.push({
+        contractId: generateId('API', seq++),
+        method: ep.method,
+        path: ep.path,
+        summary: ep.summary,
+        request: {
+          params: [],
+          query: !isPost ? [
+            { name: 'limit', type: 'number', required: false },
+            { name: 'offset', type: 'number', required: false }
+          ] : [],
+          body: isPost ? {
+            schema: ep.path.includes('checkout') ? 'CheckoutRequest' : 'CreateOrderRequest',
+            example: ep.path.includes('checkout')
+              ? '{\n  "orderId": "order-123",\n  "paymentMethod": "credit_card"\n}'
+              : '{\n  "items": [{"productId": "prod-1", "quantity": 1}]\n}'
+          } : undefined
+        },
+        responses: [
+          { status: isPost ? 201 : 200, description: 'Success', schema: ep.schema },
+          { status: 400, description: 'Invalid request' },
+          { status: 401, description: 'Unauthorized' },
+          { status: 500, description: 'Internal server error' }
+        ],
+        authentication: 'bearer',
+        authorization: ['user'],
+        rateLimit: { requests: 60, window: '1m' },
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+    }
+  } else if (universalDomain === 'productivity') {
+    const prodEndpoints = [
+      {
+        path: '/api/v1/items',
+        method: 'GET' as const,
+        summary: 'List document and task items with filtering and pagination',
+        schema: 'DocumentItem[]'
+      },
+      {
+        path: '/api/v1/items',
+        method: 'POST' as const,
+        summary: 'Create a new document or task item',
+        schema: 'DocumentItem'
+      }
+    ];
+
+    for (const ep of prodEndpoints) {
+      const isPost = ep.method === 'POST';
+      contracts.push({
+        contractId: generateId('API', seq++),
+        method: ep.method,
+        path: ep.path,
+        summary: ep.summary,
+        request: {
+          params: [],
+          query: !isPost ? [
+            { name: 'limit', type: 'number', required: false },
+            { name: 'offset', type: 'number', required: false },
+            { name: 'type', type: 'string', required: false }
+          ] : [],
+          body: isPost ? {
+            schema: 'CreateItemRequest',
+            example: '{\n  "title": "New item",\n  "content": "Description"\n}'
+          } : undefined
+        },
+        responses: [
+          { status: isPost ? 201 : 200, description: 'Success', schema: ep.schema },
+          { status: 400, description: 'Bad request' },
+          { status: 401, description: 'Unauthorized' },
+          { status: 500, description: 'Internal server error' }
+        ],
+        authentication: 'bearer',
+        authorization: ['user'],
+        rateLimit: { requests: 100, window: '1m' },
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+    }
+  } else if (universalDomain === 'package_manager') {
+    const pkgEndpoints = [
+      {
+        path: '/api/v1/packages',
+        method: 'GET' as const,
+        summary: 'List available packages and installation statuses',
+        schema: 'PackageRecord[]'
+      },
+      {
+        path: '/api/v1/tasks',
+        method: 'GET' as const,
+        summary: 'List active background package download tasks',
+        schema: 'DownloadTask[]'
+      },
+      {
+        path: '/api/v1/preferences',
+        method: 'GET' as const,
+        summary: 'Retrieve local client preferences and settings',
+        schema: 'AppPreferences'
+      }
+    ];
+
+    for (const ep of pkgEndpoints) {
+      contracts.push({
+        contractId: generateId('API', seq++),
+        method: ep.method,
+        path: ep.path,
+        summary: ep.summary,
+        request: {
+          params: [],
+          query: [
+            { name: 'limit', type: 'number', required: false },
+            { name: 'offset', type: 'number', required: false }
+          ],
+          body: undefined
+        },
+        responses: [
+          { status: 200, description: 'Success', schema: ep.schema },
+          { status: 400, description: 'Bad request' },
+          { status: 401, description: 'Unauthorized' },
+          { status: 500, description: 'Internal server error' }
+        ],
+        authentication: 'bearer',
+        authorization: ['user'],
+        rateLimit: { requests: 100, window: '1m' },
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+    }
+  } else if (universalDomain === 'media_pipeline' || universalDomain === 'cli_tool') {
+    const isMedia = universalDomain === 'media_pipeline';
+    const cliEndpoints = isMedia ? [
+      {
+        path: '/cli/generate',
+        method: 'POST' as const,
+        summary: 'CLI Command: generate (Generate video from text prompt)',
+        schema: 'VideoProject',
+        bodySchema: 'GenerateVideoRequest',
+        bodyExample: '{\n  "prompt": "Create a short cinematic video about nature",\n  "aspectRatio": "16:9",\n  "voiceId": "voice-01",\n  "resolution": "1080p"\n}'
+      },
+      {
+        path: '/cli/render',
+        method: 'POST' as const,
+        summary: 'CLI Command: render (Execute FFmpeg stitching pipeline)',
+        schema: 'RenderJob',
+        bodySchema: 'RenderVideoRequest',
+        bodyExample: '{\n  "projectId": "proj-001",\n  "outputPath": "./dist/output.mp4",\n  "codec": "libx264",\n  "fps": 30\n}'
+      },
+      {
+        path: '/cli/preview',
+        method: 'POST' as const,
+        summary: 'CLI Command: preview (Preview audio and scene frames)',
+        schema: 'MediaScene',
+        bodySchema: 'PreviewSceneRequest',
+        bodyExample: '{\n  "projectId": "proj-001",\n  "sceneIndex": 0\n}'
+      },
+      {
+        path: '/cli/config',
+        method: 'PUT' as const,
+        summary: 'CLI Command: config (Manage API keys and render presets)',
+        schema: 'CLIConfiguration',
+        bodySchema: 'ConfigureCLIRequest',
+        bodyExample: '{\n  "openaiApiKey": "sk-...",\n  "elevenlabsApiKey": "...",\n  "defaultFps": 30\n}'
+      }
+    ] : [
+      {
+        path: '/cli/run',
+        method: 'POST' as const,
+        summary: 'CLI Command: run (Execute primary CLI workflow)',
+        schema: 'ExecutionSession',
+        bodySchema: 'RunCommandRequest',
+        bodyExample: '{\n  "command": "run",\n  "arguments": ["--verbose"]\n}'
+      },
+      {
+        path: '/cli/config',
+        method: 'PUT' as const,
+        summary: 'CLI Command: config (Manage tool configuration profile)',
+        schema: 'CLICommandConfig',
+        bodySchema: 'ConfigureCLIRequest',
+        bodyExample: '{\n  "defaultFlags": {}\n}'
+      }
+    ];
+
+    for (const ep of cliEndpoints) {
+      contracts.push({
+        contractId: generateId('API', seq++),
+        method: ep.method,
+        path: ep.path,
+        summary: ep.summary,
+        request: {
+          params: [],
+          query: [],
+          body: {
+            schema: ep.bodySchema,
+            example: ep.bodyExample
+          }
         },
         responses: [
           { status: ep.method === 'POST' ? 201 : 200, description: 'Success', schema: ep.schema },
-          { status: 400, description: 'Bad request' },
+          { status: 400, description: 'Bad request / Invalid arguments' },
+          { status: 500, description: 'Command execution failure' }
+        ],
+        authentication: 'none',
+        authorization: ['cli_user'],
+        rateLimit: undefined,
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+    }
+  } else {
+    // Generic Domain Fallback
+    const genericEndpoints = [
+      {
+        path: '/api/v1/resources',
+        method: 'GET' as const,
+        summary: 'List domain resources with pagination',
+        schema: 'DomainResource[]'
+      },
+      {
+        path: '/api/v1/resources',
+        method: 'POST' as const,
+        summary: 'Create or register a new domain resource',
+        schema: 'DomainResource'
+      }
+    ];
+
+    for (const ep of genericEndpoints) {
+      const isPost = ep.method === 'POST';
+      contracts.push({
+        contractId: generateId('API', seq++),
+        method: ep.method,
+        path: ep.path,
+        summary: ep.summary,
+        request: {
+          params: [],
+          query: !isPost ? [
+            { name: 'limit', type: 'number', required: false },
+            { name: 'offset', type: 'number', required: false }
+          ] : [],
+          body: isPost ? {
+            schema: 'CreateDomainResourceRequest',
+            example: '{\n  "name": "New Resource",\n  "resourceType": "default"\n}'
+          } : undefined
+        },
+        responses: [
+          { status: isPost ? 201 : 200, description: 'Success', schema: ep.schema },
+          { status: 400, description: 'Validation failed' },
           { status: 401, description: 'Unauthorized' },
           { status: 500, description: 'Internal server error' }
         ],
@@ -1356,8 +2965,12 @@ function deriveBusinessRules(findings: Finding[]): BusinessRule[] {
 function deriveTestSpecifications(requirements: Requirement[], tasks: DevelopmentTask[]): TestSpecification[] {
   const specs: TestSpecification[] = [];
   let seq = 1;
+  const isIntentActionOrFilter = /((intent|broadcast|ipc)\s*action:|(android\.intent\.action\.|io\.grpc\.action\.))/i;
 
   for (const req of requirements) {
+    if (isIntentActionOrFilter.test(req.title) || isIntentActionOrFilter.test(req.statement)) {
+      continue;
+    }
     specs.push({
       testId: generateId('TS', seq++),
       name: `${req.title} - Acceptance Test`,
@@ -1629,15 +3242,261 @@ function derivePhases(requirements: Requirement[], architecture: ArchitectureCom
   ];
 }
 
+interface ConsolidatedModuleInfo {
+  title: string;
+  description: string;
+  acceptanceCriteria: string[];
+  isCore: boolean;
+}
+
 function deriveTasks(
   requirements: Requirement[],
   phases: Phase[],
   architecture: ArchitectureComponent[],
-  features: Feature[]
+  features: Feature[],
+  targetStack?: TargetStack,
+  domain?: UniversalDomain | ProjectDomainType | string,
+  findings?: Finding[],
+  evidence?: EvidenceRecord[]
 ): DevelopmentTask[] {
   const tasks: DevelopmentTask[] = [];
   let seq = 1;
   let executionOrder = 1;
+
+  const fe = (targetStack?.frontend || '').toLowerCase();
+  const be = (targetStack?.backend || '').toLowerCase();
+  const isNativeAndroid = fe.includes('android') || fe.includes('kotlin') || (be.includes('android') && !fe.includes('react') && !fe.includes('vue'));
+  const isWebTarget = !isNativeAndroid;
+  const isCliOrMedia = domain === 'cli_tool' || domain === 'media_pipeline';
+
+  const rawPermPattern = /(permission:\s*android\.permission\.|android\.permission\.)/i;
+  const isIntentActionOrFilter = /((intent|broadcast|ipc)\s*action:|(android\.intent\.action\.|io\.grpc\.action\.))/i;
+  const rawAndroidComponentPattern = /(android\s*(activity|service|receiver)|intent\s*action|\b(activity|service|receiver):\s*[a-z0-9_.]+)/i;
+  const isRawAndroidComponent = /^(implement\s+)?(android\s+)?(activity|service|receiver|provider):\s*/i;
+
+  if (domain === 'messaging') {
+    const defaultReqId = requirements[0]?.requirementId ? [requirements[0].requirementId] : [];
+    const findReqIds = (pattern: RegExp): string[] => {
+      const matched = requirements.filter(r => pattern.test(r.title) || pattern.test(r.statement)).map(r => r.requirementId);
+      return matched.length > 0 ? matched : defaultReqId;
+    };
+
+    // Phase 1 (Foundation)
+    const t01 = generateId('T', seq++);
+    tasks.push({
+      taskId: t01,
+      phaseId: 'P1',
+      title: 'Initialize repository, Gradle KTS configuration, and CI/CD pipeline',
+      description: 'Set up Android Gradle build scripts, dependency management, and automated continuous integration',
+      requirementIds: defaultReqId,
+      dependsOn: [],
+      acceptanceCriteria: ['Gradle KTS build scripts configured', 'CI pipeline builds APK cleanly', 'Lint and formatting checks pass'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t02 = generateId('T', seq++);
+    tasks.push({
+      taskId: t02,
+      phaseId: 'P1',
+      title: 'Implement local Room SQLite database, entity schemas, and DataStore preferences',
+      description: 'Configure local persistence for conversations, messages, contacts, and encrypted user preferences',
+      requirementIds: findReqIds(/database|persist|store|schema|cache/i),
+      dependsOn: [t01],
+      acceptanceCriteria: ['Room database migrations and DAOs verified', 'DataStore encryption and preference keys active', 'Local schema matches entity design'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t03 = generateId('T', seq++);
+    tasks.push({
+      taskId: t03,
+      phaseId: 'P1',
+      title: 'Configure network client, WebSocket/Socket.IO gateway connection, and auth token management',
+      description: 'Set up OkHttp/Retrofit HTTP client, persistent bidirectional socket transport, and JWT/session token handling',
+      requirementIds: findReqIds(/network|transport|socket|token|auth/i),
+      dependsOn: [t01],
+      acceptanceCriteria: ['TLS connection with certificate pinning configured', 'Socket connection lifecycle and heartbeat active', 'Auth token interceptor and refresh flow operational'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    // Phase 2 (Core Domain)
+    const t04 = generateId('T', seq++);
+    tasks.push({
+      taskId: t04,
+      phaseId: 'P2',
+      title: 'Implement account registration, SMS OTP verification, and profile management',
+      description: 'User onboarding flow with phone number validation, SMS verification code, and cryptographic identity generation',
+      requirementIds: findReqIds(/account|registration|login|otp|profile/i),
+      dependsOn: [t02, t03],
+      acceptanceCriteria: ['Phone number validation and SMS OTP request flow work', 'Cryptographic identity keys generated and stored in Android Keystore', 'Profile avatar and display name persistence functional'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t05 = generateId('T', seq++);
+    tasks.push({
+      taskId: t05,
+      phaseId: 'P2',
+      title: 'Implement local conversation and message persistence engine (Room DAO)',
+      description: 'Fast local message storage, thread grouping, pagination, and full-text search indexing',
+      requirementIds: findReqIds(/conversation|chat|message|thread/i),
+      dependsOn: [t02],
+      acceptanceCriteria: ['Message insertion and query latency < 10ms', 'Conversations sorted by most recent activity timestamp', 'Paging 3 integration with Room Flow queries operational'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t06 = generateId('T', seq++);
+    tasks.push({
+      taskId: t06,
+      phaseId: 'P2',
+      title: 'Implement contact sync, address book discovery, and phone matching',
+      description: 'Safely read device contacts, hash phone numbers for privacy-preserving server lookup, and maintain local contact directory',
+      requirementIds: findReqIds(/contact|address|people|phone/i),
+      dependsOn: [t02, t03],
+      acceptanceCriteria: ['Runtime contact permission handling works', 'Phone hashes matched against user directory securely', 'Contact list dynamically updates in Room database'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    // Phase 3 (Realtime Messaging & Media)
+    const t07 = generateId('T', seq++);
+    tasks.push({
+      taskId: t07,
+      phaseId: 'P3',
+      title: 'Implement realtime message exchange, offline queueing, and retry worker',
+      description: 'Bidirectional message dispatch over WebSocket with WorkManager offline retry queue and deduplication',
+      requirementIds: findReqIds(/realtime|delivery|transport|queue|offline/i),
+      dependsOn: [t04, t05],
+      acceptanceCriteria: ['Messages sent while offline automatically queued in Room', 'WorkManager flushes queue when network connectivity restores', 'Idempotent message IDs prevent duplicate sends'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t08 = generateId('T', seq++);
+    tasks.push({
+      taskId: t08,
+      phaseId: 'P3',
+      title: 'Implement delivery receipts (sent, delivered, read) and message status synchronization',
+      description: 'Two-way ack protocol tracking message states with server timestamps and read status updates',
+      requirementIds: findReqIds(/receipt|delivery|read|sync|status/i),
+      dependsOn: [t07],
+      acceptanceCriteria: ['Tick statuses transition: clock -> single tick -> double tick -> blue ticks', 'Read receipts broadcast to conversation participants', 'Privacy setting to disable read receipts honored'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t09 = generateId('T', seq++);
+    tasks.push({
+      taskId: t09,
+      phaseId: 'P3',
+      title: 'Implement media attachment handling (image, video, voice notes) and secure storage sandbox',
+      description: 'Media compression, thumbnail generation, voice note recording, and isolated local storage',
+      requirementIds: findReqIds(/media|audio|voice|camera|gallery|attachment/i),
+      dependsOn: [t05],
+      acceptanceCriteria: ['Images compressed and videos transcoded before upload', 'Voice notes recorded with AAC encoder and waveform visualizer data', 'Media stored securely in app-private external storage sandbox'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    // Phase 4 (UI/UX - Jetpack Compose)
+    const t10 = generateId('T', seq++);
+    tasks.push({
+      taskId: t10,
+      phaseId: 'P4',
+      title: 'Build conversation list screen and chat thread UI (Jetpack Compose)',
+      description: 'Top-level conversation overview with search, unread badges, floating action button, and swipe actions',
+      requirementIds: findReqIds(/conversation|chat|screen|ui/i),
+      dependsOn: [t05, t06],
+      acceptanceCriteria: ['Conversation list renders smoothly at 60/120 FPS', 'Unread badges dynamically increment and clear on open', 'Pull-to-refresh and search filtering work seamlessly'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t11 = generateId('T', seq++);
+    tasks.push({
+      taskId: t11,
+      phaseId: 'P4',
+      title: 'Build chat bubble rendering, message input bar, and media picker',
+      description: 'Message stream with sender/receiver bubbles, timestamp labels, media previews, audio player, and emoji picker',
+      requirementIds: findReqIds(/chat|message|media|audio|ui/i),
+      dependsOn: [t07, t09, t10],
+      acceptanceCriteria: ['Text, image, video, and audio bubbles render appropriate controls', 'Audio voice notes playable inline with seekbar scrub', 'Input bar expands dynamically with text input'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t12 = generateId('T', seq++);
+    tasks.push({
+      taskId: t12,
+      phaseId: 'P4',
+      title: 'Build settings, privacy toggles, and account management views',
+      description: 'Comprehensive settings UI for profile, account security, two-step verification, chat wallpaper, and notifications',
+      requirementIds: findReqIds(/setting|privacy|security|preference/i),
+      dependsOn: [t04, t10],
+      acceptanceCriteria: ['Privacy toggles (last seen, profile photo, read receipts) update instantly', 'Two-step verification PIN configuration functional', 'Biometric app lock toggle enabled via Android BiometricPrompt'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    // Phase 5 (Testing & Hardening)
+    const t13 = generateId('T', seq++);
+    tasks.push({
+      taskId: t13,
+      phaseId: 'P5',
+      title: 'Write end-to-end messaging tests and offline sync verification',
+      description: 'Automated integration tests validating message delivery across simulated network drops and app process kills',
+      requirementIds: requirements.map(r => r.requirementId),
+      dependsOn: [t07, t08, t11],
+      acceptanceCriteria: ['E2E test suite passes on Android emulator/device', 'Offline queue resilience verified with MockWebServer', 'Memory leak audit with LeakCanary reports zero leaks'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t14 = generateId('T', seq++);
+    tasks.push({
+      taskId: t14,
+      phaseId: 'P5',
+      title: 'Conduct security audit, cryptographic key verification, and penetration testing',
+      description: 'Verify Signal protocol / E2E encryption implementation, local database encryption (SQLCipher), and TLS pinning',
+      requirementIds: findReqIds(/security|privacy|encrypt/i),
+      dependsOn: [t04, t08, t12],
+      acceptanceCriteria: ['OWASP Mobile Top 10 vulnerabilities verified and remediated', 'TLS pinning prevents MITM proxy inspection', 'Local SQLite database encrypted with SQLCipher'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    // Phase 6 (Deployment & Release)
+    const t15 = generateId('T', seq++);
+    tasks.push({
+      taskId: t15,
+      phaseId: 'P6',
+      title: 'Configure APK/AAB release signing, build variants, and ProGuard/R8 optimization',
+      description: 'Set up release keystore signing, R8 code shrinking rules, and split APK/AAB configuration',
+      requirementIds: defaultReqId,
+      dependsOn: [t13, t14],
+      acceptanceCriteria: ['R8 shrinks unused bytecode without breaking reflection or serialization', 'Release AAB signed with production keystore', 'App bundle size verified within target budget'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t16 = generateId('T', seq++);
+    tasks.push({
+      taskId: t16,
+      phaseId: 'P6',
+      title: 'Configure production release telemetry, crash reporting, and operational runbooks',
+      description: 'Set up opt-in diagnostic reporting, symbol mapping file upload (mapping.txt), and operational release runbook',
+      requirementIds: defaultReqId,
+      dependsOn: [t15],
+      acceptanceCriteria: ['Crash symbolication mapping uploaded to release pipeline', 'Operational runbook documents release rollout and rollback procedures', 'Pre-launch report on Google Play Console passes with zero issues'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    return tasks;
+  }
 
   // Phase P1: Foundation tasks
   tasks.push({
@@ -1655,34 +3514,218 @@ function deriveTasks(
   tasks.push({
     taskId: generateId('T', seq++),
     phaseId: 'P1',
-    title: 'Configure database and ORM',
-    description: 'Set up database connection, migrations, and schema',
+    title: isCliOrMedia ? 'Configure local state storage and project schemas' : 'Configure database and ORM',
+    description: isCliOrMedia ? 'Set up local configuration directory, metadata schemas, and cache paths' : 'Set up database connection, migrations, and schema',
     requirementIds: [],
     dependsOn: [],
-    acceptanceCriteria: ['Migrations run successfully', 'Schema matches design', 'Seed data works'],
+    acceptanceCriteria: isCliOrMedia
+      ? ['Local storage directories and SQLite/JSON state initialized', 'Schemas match domain specifications', 'Cache directories verified']
+      : ['Migrations run successfully', 'Schema matches design', 'Seed data works'],
     status: 'not_started',
     executionOrder: executionOrder++
   });
 
-  tasks.push({
-    taskId: generateId('T', seq++),
-    phaseId: 'P1',
-    title: 'Implement authentication system',
-    description: 'User registration, login, JWT issuance, and token refresh',
-    requirementIds: requirements.filter(r => r.title.toLowerCase().includes('auth')).map(r => r.requirementId),
-    dependsOn: [],
-    acceptanceCriteria: ['Register works', 'Login returns JWT', 'Refresh token works', 'Protected routes enforced'],
-    status: 'not_started',
-    executionOrder: executionOrder++
-  });
+  if (isCliOrMedia) {
+    tasks.push({
+      taskId: generateId('T', seq++),
+      phaseId: 'P1',
+      title: 'Implement CLI Configuration & Provider Credentials Management',
+      description: 'API keys, video presets, and local cache paths',
+      requirementIds: requirements.filter(r => /config|env|key|token|credential|preset|cache|provider/i.test(r.title)).map(r => r.requirementId),
+      dependsOn: [],
+      acceptanceCriteria: [
+        'CLI configuration file is parsed and validated',
+        'Provider API credentials (API keys, tokens) loaded from environment and config',
+        'Video presets and local asset cache paths initialized'
+      ],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+  } else {
+    tasks.push({
+      taskId: generateId('T', seq++),
+      phaseId: 'P1',
+      title: 'Implement authentication system',
+      description: 'User registration, login, JWT issuance, and token refresh',
+      requirementIds: requirements.filter(r => r.title.toLowerCase().includes('auth')).map(r => r.requirementId),
+      dependsOn: [],
+      acceptanceCriteria: ['Register works', 'Login returns JWT', 'Refresh token works', 'Protected routes enforced'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+  }
 
-  // Phase P2: Core domain tasks
-  const rawPermPattern = /(permission:\s*android\.permission\.|android\.permission\.)/i;
-  const p0Requirements = requirements.filter(r => r.priority === 'P0');
-  for (const req of p0Requirements) {
-    if (rawPermPattern.test(req.title) || rawPermPattern.test(req.statement)) {
-      continue;
+  // Build lookup maps for source module resolution
+  const findingMap = new Map<string, Finding>((findings || []).map(f => [f.findingId, f]));
+  const evidenceMap = new Map<string, EvidenceRecord>((evidence || []).map(e => [e.evidenceId, e]));
+
+  function getRequirementModulePath(req: Requirement): string | null {
+    for (const fid of req.sourceFindingIds) {
+      const f = findingMap.get(fid);
+      if (f && f.evidenceIds) {
+        for (const eid of f.evidenceIds) {
+          const ev = evidenceMap.get(eid);
+          if (ev?.sourceLocator?.filePath) {
+            return ev.sourceLocator.filePath;
+          }
+        }
+      }
     }
+    const inMatch = req.statement.match(/\bin\s+([a-zA-Z0-9_./\\-]+\.[a-zA-Z0-9]+)/i);
+    if (inMatch) {
+      return inMatch[1];
+    }
+    return null;
+  }
+
+  function getModuleKey(filePath: string): string {
+    const normalized = filePath.replace(/\\/g, '/');
+    const lower = normalized.toLowerCase();
+    if (lower.includes('voicestudio') || lower.includes('xtts')) {
+      return 'voicestudio';
+    }
+    if (lower.includes('cloudflare_flux') || lower.includes('flux_provider')) {
+      return 'cloudflare_flux_provider';
+    }
+    if (lower.includes('pexels')) {
+      return 'pexels_video_provider';
+    }
+    if (lower.includes('media_runtime') || lower.includes('video_runtime')) {
+      return 'media_runtime';
+    }
+    const parts = normalized.split('/');
+    const fileName = parts[parts.length - 1];
+    return fileName.replace(/\.[a-zA-Z0-9]+$/, '');
+  }
+
+  function isGranularRequirement(req: Requirement): boolean {
+    const t = req.title.toLowerCase();
+    const s = req.statement.toLowerCase();
+    return (
+      t.includes('function:') ||
+      t.includes('class:') ||
+      t.includes('method:') ||
+      t.includes('config environment variable:') ||
+      t.includes('environment variable') ||
+      t.includes('ast_export') ||
+      s.includes('reads environment variable') ||
+      s.includes('observed declared function') ||
+      s.includes('observed declared class') ||
+      /^(implement\s+)?(function|class|method|config|var|variable)\b/i.test(req.title)
+    );
+  }
+
+  function getConsolidatedModuleInfo(moduleKey: string, reqs: Requirement[]): ConsolidatedModuleInfo {
+    const k = moduleKey.toLowerCase();
+    if (k === 'cloudflare_flux_provider' || k.includes('flux')) {
+      return {
+        title: 'Implement Cloudflare Flux Provider (Prompt construction, Flux inference, and response validation)',
+        description: 'Prompt construction, Flux inference, and response validation',
+        acceptanceCriteria: [
+          'Cloudflare Flux API provider initialized with authentication and account credentials',
+          'Prompt construction, inference dimensions, and model parameters configured',
+          'Flux API response validated and generated image assets saved to local disk'
+        ],
+        isCore: true
+      };
+    }
+    if (k === 'pexels_video_provider' || k.includes('pexels')) {
+      return {
+        title: 'Implement Pexels Media Provider (Candidate video search, scoring, and asset download)',
+        description: 'Candidate video search, scoring, and asset download',
+        acceptanceCriteria: [
+          'Pexels video API search query and orientation filters implemented',
+          'Candidate video clips scored and selected by duration and aspect ratio',
+          'High-resolution video assets downloaded, cached, and validated locally'
+        ],
+        isCore: true
+      };
+    }
+    if (k === 'media_runtime' || k.includes('runtime')) {
+      return {
+        title: 'Implement Media Runtime Utilities (Subprocess execution, progress tracking, duration formatting)',
+        description: 'Subprocess execution, progress tracking, duration formatting',
+        acceptanceCriteria: [
+          'FFmpeg and external subprocess execution wrappers implemented with execution timeouts',
+          'Real-time encoding progress tracking and stdout/stderr status parsing active',
+          'Duration formatting, timestamp calculations, and temp directory cleanup verified'
+        ],
+        isCore: true
+      };
+    }
+    if (k === 'voicestudio' || k.includes('xtts') || k.includes('tts')) {
+      return {
+        title: 'Implement VoiceStudio & XTTS TTS Pipeline (Model loading, Hindi text normalization, audio synthesis)',
+        description: 'Model loading, Hindi text normalization, audio synthesis',
+        acceptanceCriteria: [
+          'VoiceStudio & XTTS speech model loading and device allocation (CPU/CUDA) initialized',
+          'Multilingual and Hindi text normalization and phoneme handling configured',
+          'Audio synthesis pipeline generates synchronized speech files matching video scenes'
+        ],
+        isCore: true
+      };
+    }
+
+    const words = moduleKey.split(/[-_]+/).filter(Boolean);
+    const titleName = words.map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    const funcNames = reqs
+      .map(r => r.title.replace(/^(Implement\s+)?(Function|Class|Method|Variable|Config Environment Variable):\s*/i, '').trim())
+      .filter(f => !f.toUpperCase().includes('ENV_') && f.length > 2)
+      .slice(0, 3);
+    const descSuffix = funcNames.length > 0 ? ` (${funcNames.join(', ')})` : '';
+
+    return {
+      title: `Implement ${titleName} Module${descSuffix}`,
+      description: `Consolidated module implementation: integrates ${funcNames.join(', ') || 'interfaces'} and required configuration`,
+      acceptanceCriteria: [
+        `${titleName} interfaces and module functionality fully implemented`,
+        `Unit and integration tests pass for ${moduleKey} operations`,
+        `Error handling and exception boundaries verified`
+      ],
+      isCore: words.some(w => ['provider', 'service', 'pipeline', 'engine', 'renderer', 'core'].includes(w.toLowerCase()))
+    };
+  }
+
+  // Filter out boilerplate platform findings
+  const validRequirements = requirements.filter(req => {
+    if (rawPermPattern.test(req.title) || rawPermPattern.test(req.statement) || isIntentActionOrFilter.test(req.title) || isIntentActionOrFilter.test(req.statement)) {
+      return false;
+    }
+    if (isRawAndroidComponent.test(req.title) || rawAndroidComponentPattern.test(req.title) || rawAndroidComponentPattern.test(req.statement)) {
+      return false;
+    }
+    return true;
+  });
+
+  const moduleGroups = new Map<string, Requirement[]>();
+  const discreteRequirements: Requirement[] = [];
+
+  for (const req of validRequirements) {
+    if (isGranularRequirement(req)) {
+      const modulePath = getRequirementModulePath(req) || 'common_runtime';
+      const modKey = getModuleKey(modulePath);
+      if (!moduleGroups.has(modKey)) {
+        moduleGroups.set(modKey, []);
+      }
+      moduleGroups.get(modKey)!.push(req);
+    } else {
+      discreteRequirements.push(req);
+    }
+  }
+
+  // Synthesize consolidated module tasks
+  const consolidatedModuleTasks: { info: ConsolidatedModuleInfo; reqIds: string[] }[] = [];
+  for (const [modKey, reqs] of moduleGroups.entries()) {
+    const info = getConsolidatedModuleInfo(modKey, reqs);
+    consolidatedModuleTasks.push({
+      info,
+      reqIds: reqs.map(r => r.requirementId)
+    });
+  }
+
+  // Phase P2: Core domain tasks & Core consolidated modules
+  const p0Reqs = discreteRequirements.filter(r => r.priority === 'P0');
+  for (const req of p0Reqs) {
     tasks.push({
       taskId: generateId('T', seq++),
       phaseId: 'P2',
@@ -1696,12 +3739,23 @@ function deriveTasks(
     });
   }
 
-  // Phase P3: Remaining feature tasks
-  const p1Requirements = requirements.filter(r => r.priority === 'P1');
-  for (const req of p1Requirements) {
-    if (rawPermPattern.test(req.title) || rawPermPattern.test(req.statement)) {
-      continue;
-    }
+  for (const modTask of consolidatedModuleTasks.filter(m => m.info.isCore)) {
+    tasks.push({
+      taskId: generateId('T', seq++),
+      phaseId: 'P2',
+      title: modTask.info.title,
+      description: modTask.info.description,
+      requirementIds: modTask.reqIds,
+      dependsOn: [],
+      acceptanceCriteria: modTask.info.acceptanceCriteria,
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+  }
+
+  // Phase P3: Remaining feature tasks & non-core consolidated modules
+  const p1Reqs = discreteRequirements.filter(r => r.priority === 'P1');
+  for (const req of p1Reqs) {
     tasks.push({
       taskId: generateId('T', seq++),
       phaseId: 'P3',
@@ -1715,19 +3769,51 @@ function deriveTasks(
     });
   }
 
-  // Phase P4: UI tasks
-  for (const feature of features.filter(f => f.category === 'ui')) {
+  for (const modTask of consolidatedModuleTasks.filter(m => !m.info.isCore)) {
     tasks.push({
       taskId: generateId('T', seq++),
-      phaseId: 'P4',
-      title: `Build ${feature.title} screen`,
-      description: `Implement UI for ${feature.title}`,
-      requirementIds: feature.relatedRequirementIds,
+      phaseId: 'P3',
+      title: modTask.info.title,
+      description: modTask.info.description,
+      requirementIds: modTask.reqIds,
       dependsOn: [],
-      acceptanceCriteria: feature.acceptanceCriteria,
+      acceptanceCriteria: modTask.info.acceptanceCriteria,
       status: 'not_started',
       executionOrder: executionOrder++
     });
+  }
+
+  // Phase P4: UI tasks
+  const uiFeatures = features.filter(f => f.category === 'ui');
+  if (isCliOrMedia && uiFeatures.length === 0) {
+    tasks.push({
+      taskId: generateId('T', seq++),
+      phaseId: 'P4',
+      title: 'Build CLI Interactive Terminal Interface & Progress Display',
+      description: 'Implement command-line prompts, rich progress bars, and rendering status',
+      requirementIds: [],
+      dependsOn: [],
+      acceptanceCriteria: [
+        'Terminal interface renders responsive progress bars during media generation',
+        'Command arguments, options, and error messages styled with rich formatting'
+      ],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+  } else {
+    for (const feature of uiFeatures.slice(0, 5)) {
+      tasks.push({
+        taskId: generateId('T', seq++),
+        phaseId: 'P4',
+        title: isCliOrMedia ? `Build CLI ${feature.title} interface` : `Build ${feature.title} screen`,
+        description: `Implement UI for ${feature.title}`,
+        requirementIds: feature.relatedRequirementIds,
+        dependsOn: [],
+        acceptanceCriteria: feature.acceptanceCriteria,
+        status: 'not_started',
+        executionOrder: executionOrder++
+      });
+    }
   }
 
   // Phase P5: Testing and security tasks
@@ -1818,16 +3904,17 @@ export function assembleBlueprint(input: BlueprintAssemblyInput): AssemblyResult
   );
 
   // Derive all blueprint components
-  const features = deriveFeatures(acceptedFindings, input.evidence, domain, input.sourceArtifact?.kind);
+  const features = deriveFeatures(acceptedFindings, input.evidence, domain, input.sourceArtifact?.kind, input.targetStack);
   const requirements = deriveRequirements(features, acceptedFindings);
-  const screenSpecs = deriveScreenSpecs(acceptedFindings, input.evidence, domain);
+  const screenSpecs = deriveScreenSpecs(acceptedFindings, input.evidence, domain, input.projectName, input.projectDescription, features);
   const userWorkflows = deriveUserWorkflows(features, acceptedFindings, input.evidence, domain, input.projectName);
-  const architecture = deriveArchitecture(features, requirements, input.targetStack, domain);
-  const databaseDesign = deriveDatabaseDesign(features, requirements, domain);
-  const apiContracts = deriveAPIContracts(features, architecture, domain);
+  const architecture = deriveArchitecture(features, requirements, input.targetStack, domain, input.projectName, input.projectDescription);
+  const databaseDesign = deriveDatabaseDesign(features, requirements, domain, input.projectName, input.projectDescription);
+  const apiContracts = deriveAPIContracts(features, architecture, domain, input.projectName, input.projectDescription);
   const businessRules = deriveBusinessRules(acceptedFindings);
   const phases = derivePhases(requirements, architecture);
-  const tasks = deriveTasks(requirements, phases, architecture, features);
+  const universalDomain = classifyUniversalDomain(domain, input.projectName, input.projectDescription, features);
+  const tasks = deriveTasks(requirements, phases, architecture, features, input.targetStack, universalDomain, acceptedFindings, input.evidence);
   const testSpecifications = deriveTestSpecifications(requirements, tasks);
   const decisions = deriveDecisions(architecture, input.targetStack);
   const unknowns = deriveUnknowns(input.findings, input.evidence);
@@ -1890,6 +3977,7 @@ export function assembleBlueprint(input: BlueprintAssemblyInput): AssemblyResult
     quality: qualityReport,
     generation
   };
+  (blueprint as any).identityCheck = identityCheck;
 
   // Validate the blueprint
   const validation = BlueprintSchema.safeParse(blueprint);

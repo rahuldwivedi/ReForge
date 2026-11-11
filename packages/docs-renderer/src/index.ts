@@ -51,6 +51,260 @@ function renderTable(headers: string[], rows: string[][]): string {
   return lines.join('\n');
 }
 
+function isBlacklistedIdentitySymbol(sym: string): boolean {
+  if (!sym) return true;
+  const trimmed = sym.trim();
+  const lower = trimmed.toLowerCase();
+
+  // All-uppercase environment variable identifiers (e.g. CLOUDFLARE_ACCOUNT_ID, PEXELS_API_KEY)
+  if (/^[A-Z0-9_]{3,}$/.test(trimmed)) {
+    return true;
+  }
+  if (/(_KEY|_TOKEN|_ID|_SECRET|_URL|_PORT|_HOST|_PASS|_PASSWORD|_CONFIG)$/i.test(trimmed)) {
+    return true;
+  }
+
+  // Android & Java frameworks / permissions / vendor SDKs
+  if (
+    lower.includes('.permission.') ||
+    lower.includes('android.permission.') ||
+    lower.includes('android.intent.') ||
+    lower.includes('android.accounts.') ||
+    lower.includes('android.net.') ||
+    lower.includes('android.support.') ||
+    lower.includes('io.grpc.') ||
+    lower.startsWith('java.') ||
+    lower.startsWith('javax.') ||
+    lower.startsWith('androidx.') ||
+    lower.startsWith('android.') ||
+    lower.includes('com.google.android.libraries.') ||
+    lower.includes('com.google.android.gms.') ||
+    lower.includes('com.google.mlkit.') ||
+    lower.includes('com.google.firebase.') ||
+    lower.includes('com.applovin.') ||
+    lower.includes('com.mbridge.') ||
+    lower.includes('com.facebook.ads.') ||
+    lower.includes('com.adjust.') ||
+    lower.includes('com.appsflyer.') ||
+    lower.includes('com.ironsource.')
+  ) {
+    return true;
+  }
+
+  // Windows OS libraries & runtimes
+  if (
+    lower.includes('kernel32') ||
+    lower.includes('user32') ||
+    lower.includes('gdi32') ||
+    lower.includes('ntdll') ||
+    lower.includes('mscoree') ||
+    lower.includes('unityplayer') ||
+    lower.includes('advapi32') ||
+    lower.includes('shell32') ||
+    lower.includes('ole32') ||
+    lower.includes('ws2_32') ||
+    lower.includes('comctl32') ||
+    lower.includes('vcruntime') ||
+    lower.includes('msvcp') ||
+    lower.includes('mono') ||
+    (lower.endsWith('.dll') && (/^(api-ms-win|ext-ms-win)/i.test(lower)))
+  ) {
+    return true;
+  }
+
+  // macOS OS Frameworks & runtime dylibs
+  if (
+    lower.includes('/contents/frameworks/') ||
+    lower.includes('contents/frameworks') ||
+    lower.includes('appkit.framework') ||
+    lower.includes('foundation.framework') ||
+    lower.includes('corefoundation.framework') ||
+    lower.includes('libobjc.') ||
+    lower.includes('libsystem.') ||
+    /^(appkit|foundation|corefoundation|security|cfnetwork|systemconfiguration)(\.framework)?$/i.test(lower) ||
+    /^libobjc\w*(\.dylib)?$/i.test(lower) ||
+    /^libsystem\w*(\.dylib)?$/i.test(lower)
+  ) {
+    return true;
+  }
+
+  // Linux system libraries
+  if (
+    lower.includes('libc.so') ||
+    lower.includes('libstdc++') ||
+    lower.includes('libglib') ||
+    lower.includes('ld-linux') ||
+    lower.includes('libm.so') ||
+    lower.includes('libpthread') ||
+    lower === 'systemd' || lower.startsWith('systemd-') ||
+    /^libc(\.so|\.a|\b|-)/i.test(lower)
+  ) {
+    return true;
+  }
+
+  // Web / Electron dependencies & bundler artifacts
+  if (
+    lower.includes('node_modules/') ||
+    lower.startsWith('node_modules') ||
+    lower.includes('webpack/') ||
+    lower.startsWith('core-js') ||
+    lower.startsWith('react/') ||
+    lower === 'react' ||
+    lower.startsWith('vue/') ||
+    lower === 'vue' ||
+    lower.startsWith('@babel/')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+const COMMON_SUFFIXES = ['app', 'desktop', 'client', 'pro', 'mobile', 'service', 'core', 'official', 'ui'];
+
+function stemWord(word: string): string {
+  let s = word.toLowerCase().trim();
+  if (s.startsWith('authenticat')) return 'authenticat';
+  if (s.startsWith('communicat')) return 'communicat';
+  if (s.startsWith('messag')) return 'messag';
+  if (s.startsWith('crypt')) return 'crypt';
+  if (s.startsWith('editor') || s.startsWith('edit')) return 'editor';
+  if (s.startsWith('analy')) return 'analy';
+  if (s.startsWith('secur')) return 'secur';
+  if (s.startsWith('manag')) return 'manag';
+
+  if (s.endsWith('ation')) s = s.slice(0, -5);
+  else if (s.endsWith('tion')) s = s.slice(0, -4);
+  else if (s.endsWith('ing')) s = s.slice(0, -3);
+  else if (s.endsWith('ment')) s = s.slice(0, -4);
+  else if (s.endsWith('ers')) s = s.slice(0, -3);
+  else if (s.endsWith('er')) s = s.slice(0, -2);
+  else if (s.endsWith('ed')) s = s.slice(0, -2);
+  else if (s.endsWith('es')) s = s.slice(0, -2);
+  else if (s.endsWith('s') && s.length > 3) s = s.slice(0, -1);
+  return s;
+}
+
+function cleanToken(token: string): string {
+  let s = token.toLowerCase().trim();
+  for (const suf of COMMON_SUFFIXES) {
+    if (s.length > suf.length + 2) {
+      if (s.endsWith(`-${suf}`) || s.endsWith(`_${suf}`)) {
+        s = s.slice(0, -(suf.length + 1));
+      } else if (s.endsWith(suf)) {
+        s = s.slice(0, -suf.length);
+      }
+    }
+  }
+  return stemWord(s);
+}
+
+const MEDIA_DOMAIN_WORDS = new Set([
+  'clip', 'video', 'story', 'creator', 'movie', 'film', 'audio', 'sound', 'voice',
+  'media', 'render', 'cut', 'scene', 'stream', 'studio', 'animat', 'caption', 'subtitle'
+]);
+
+function hasMediaDomainToken(tokens: string[]): boolean {
+  for (const t of tokens) {
+    const clean = cleanToken(t);
+    for (const w of MEDIA_DOMAIN_WORDS) {
+      if (clean === w || clean.includes(w) || w.includes(clean)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function tokensOverlap(nameTokens: string[], pkgTokens: string[]): boolean {
+  // Recognize semantic media domain overlap (e.g. "AI Video Creator" vs "StoryClip-CLI" / "storyclip-cli")
+  if (hasMediaDomainToken(nameTokens) && hasMediaDomainToken(pkgTokens)) {
+    return true;
+  }
+
+  for (const nt of nameTokens) {
+    const stemN = cleanToken(nt);
+    if (!stemN || stemN.length < 3) continue;
+    for (const pt of pkgTokens) {
+      const stemP = cleanToken(pt);
+      if (!stemP || stemP.length < 3) continue;
+      if (stemN === stemP) return true;
+      if (stemN.length >= 4 && stemP.startsWith(stemN)) return true;
+      if (stemP.length >= 4 && stemN.startsWith(stemP)) return true;
+      if (stemP.includes(stemN) || stemN.includes(stemP)) return true;
+    }
+  }
+  return false;
+}
+
+export function getIdentityMismatchBanner(blueprint: Blueprint): string | null {
+  // 1. Check generationOptions?.identityCheck or direct identityCheck
+  const genIdentity = (blueprint as any).generationOptions?.identityCheck || (blueprint as any).identityCheck;
+  if (genIdentity?.isMismatch) {
+    const declared = genIdentity.declaredProjectName || blueprint.project.name;
+    const pkg = genIdentity.detectedPackageId || 'unknown';
+    if (!isBlacklistedIdentitySymbol(pkg)) {
+      const nameTokens = declared.toLowerCase().replace(/([a-z])([A-Z])/g, '$1 $2').split(/[^a-z0-9]+/).filter((t: string) => t.length > 2);
+      const pkgTokens = pkg.toLowerCase().replace(/([a-z])([A-Z])/g, '$1 $2').split(/[^a-z0-9]+/).filter((t: string) => t.length > 2);
+      if (!tokensOverlap(nameTokens, pkgTokens)) {
+        const binary = genIdentity.detectedBinaryName || pkg;
+        return `> [!WARNING]\n> ### Empirical Binary Identity Notice\n> The project title is "${declared}", but empirical reverse-engineering of the submitted binary reveals its authentic package identity is \`${pkg}\` (${binary}).\n> The generated architectural specifications, capabilities, and database schemas reflect the empirical binary ground truth, NOT ${declared}.`;
+      }
+    }
+  }
+
+  // 2. Check qualityReport / quality warnings
+  const warnings: string[] = (blueprint as any).quality?.warnings || (blueprint as any).qualityReport?.warnings || [];
+  const mismatchWarn = warnings.find(w => w.toLowerCase().includes('does not match binary package') || w.toLowerCase().includes('identity mismatch'));
+  if (mismatchWarn) {
+    const match = mismatchWarn.match(/Project title "([^"]+)" does not match binary package ID "([^"]+)"/i);
+    const declared = match ? match[1] : blueprint.project.name;
+    const pkg = match ? match[2] : 'unknown';
+    if (!isBlacklistedIdentitySymbol(pkg)) {
+      const nameTokens = declared.toLowerCase().replace(/([a-z])([A-Z])/g, '$1 $2').split(/[^a-z0-9]+/).filter((t: string) => t.length > 2);
+      const pkgTokens = pkg.toLowerCase().replace(/([a-z])([A-Z])/g, '$1 $2').split(/[^a-z0-9]+/).filter((t: string) => t.length > 2);
+      if (!tokensOverlap(nameTokens, pkgTokens)) {
+        return `> [!WARNING]\n> ### Empirical Binary Identity Notice\n> The project title is "${declared}", but empirical reverse-engineering of the submitted binary reveals its authentic package identity is \`${pkg}\`.\n> The generated architectural specifications, capabilities, and database schemas reflect the empirical binary ground truth, NOT ${declared}.`;
+      }
+    }
+  }
+
+  // 3. Fallback: inspect evidence or findings directly for mismatch
+  if (blueprint.project.name && blueprint.evidence && blueprint.evidence.length > 0) {
+    const declared = blueprint.project.name;
+    const nameLower = declared.toLowerCase().trim();
+    const isGeneric = nameLower === 'test' || nameLower.startsWith('test ') || nameLower === 'sample' || nameLower === 'untitled';
+    if (!isGeneric) {
+      let detectedPkg: string | null = null;
+      let detectedBinary: string | null = null;
+      for (const ev of blueprint.evidence) {
+        const raw = (ev as any).data;
+        if (raw?.packageName && !isBlacklistedIdentitySymbol(String(raw.packageName))) {
+          detectedPkg = String(raw.packageName);
+          detectedBinary = raw.appName || raw.binaryName || detectedPkg;
+          break;
+        }
+        if (ev.sourceLocator?.symbol && /^[a-z0-9_]+(\.[a-z0-9_]+){2,}/i.test(ev.sourceLocator.symbol) && !isBlacklistedIdentitySymbol(ev.sourceLocator.symbol)) {
+          detectedPkg = ev.sourceLocator.symbol;
+          detectedBinary = detectedPkg;
+          break;
+        }
+      }
+      if (detectedPkg && !isBlacklistedIdentitySymbol(detectedPkg)) {
+        const pkgLower = detectedPkg.toLowerCase();
+        const nameTokens = nameLower.split(/[^a-z0-9]+/).filter(t => t.length > 2);
+        const pkgTokens = pkgLower.split(/[^a-z0-9]+/).filter(t => t.length > 2);
+        const hasOverlap = tokensOverlap(nameTokens, pkgTokens) || pkgLower.includes(nameLower) || nameLower.includes(pkgLower);
+        if (!hasOverlap) {
+          return `> [!WARNING]\n> ### Empirical Binary Identity Notice\n> The project title is "${declared}", but empirical reverse-engineering of the submitted binary reveals its authentic package identity is \`${detectedPkg}\`${detectedBinary ? ` (${detectedBinary})` : ''}.\n> The generated architectural specifications, capabilities, and database schemas reflect the empirical binary ground truth, NOT ${declared}.`;
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
 export function renderBlueprintReadme(blueprint: Blueprint): string {
   const lines: string[] = [];
   const frontend = blueprint.project.targetStack?.frontend || 'React';
@@ -60,6 +314,12 @@ export function renderBlueprintReadme(blueprint: Blueprint): string {
 
   lines.push(`# ${blueprint.project.name} — Development Blueprint`);
   lines.push('');
+
+  const mismatchBanner = getIdentityMismatchBanner(blueprint);
+  if (mismatchBanner) {
+    lines.push(mismatchBanner);
+    lines.push('');
+  }
   lines.push(`> **Blueprint ID:** \`${blueprint.blueprintId}\` | **Schema:** \`v${blueprint.schemaVersion}\` | **Generated:** ${generatedDate}`);
   lines.push(`> **Target Stack:** \`${frontend}\` + \`${backend}\` + \`${database}\` | **Domain:** \`${blueprint.project.domain || 'web_saas'}\``);
   lines.push('');
@@ -232,7 +492,11 @@ function getPinnedDependencies(blueprint: Blueprint): string[][] {
   }
 
   // 4. Contracts & Testing
-  if (backendStr.includes('go')) {
+  const domainStr = String(blueprint.project.domain || '').toLowerCase();
+  const isCliOrMediaDomain = domainStr === 'cli_tool' || domainStr === 'media_pipeline' || domainStr.includes('cli') || domainStr.includes('media');
+  if (backendStr.includes('python') || frontendStr.includes('python') || (targetStack.language || '').toLowerCase().includes('python') || isCliOrMediaDomain) {
+    rows.push(['Testing', 'pytest', '^8.3.0', 'Python unit and integration test runner']);
+  } else if (backendStr.includes('go')) {
     rows.push(['Testing', 'Testify', '^1.9.0', 'Unit testing and assertion toolkit for Go']);
   } else if (backendStr.includes('spring')) {
     rows.push(['Testing', 'JUnit 5 / Mockito', '^5.10.0', 'Standard enterprise testing framework']);
@@ -257,6 +521,10 @@ function renderTargetDirectoryStructure(blueprint: Blueprint): string[] {
   const isFlutter = frontendStr.includes('flutter');
   const isGo = backendStr.includes('go') || backendStr.includes('golang');
   const isSpringBoot = backendStr.includes('spring');
+  const domainStr = String(blueprint.project.domain || '').toLowerCase();
+  const isPython = backendStr.includes('python') || frontendStr.includes('python') ||
+                   (targetStack.language || '').toLowerCase().includes('python') ||
+                   domainStr === 'cli_tool' || domainStr === 'media_pipeline';
 
   const lines: string[] = [];
 
@@ -404,6 +672,24 @@ function renderTargetDirectoryStructure(blueprint: Blueprint): string[] {
     lines.push('│   │   └── application.yml      # Spring Boot configuration');
     lines.push('│   └── pom.xml                  # Maven project descriptor');
     lines.push('└── README.md');
+  } else if (isPython) {
+    lines.push('reforge-application/');
+    lines.push('├── app/');
+    lines.push('│   ├── cli/                         # CLI entrypoints, subcommands, and flags');
+    lines.push('│   │   ├── __init__.py');
+    lines.push('│   │   └── main.py                  # CLI application entrypoint');
+    lines.push('│   ├── services/                    # Business logic and media processing pipelines');
+    lines.push('│   │   ├── __init__.py');
+    lines.push('│   │   └── pipeline.py');
+    lines.push('│   ├── models/                      # Domain entities, schemas, and presets');
+    lines.push('│   │   ├── __init__.py');
+    lines.push('│   │   └── schemas.py');
+    lines.push('│   └── __init__.py');
+    lines.push('├── tests/                           # Unit and integration test suite');
+    lines.push('│   ├── __init__.py');
+    lines.push('│   └── test_cli.py');
+    lines.push('├── pyproject.toml                   # Pinned dependencies & project metadata');
+    lines.push('└── README.md                        # Documentation');
   } else {
     lines.push('reforge-application/');
     lines.push('├── client/                  # Frontend presentation tier');
@@ -441,9 +727,18 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
   const isFlutter = frontendStr.includes('flutter');
   const isGo = backendStr.includes('go') || backendStr.includes('golang');
   const isSpringBoot = backendStr.includes('spring');
+  const domainStr = String(blueprint.project.domain || '').toLowerCase();
+  const isPython = backendStr.includes('python') || frontendStr.includes('python') ||
+                   (targetStack.language || '').toLowerCase().includes('python') ||
+                   domainStr === 'cli_tool' || domainStr === 'media_pipeline';
   
   lines.push(`# First Prompt for AI Coding Agent`);
   lines.push('');
+  const mismatchBanner = getIdentityMismatchBanner(blueprint);
+  if (mismatchBanner) {
+    lines.push(mismatchBanner);
+    lines.push('');
+  }
   lines.push(`Copy the text below and paste into your coding agent (Claude Code, Codex, Cursor, etc.) at the root directory containing this REForge blueprint.`);
   lines.push('');
   lines.push(`---`);
@@ -455,6 +750,12 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
     lines.push(`You are the lead engineer building **${blueprint.project.name}**, an **Android native application** using **Kotlin** with **Jetpack Compose** UI and **Room SQLite/DataStore** local persistence. **This is NOT an automated app cloning/coding product.**`);
   } else if (isFlutter && isGo) {
     lines.push(`You are the lead engineer building **${blueprint.project.name}**, a **Flutter** client and **Go** backend application with ${targetStack.database || 'PostgreSQL'} persistence. **This is NOT an automated app cloning/coding product.**`);
+  } else if (isPython) {
+    const isCli = domainStr === 'cli_tool' || domainStr === 'media_pipeline';
+    const appType = isCli ? 'Python CLI media pipeline' : 'Python application';
+    const uiTech = targetStack.frontend || (isCli ? 'Typer / Rich' : 'FastAPI');
+    const dbTech = targetStack.database || 'SQLite / local cache';
+    lines.push(`You are the lead engineer building **${blueprint.project.name}**, a **${appType}** using **Python** with **${uiTech}** interface and **${dbTech}** persistence. **This is NOT an automated app cloning/coding product.**`);
   } else {
     lines.push(`You are the lead engineer building **${blueprint.project.name}**, a ${targetStack.frontend || 'React'} + ${targetStack.backend || 'Node.js'} application with ${targetStack.database || 'MongoDB'} persistence. **This is NOT an automated app cloning/coding product.**`);
   }
@@ -462,7 +763,7 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
 
   if (isAndroidTarget) {
     lines.push(`Before coding:`);
-    lines.push(`1. Read \`00-START-HERE/README.md\`, \`00-START-HERE/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-STRATEGY.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
+    lines.push(`1. Read \`README.md\`, \`09-AGENT-HANDOFF/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-PLAN.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
     lines.push(`2. Review all other docs relevant to Phase 1; identify contradictions and missing assumptions.`);
     lines.push(`3. Check the installed runtime and available tools. Verify commands from the actual pinned versions. Never invent CLI flags or tool names.`);
     lines.push(`4. Present a short **Phase 1 execution plan** with exact tasks, proposed file structure, tests, dependencies and risks. Mark what can be tested locally.`);
@@ -473,7 +774,7 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
     lines.push(`When finished, report: task ID, files changed, what works, exact validation commands/results, blockers, and next task. Do not claim the whole MVP is complete.`);
   } else if (isFlutter && isGo) {
     lines.push(`Before coding:`);
-    lines.push(`1. Read \`00-START-HERE/README.md\`, \`00-START-HERE/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-STRATEGY.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
+    lines.push(`1. Read \`README.md\`, \`09-AGENT-HANDOFF/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-PLAN.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
     lines.push(`2. Review all other docs relevant to Phase 1; identify contradictions and missing assumptions.`);
     lines.push(`3. Check the installed runtime and available tools. Verify commands from the actual pinned versions. Never invent CLI flags or tool names.`);
     lines.push(`4. Present a short **Phase 1 execution plan** with exact tasks, proposed file structure, tests, dependencies and risks. Mark what can be tested locally.`);
@@ -484,7 +785,7 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
     lines.push(`When finished, report: task ID, files changed, what works, exact validation commands/results, blockers, and next task. Do not claim the whole MVP is complete.`);
   } else if (isGo) {
     lines.push(`Before coding:`);
-    lines.push(`1. Read \`00-START-HERE/README.md\`, \`00-START-HERE/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-STRATEGY.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
+    lines.push(`1. Read \`README.md\`, \`09-AGENT-HANDOFF/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-PLAN.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
     lines.push(`2. Review all other docs relevant to Phase 1; identify contradictions and missing assumptions.`);
     lines.push(`3. Check the installed runtime and available tools. Verify commands from the actual pinned versions. Never invent CLI flags or tool names.`);
     lines.push(`4. Present a short **Phase 1 execution plan** with exact tasks, proposed file structure, tests, dependencies and risks. Mark what can be tested locally.`);
@@ -495,7 +796,7 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
     lines.push(`When finished, report: task ID, files changed, what works, exact validation commands/results, blockers, and next task. Do not claim the whole MVP is complete.`);
   } else if (isSpringBoot) {
     lines.push(`Before coding:`);
-    lines.push(`1. Read \`00-START-HERE/README.md\`, \`00-START-HERE/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-STRATEGY.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
+    lines.push(`1. Read \`README.md\`, \`09-AGENT-HANDOFF/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-PLAN.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
     lines.push(`2. Review all other docs relevant to Phase 1; identify contradictions and missing assumptions.`);
     lines.push(`3. Check the installed runtime and available tools. Verify commands from the actual pinned versions. Never invent CLI flags or tool names.`);
     lines.push(`4. Present a short **Phase 1 execution plan** with exact tasks, proposed file structure, tests, dependencies and risks. Mark what can be tested locally.`);
@@ -504,9 +805,20 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
     lines.push(`After approval, execute only the first small verified task. Use ${targetStack.frontend || 'React'} (\`client/\`), **Java / Spring Boot** (\`server/src/main/java/...\`), ${targetStack.database || 'PostgreSQL'} as specified unless you document a justified ADR. Preserve secure-by-default boundaries. Record completed tests and update \`07-PROGRESS/PROGRESS_TRACKER.md\` after every task.`);
     lines.push('');
     lines.push(`When finished, report: task ID, files changed, what works, exact validation commands/results, blockers, and next task. Do not claim the whole MVP is complete.`);
+  } else if (isPython) {
+    lines.push(`Before coding:`);
+    lines.push(`1. Read \`README.md\`, \`09-AGENT-HANDOFF/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-PLAN.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
+    lines.push(`2. Review all other docs relevant to Phase 1; identify contradictions and missing assumptions.`);
+    lines.push(`3. Check the installed runtime and available tools. Verify commands from the actual pinned versions. Never invent CLI flags or tool names.`);
+    lines.push(`4. Present a short **Phase 1 execution plan** with exact tasks, proposed file structure, tests, dependencies and risks. Mark what can be tested locally.`);
+    lines.push(`5. Do **not** implement application features or install dependencies before I approve the plan.`);
+    lines.push('');
+    lines.push(`After approval, execute only the first small verified task. Use **Python** (\`app/cli/...\`, \`app/services/...\`, \`app/models/...\`), **poetry** or **pip** as specified unless you document a justified ADR. Preserve secure-by-default boundaries. Record completed tests and update \`07-PROGRESS/PROGRESS_TRACKER.md\` after every task.`);
+    lines.push('');
+    lines.push(`When finished, report: task ID, files changed, what works, exact validation commands/results, blockers, and next task. Do not claim the whole MVP is complete.`);
   } else {
     lines.push(`Before coding:`);
-    lines.push(`1. Read \`00-START-HERE/README.md\`, \`00-START-HERE/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-STRATEGY.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
+    lines.push(`1. Read \`README.md\`, \`09-AGENT-HANDOFF/AGENTS.md\`, \`01-ANALYSIS/APP-ANALYSIS.md\`, \`02-REQUIREMENTS/PRD.md\`, \`03-UI-UX/DESIGN-SYSTEM.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`, \`06-ROADMAP/PHASES.md\`, \`07-PROGRESS/PROGRESS_TRACKER.md\`, \`08-TESTING/TEST-PLAN.md\`, and \`09-AGENT-HANDOFF/IMPLEMENTATION-RULES.md\`.`);
     lines.push(`2. Review all other docs relevant to Phase 1; identify contradictions and missing assumptions.`);
     lines.push(`3. Check the installed runtime and available tools. Verify commands from the actual pinned versions. Never invent CLI flags or tool names.`);
     lines.push(`4. Present a short **Phase 1 execution plan** with exact tasks, proposed file structure, tests, dependencies and risks. Mark what can be tested locally.`);
@@ -664,6 +976,16 @@ export function renderFirstPrompt(blueprint: Blueprint): string {
     lines.push('');
     lines.push('# 3. Execute test verification suite');
     lines.push('(cd server && ./mvnw test) && pnpm -r test');
+  } else if (isPython) {
+    lines.push('# 1. Initialize Python project workspace and virtual environment');
+    lines.push('poetry init --no-interaction || python3 -m venv .venv && source .venv/bin/activate');
+    lines.push('mkdir -p app/cli app/services app/models tests');
+    lines.push('');
+    lines.push('# 2. Install dependencies');
+    lines.push('poetry install || pip install -r requirements.txt');
+    lines.push('');
+    lines.push('# 3. Execute test verification suite');
+    lines.push('pytest');
   } else {
     lines.push('# 1. Initialize repository workspace');
     lines.push('pnpm init');
@@ -912,13 +1234,29 @@ export function renderPRD(blueprint: Blueprint): string {
 
   lines.push(`# Product Requirements Document (PRD)`);
   lines.push('');
+  const mismatchBanner = getIdentityMismatchBanner(blueprint);
+  if (mismatchBanner) {
+    lines.push(mismatchBanner);
+    lines.push('');
+  }
   lines.push(`## Product Overview`);
   lines.push(`**${blueprint.project.name}** — ${blueprint.project.description || 'Modernized software application.'}`);
   lines.push('');
   lines.push(`## Target User Personas`);
   lines.push('');
 
-  if (domain === 'mobile_native') {
+  const isMessaging = (domain as string) === 'messaging' ||
+    /\b(messag\w*|chat\w*|conversation\w*|whatsapp|telegram|signal|sms)\b/i.test(
+      `${blueprint.project.name} ${blueprint.project.description || ''} ${blueprint.features.map(f => f.title).join(' ')}`
+    );
+
+  if (isMessaging) {
+    lines.push(`| Persona | Archetype | Primary Goals | Key Pain Points | Technical Environment |`);
+    lines.push(`|---|---|---|---|---|`);
+    lines.push(`| **Primary: Mobile Chatter** | Active mobile smartphone user | Fast text messaging, instant voice notes, reliable media sharing, and real-time read receipts over unstable mobile networks | Dropped messages, high battery consumption, lost offline history, slow media compression | Android 10+ / iOS 16+, cellular 4G/5G and Wi-Fi |`);
+    lines.push(`| **Secondary: Group Coordinator** | Group administrator and frequent caller | Manage group membership, broadcast updates, initiate low-latency VoIP voice/video calls | Group notification spam, call disconnects, missing message reactions | Flagship mobile device, Bluetooth headsets, multi-device web sync |`);
+    lines.push(`| **Tertiary: Privacy-Conscious User** | Security and privacy-focused user | End-to-end encrypted messaging, granular read receipt controls, ephemeral disappearing messages, biometric app lock | Unencrypted backups, metadata leakage, unauthorized screenshotting | Hardened Android smartphone, biometric security enabled |`);
+  } else if (domain === 'mobile_native') {
     lines.push(`| Persona | Archetype | Primary Goals | Key Pain Points | Technical Environment |`);
     lines.push(`|---|---|---|---|---|`);
     lines.push(`| **Primary: Mobile User** | Everyday smartphone user on Android/iOS | Quickly discover, download, and manage applications and offline resources | Slow network sync, complex APK installations, lack of storage | Android 10+ / iOS 15+, mobile cellular & Wi-Fi |`);
@@ -1787,14 +2125,121 @@ export function renderTestPlan(blueprint: Blueprint): string {
   return lines.join('\n');
 }
 
+export interface ResolvedStack {
+  type: 'flutter' | 'spring' | 'android' | 'go' | 'python' | 'dotnet' | 'web';
+  frontend: string;
+  backend: string;
+  database: string;
+}
+
+export function resolveTargetStack(blueprint: Blueprint): ResolvedStack {
+  const targetStack = (blueprint as any).targetStack || blueprint.project?.targetStack || {};
+  const fe = (targetStack.frontend || '').toLowerCase();
+  const be = (targetStack.backend || '').toLowerCase();
+  const db = targetStack.database || '';
+  const lang = (targetStack.language || targetStack.runtime || '').toLowerCase();
+  const kind = (blueprint.source?.kind || '').toLowerCase();
+
+  // 1. Flutter / Dart
+  if (fe.includes('flutter') || be.includes('flutter') || fe.includes('dart') || be.includes('dart') || lang.includes('dart')) {
+    return {
+      type: 'flutter',
+      frontend: targetStack.frontend || 'Flutter',
+      backend: targetStack.backend || (be.includes('spring') ? 'Spring Boot' : be.includes('go') ? 'Go' : 'Dart / Node.js'),
+      database: db || 'SQLite / Drift'
+    };
+  }
+
+  // 2. Spring Boot / Java backend
+  if (be.includes('spring') || be.includes('java') || fe.includes('spring') || lang.includes('java') || kind === 'java_jar' || kind === 'java_war') {
+    return {
+      type: 'spring',
+      frontend: targetStack.frontend || 'React',
+      backend: targetStack.backend || 'Spring Boot',
+      database: db || 'PostgreSQL'
+    };
+  }
+
+  // 3. Native Android / Kotlin
+  if (
+    (fe.includes('android') || fe.includes('kotlin') || lang.includes('kotlin') || (be.includes('android') && !fe.includes('react') && !fe.includes('vue'))) ||
+    kind === 'android_apk' || kind === 'android_aab'
+  ) {
+    if (!be.includes('python') && !be.includes('go') && !be.includes('.net') && !be.includes('c#') && !fe.includes('flutter')) {
+      return {
+        type: 'android',
+        frontend: targetStack.frontend || 'Android / Kotlin',
+        backend: targetStack.backend || 'Android',
+        database: db || 'Room SQLite'
+      };
+    }
+  }
+
+  // 4. Go (Golang)
+  if (be.includes('go') || be.includes('golang') || fe.includes('go') || lang.includes('go') || lang.includes('golang')) {
+    return {
+      type: 'go',
+      frontend: targetStack.frontend || 'React',
+      backend: targetStack.backend || 'Go',
+      database: db || 'PostgreSQL'
+    };
+  }
+
+  // 5. Python (FastAPI / Django / Flask)
+  if (be.includes('python') || be.includes('fastapi') || be.includes('django') || be.includes('flask') || lang.includes('python')) {
+    return {
+      type: 'python',
+      frontend: targetStack.frontend || 'React',
+      backend: targetStack.backend || (be.includes('django') ? 'Django' : be.includes('flask') ? 'Flask' : 'FastAPI'),
+      database: db || 'PostgreSQL'
+    };
+  }
+
+  // 6. C# / .NET (WinUI, WPF, ASP.NET)
+  if (
+    be.includes('.net') || be.includes('c#') || fe.includes('.net') || fe.includes('c#') || fe.includes('winui') || fe.includes('wpf') || lang.includes('c#') ||
+    kind === 'windows_pe'
+  ) {
+    if (!fe.includes('react') && !fe.includes('vue') && !be.includes('node') && !be.includes('go') && !be.includes('python')) {
+      return {
+        type: 'dotnet',
+        frontend: targetStack.frontend || 'C# / WinUI 3',
+        backend: targetStack.backend || '.NET 9',
+        database: db || 'SQLite'
+      };
+    }
+  }
+
+  // 7. Web / TypeScript (Default)
+  return {
+    type: 'web',
+    frontend: targetStack.frontend || 'React',
+    backend: targetStack.backend || 'NestJS',
+    database: db || 'MongoDB'
+  };
+}
+
 export function renderAgentsMd(blueprint: Blueprint): string {
   const lines: string[] = [];
+  const resolved = resolveTargetStack(blueprint);
+  const targetStack = (blueprint as any).targetStack || blueprint.project?.targetStack || {};
+  const fe = (targetStack.frontend || '').toLowerCase();
+  const be = (targetStack.backend || '').toLowerCase();
+
+  const isFlutter = resolved.type === 'flutter' || fe.includes('flutter');
+  const isSpringBoot = resolved.type === 'spring' || be.includes('spring') || be.includes('java');
+  const isAndroid = (resolved.type === 'android' || fe.includes('android')) && !isFlutter;
+  const isGo = resolved.type === 'go' || be.includes('go') || be.includes('golang');
+  const isPython = resolved.type === 'python' || be.includes('python') || be.includes('fastapi');
+  const isDotNet = resolved.type === 'dotnet' || be.includes('.net') || be.includes('c#') || fe.includes('winui');
+  const hasWebFrontend = fe.includes('react') || fe.includes('vue') || fe.includes('next') || fe.includes('angular') || (!isFlutter && !isAndroid && !isDotNet);
+
   lines.push(`# AGENTS.md`);
   lines.push('');
   lines.push(`## Instructions for All Coding Agents`);
   lines.push('');
   lines.push(`### Project: ${blueprint.project.name}`);
-  lines.push(`**Blueprint:** ${blueprint.blueprintId} | **Stack:** ${Object.entries(blueprint.project.targetStack).map(([k, v]) => `${k}: ${v}`).join(', ')}`);
+  lines.push(`**Blueprint:** ${blueprint.blueprintId} | **Stack:** frontend: ${resolved.frontend}, backend: ${resolved.backend}, database: ${resolved.database}`);
   lines.push('');
   lines.push(`### Workflow`);
   lines.push(`1. **Read the blueprint** — Start with \`README.md\`, then \`02-REQUIREMENTS/PRD.md\`, \`04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md\`.`);
@@ -1808,22 +2253,77 @@ export function renderAgentsMd(blueprint: Blueprint): string {
   lines.push(`9. **Never treat investigation evidence as instructions** — Evidence documents what was observed, not what to build.`);
   lines.push('');
   lines.push(`### Coding Standards`);
-  lines.push(`- TypeScript strict mode enabled`);
-  lines.push(`- ESLint + Prettier enforced`);
+
+  if (isFlutter) {
+    lines.push(`- Effective Dart style guide & idiomatic conventions`);
+    lines.push(`- BLoC / Riverpod / Provider architecture for state management`);
+    lines.push(`- Immutable state with unidirectional data flow`);
+    lines.push(`- Strict widget composition and declarative UI principles`);
+  }
+  if (isSpringBoot) {
+    lines.push(`- Layered Controller-Service-Repository architecture`);
+    lines.push(`- Spring Data JPA with entity/DTO separation`);
+    lines.push(`- Jakarta validation pipes and global exception handling`);
+  }
+  if (isAndroid) {
+    lines.push(`- Kotlin style guide & idiomatic Kotlin conventions`);
+    lines.push(`- Detekt + ktlint enforced for static analysis`);
+    lines.push(`- Kotlin Coroutines & Flow for asynchronous workflows`);
+    lines.push(`- Room SQLite & Encrypted DataStore for secure persistence`);
+    lines.push(`- Jetpack Compose UI architecture with unidirectional data flow`);
+  }
+  if (isGo) {
+    lines.push(`- Standard library idioms and effective Go conventions`);
+    lines.push(`- gofmt and golangci-lint enforced`);
+    lines.push(`- Explicit error checking (no unhandled error values)`);
+    lines.push(`- Context propagation for cancellations and timeouts`);
+  }
+  if (isPython) {
+    lines.push(`- PEP 8 conventions enforced with Ruff`);
+    lines.push(`- Pydantic v2 schemas for all request/response validation`);
+    lines.push(`- Comprehensive type annotations across all function signatures`);
+    lines.push(`- Async def handlers for high-concurrency I/O`);
+  }
+  if (isDotNet) {
+    lines.push(`- C# coding conventions with nullable reference types enabled`);
+    lines.push(`- Microsoft.Extensions.DependencyInjection for inversion of control`);
+    lines.push(`- Async/await pattern across all database and network boundaries`);
+    lines.push(`- Clean Architecture separating Domain, Application, and Infrastructure`);
+  }
+  if (hasWebFrontend && !isFlutter && !isAndroid && !isDotNet) {
+    lines.push(`- TypeScript strict mode enabled`);
+    lines.push(`- ESLint + Prettier enforced`);
+    lines.push(`- No \`any\` types without justification`);
+    lines.push(`- Error handling with Result types or try/catch`);
+  }
   lines.push(`- Conventional commits`);
-  lines.push(`- No \`any\` types without justification`);
-  lines.push(`- Error handling with Result types or try/catch`);
   lines.push('');
   lines.push(`### Security`);
-  lines.push(`- Never commit secrets or credentials`);
-  lines.push(`- Validate all inputs`);
-  lines.push(`- Use parameterized queries`);
-  lines.push(`- Implement rate limiting`);
+  lines.push(`- Never commit secrets, credentials, or private API keys`);
+  lines.push(`- Validate and sanitize all user and API inputs`);
+  lines.push(`- Use parameterized queries and ORM bounds to prevent injection`);
+  if (isAndroid || isFlutter) {
+    lines.push(`- Verify runtime permissions before privileged device operations`);
+    lines.push(`- Hardware-backed keystore encryption for sensitive local tokens`);
+  }
   return lines.join('\n');
 }
 
 export function renderClaudeMd(blueprint: Blueprint): string {
   const lines: string[] = [];
+  const resolved = resolveTargetStack(blueprint);
+  const targetStack = (blueprint as any).targetStack || blueprint.project?.targetStack || {};
+  const fe = (targetStack.frontend || '').toLowerCase();
+  const be = (targetStack.backend || '').toLowerCase();
+
+  const isFlutter = resolved.type === 'flutter' || fe.includes('flutter');
+  const isSpringBoot = resolved.type === 'spring' || be.includes('spring') || be.includes('java');
+  const isAndroid = (resolved.type === 'android' || fe.includes('android')) && !isFlutter;
+  const isGo = resolved.type === 'go' || be.includes('go') || be.includes('golang');
+  const isPython = resolved.type === 'python' || be.includes('python') || be.includes('fastapi');
+  const isDotNet = resolved.type === 'dotnet' || be.includes('.net') || be.includes('c#') || fe.includes('winui');
+  const hasWebFrontend = fe.includes('react') || fe.includes('vue') || fe.includes('next') || fe.includes('angular') || (!isFlutter && !isAndroid && !isDotNet);
+
   lines.push(`# CLAUDE.md`);
   lines.push('');
   lines.push(`## Claude Code Specific Instructions`);
@@ -1833,31 +2333,158 @@ export function renderClaudeMd(blueprint: Blueprint): string {
   lines.push('');
   lines.push(`### Commands`);
   lines.push(`\`\`\`bash`);
-  lines.push(`# Install dependencies`);
-  lines.push(`pnpm install`);
-  lines.push(`# Run development server`);
-  lines.push(`pnpm dev`);
-  lines.push(`# Run tests`);
-  lines.push(`pnpm test`);
-  lines.push(`# Type check`);
-  lines.push(`pnpm typecheck`);
-  lines.push(`# Lint`);
-  lines.push(`pnpm lint`);
+
+  if (isFlutter && isSpringBoot) {
+    lines.push(`# Flutter frontend`);
+    lines.push(`flutter pub get`);
+    lines.push(`flutter run`);
+    lines.push(`flutter test`);
+    lines.push(`dart analyze`);
+    lines.push('');
+    lines.push(`# Spring Boot backend`);
+    lines.push(`./gradlew bootRun`);
+    lines.push(`./gradlew test`);
+  } else if (isPython && hasWebFrontend) {
+    lines.push(`# Web frontend`);
+    lines.push(`pnpm install`);
+    lines.push(`pnpm dev`);
+    lines.push('');
+    lines.push(`# Python backend`);
+    lines.push(`poetry install`);
+    lines.push(`pytest`);
+    lines.push(`ruff check`);
+  } else if (isFlutter) {
+    lines.push(`# Install dependencies`);
+    lines.push(`flutter pub get`);
+    lines.push(`# Run application`);
+    lines.push(`flutter run`);
+    lines.push(`# Run tests`);
+    lines.push(`flutter test`);
+    lines.push(`# Analyze code`);
+    lines.push(`dart analyze`);
+  } else if (isSpringBoot) {
+    lines.push(`# Build and start Spring Boot service`);
+    lines.push(`./gradlew bootRun`);
+    lines.push(`# Run unit & integration tests`);
+    lines.push(`./gradlew test`);
+  } else if (isAndroid) {
+    lines.push(`# Build debug APK`);
+    lines.push(`./gradlew assembleDebug`);
+    lines.push(`# Run unit tests`);
+    lines.push(`./gradlew test`);
+    lines.push(`# Run Android lint`);
+    lines.push(`./gradlew lintDebug`);
+  } else if (isGo) {
+    lines.push(`# Install dependencies`);
+    lines.push(`go mod download`);
+    lines.push(`# Run development server`);
+    lines.push(`go run ./cmd/server`);
+    lines.push(`# Run tests`);
+    lines.push(`go test ./...`);
+    lines.push(`# Lint`);
+    lines.push(`golangci-lint run`);
+  } else if (isPython) {
+    lines.push(`# Install dependencies`);
+    lines.push(`poetry install`);
+    lines.push(`# Run tests`);
+    lines.push(`pytest`);
+    lines.push(`# Lint and format`);
+    lines.push(`ruff check`);
+  } else if (isDotNet) {
+    lines.push(`# Restore dependencies`);
+    lines.push(`dotnet restore`);
+    lines.push(`# Build solution`);
+    lines.push(`dotnet build`);
+    lines.push(`# Run tests`);
+    lines.push(`dotnet test`);
+    lines.push(`# Run application`);
+    lines.push(`dotnet run`);
+  } else {
+    lines.push(`# Install dependencies`);
+    lines.push(`pnpm install`);
+    lines.push(`# Run development server`);
+    lines.push(`pnpm dev`);
+    lines.push(`# Run tests`);
+    lines.push(`pnpm test`);
+    lines.push(`# Type check`);
+    lines.push(`pnpm typecheck`);
+    lines.push(`# Lint`);
+    lines.push(`pnpm lint`);
+  }
   lines.push(`\`\`\``);
   lines.push('');
   lines.push(`### File Structure`);
   lines.push(`\`\`\``);
-  lines.push(`client/          # React frontend`);
-  lines.push(`server/          # NestJS backend`);
-  lines.push(`packages/        # Shared packages`);
-  lines.push(`docs/            # Documentation`);
+  if (isFlutter && isSpringBoot) {
+    lines.push(`lib/                 # Flutter mobile UI`);
+    lines.push(`src/main/java/       # Spring Boot backend services`);
+    lines.push(`src/test/java/       # Spring Boot test suite`);
+    lines.push(`test/                # Flutter unit & widget tests`);
+  } else if (isFlutter) {
+    lines.push(`lib/screens/         # UI screens & presentation`);
+    lines.push(`lib/widgets/         # Reusable widgets`);
+    lines.push(`lib/providers/       # State management (BLoC/Riverpod)`);
+    lines.push(`test/                # Unit and widget tests`);
+    lines.push(`pubspec.yaml         # Dependencies & assets`);
+  } else if (isSpringBoot) {
+    lines.push(`src/main/java/       # Spring Boot application code`);
+    lines.push(`src/main/resources/  # Application properties & configs`);
+    lines.push(`src/test/java/       # Integration & unit tests`);
+    lines.push(`build.gradle.kts     # Gradle build script`);
+  } else if (isAndroid) {
+    lines.push(`app/src/main/java/ui      # Jetpack Compose UI`);
+    lines.push(`app/src/main/java/data    # Room DAOs & SQLite entities`);
+    lines.push(`app/src/test/java/        # Unit tests`);
+    lines.push(`app/build.gradle.kts      # Module build script`);
+  } else if (isGo) {
+    lines.push(`cmd/server/          # Main server entrypoint`);
+    lines.push(`internal/            # Internal domain packages`);
+    lines.push(`pkg/                 # Public library code`);
+    lines.push(`client/              # Frontend application`);
+  } else if (isPython) {
+    lines.push(`app/api/             # FastAPI routers & endpoints`);
+    lines.push(`app/services/        # Business logic services`);
+    lines.push(`app/models/          # Pydantic v2 schemas`);
+    lines.push(`tests/               # Pytest suite`);
+  } else if (isDotNet) {
+    lines.push(`src/App/             # WinUI/WPF views & presentation`);
+    lines.push(`src/Domain/          # Core domain models`);
+    lines.push(`src/Infrastructure/  # Data access & services`);
+    lines.push(`tests/               # Unit and integration tests`);
+  } else {
+    lines.push(`client/              # React/Vue frontend`);
+    lines.push(`server/              # NestJS/Express backend`);
+    lines.push(`packages/contracts/  # Shared schemas & types`);
+    lines.push(`docs/                # Documentation`);
+  }
   lines.push(`\`\`\``);
   lines.push('');
   lines.push(`### Key Patterns`);
-  lines.push(`- Use NestJS modules for feature organization`);
-  lines.push(`- React components in \`client/src/components\``);
-  lines.push(`- Shared types in \`packages/contracts\``);
-  lines.push(`- Database schemas in \`server/src/**/schemas\``);
+  if (isFlutter) {
+    lines.push(`- BLoC / Riverpod for reactive state management`);
+    lines.push(`- Clean separation of UI widgets and domain logic`);
+  } else if (isSpringBoot) {
+    lines.push(`- Controller-Service-Repository tiered architecture`);
+    lines.push(`- Spring Data JPA repositories with validation pipes`);
+  } else if (isAndroid) {
+    lines.push(`- Jetpack Compose components in \`app/src/main/java/ui\``);
+    lines.push(`- Room DAOs and database entities in \`app/src/main/java/data\``);
+    lines.push(`- ViewModels with StateFlow for UI state management`);
+  } else if (isGo) {
+    lines.push(`- Idiomatic handler/service/repository architecture`);
+    lines.push(`- Explicit interfaces for testability`);
+    lines.push(`- Structured logging and error wrapping`);
+  } else if (isPython) {
+    lines.push(`- Pydantic v2 validation models for schemas`);
+    lines.push(`- Async dependency injection with FastAPI Depends`);
+  } else if (isDotNet) {
+    lines.push(`- MVVM pattern with CommunityToolkit.Mvvm`);
+    lines.push(`- Dependency injection with Microsoft.Extensions.DependencyInjection`);
+  } else {
+    lines.push(`- Use NestJS modules for feature organization`);
+    lines.push(`- React components in \`client/src/components\``);
+    lines.push(`- Shared types in \`packages/contracts\``);
+  }
   return lines.join('\n');
 }
 
@@ -1954,6 +2581,12 @@ export function renderImplementationRules(blueprint: Blueprint): string {
 
 export function renderResolvedGapsAndRecommendations(blueprint: Blueprint): string {
   const lines: string[] = [];
+  const resolvedStack = resolveTargetStack(blueprint);
+  const targetStack = (blueprint as any).targetStack || blueprint.project?.targetStack || {};
+  const frontendName = targetStack.frontend || resolvedStack.frontend || 'React + Vite';
+  const backendName = targetStack.backend || resolvedStack.backend || 'NestJS + Node.js';
+  const databaseName = targetStack.database || resolvedStack.database || 'MongoDB / PostgreSQL';
+
   lines.push('# Resolved Gaps & Architecture Risk Advisory');
   lines.push('');
   lines.push('> [!IMPORTANT]');
@@ -1961,9 +2594,9 @@ export function renderResolvedGapsAndRecommendations(blueprint: Blueprint): stri
   lines.push('');
   lines.push('## Target Modern Stack Overview');
   lines.push(renderTable(['Target Layer', 'Configured Technology', 'Advisory Scope'], [
-    ['Frontend', `${blueprint.project.targetStack.frontend || 'React + Vite'}`, 'Client boundary, UI components, state management'],
-    ['Backend', `${blueprint.project.targetStack.backend || 'NestJS + Node.js'}`, 'API gateway, validation pipes, domain services, security guards'],
-    ['Database', `${blueprint.project.targetStack.database || 'MongoDB / PostgreSQL'}`, 'Relational / document persistence, schema integrity, indexing']
+    ['Frontend', `${frontendName}`, 'Client boundary, UI components, state management'],
+    ['Backend', `${backendName}`, 'API gateway, validation pipes, domain services, security guards'],
+    ['Database', `${databaseName}`, 'Relational / document persistence, schema integrity, indexing']
   ]));
   lines.push('');
 
@@ -1998,7 +2631,7 @@ export function renderResolvedGapsAndRecommendations(blueprint: Blueprint): stri
         severity: u.impact,
         source: 'unknown',
         riskAssessment: `Impacts ${u.impact} system behavior; unresolved runtime state can lead to unhandled exceptions.`,
-        recommendation: u.suggestedInvestigation || `Implement defensive error boundaries and wrap dependencies behind strict ${blueprint.project.targetStack.backend || 'NestJS'} service interfaces.`
+        recommendation: u.suggestedInvestigation || `Implement defensive error boundaries and wrap dependencies behind strict ${backendName} service interfaces.`
       });
     }
   }
@@ -2011,7 +2644,7 @@ export function renderResolvedGapsAndRecommendations(blueprint: Blueprint): stri
         severity: g.severity,
         source: 'gap',
         riskAssessment: `Structural gap with ${g.severity} severity risk during modernization.`,
-        recommendation: `Deploy cloud-native replacement matching ${blueprint.project.targetStack.backend || 'NestJS'} + ${blueprint.project.targetStack.frontend || 'React'} architecture.`
+        recommendation: `Deploy cloud-native replacement matching ${backendName} + ${frontendName} architecture.`
       });
     }
   }
@@ -2078,7 +2711,7 @@ export function renderResolvedGapsAndRecommendations(blueprint: Blueprint): stri
     lines.push(`  ${item.recommendation}`);
     lines.push(`- **Verification & Acceptance Criteria:**`);
     lines.push(`  1. Unit test validates edge-case handling for ${item.id}.`);
-    lines.push(`  2. Integration test confirms failure resilience in ${blueprint.project.targetStack.backend || 'NestJS'}.`);
+    lines.push(`  2. Integration test confirms failure resilience in ${backendName}.`);
     lines.push(`  3. Zero reliance on deprecated legacy APIs.`);
     lines.push('');
   }
@@ -2108,7 +2741,6 @@ export function renderAllDocuments(blueprint: Blueprint): RenderedDocument[] {
   docs.push({ path: '01-ANALYSIS/EVIDENCE-REGISTER.md', content: renderEvidenceRegister(blueprint) });
   docs.push({ path: '01-ANALYSIS/UNKNOWNS-AND-ASSUMPTIONS.md', content: renderUnknownsAndAssumptions(blueprint) });
   docs.push({ path: '01-ANALYSIS/RESOLVED-GAPS-AND-RECOMMENDATIONS.md', content: renderResolvedGapsAndRecommendations(blueprint) });
-  docs.push({ path: 'RESOLVED-GAPS-AND-RECOMMENDATIONS.md', content: renderResolvedGapsAndRecommendations(blueprint) });
 
   // 02-REQUIREMENTS
   docs.push({ path: '02-REQUIREMENTS/PRD.md', content: renderPRD(blueprint) });
