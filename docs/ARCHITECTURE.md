@@ -113,9 +113,12 @@ source_artifacts
 ├── originalFilename: string
 ├── sizeBytes: number
 ├── sha256: string (indexed)
-├── detectedFormat: 'javascript_bundle' | 'electron_asar' | 'zip_archive' | 'tar_archive' | 'unknown'
+├── detectedFormat: 'javascript_bundle' | 'electron_asar' | 'zip_archive' | 'tar_archive' | 'android_apk' | 'java_jar' | 'windows_pe' | 'debian_package' | 'macos_dmg' | 'unknown'
 ├── status: 'uploaded' | 'validated' | 'rejected' | 'deleted'
-├── storagePath: string
+├── storagePath?: string
+├── storageState: 'stored' | 'purged' (indexed)
+├── purgedAt?: Date
+├── retentionPolicy: 'zero_retention' | 'persistent'
 ├── attestation: AuthorizationAttestation
 └── Compound Index: { ownerId: 1, projectId: 1, createdAt: -1 }
 
@@ -193,3 +196,30 @@ export interface AnalysisAdapter {
 
 - Verified engine version: `rea@6.9.0` with Node.js `22.23.5`.
 - REA processes input files only within isolated worker environments with subprocess bounds (timeout, output buffers, scratch cleanup).
+
+---
+
+## 6. Blueprint Synthesis, Domain Classification & Semantic Quality Gates
+
+ReForge synthesizes implementation-ready engineering blueprints across 10 application formats without inventing domain mechanics or leaking cross-stack technologies.
+
+### 6.1 Domain Classification Architecture
+1. **Target Artifact Domain (`ProjectDomain`):**
+   - `'mobile_native'` | `'game_2d'` | `'desktop_utility'` | `'web_saas'`.
+   - Windows PE, Linux DEB, and macOS DMG packages default to `'desktop_utility'` unless explicit game indicators (`game`, `2d`, `arcade`) are affirmative.
+   - Operating system kernel imports (`kernel32`, `user32`, `gdi32`) are strictly purged from game import heuristics.
+2. **Fine-Grained Universal Domain (`UniversalDomain`):**
+   - Categorizes projects into `'auth'`, `'messaging'`, `'commerce'`, `'productivity'`, `'package_manager'`, `'media_pipeline'`, `'cli_tool'`, `'desktop_utility'`, or `'generic'`.
+   - Controls domain-native synthesis: messaging synthesizes conversation and encryption architectures; desktop utility synthesizes control surfaces, DSP streaming pipelines, user preferences, and preset profile models.
+
+### 6.2 Ephemeral Zero-Retention Storage & Retry Preservation
+- **Immediate Purge:** Upon successful AST analysis and evidence graph persistence to MongoDB, the raw physical binary on disk (`storage/artifacts/<sha256>`) is immediately unlinked (`fs.unlinkSync`), transitioning the artifact state to `purged`.
+- **Retry Preservation:** On non-final BullMQ retry attempts (`attemptsMade < attempts - 1`), unlinking is deferred so that transient worker errors or dev server restarts can retry against the staged file without encountering premature ENOENT errors. Terminal final attempts execute cleanup.
+
+### 6.3 Semantic Quality Gates (V-001 through V-035)
+The `@reforge/blueprint` validator executes 35 architectural validation rules before a blueprint is certified:
+- **Rule V-034 (Messaging Domain Semantic Integrity):** Rejects blueprints where messaging applications are contaminated with video generation entities, CLI endpoints, or uncompacted activity task explosions.
+- **Rule V-035 (Cross-Stack & Domain Architecture Consistency):**
+  - Rejects non-Android targets containing Android-specific technologies (`SoundPool`, `Oboe`, `Room SQLite`, `DataStore`, `Compose`, `SurfaceView`).
+  - Rejects 2D game models (`PlayerProfile`, `MatchStats`, `GameSettings`), game metrics (`kills`/`deaths`), or virtual joystick screens in `desktop_utility`.
+  - Enforces task count sanity (10-35 tasks for desktop utilities).

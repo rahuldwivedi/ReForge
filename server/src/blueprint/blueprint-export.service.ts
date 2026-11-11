@@ -475,6 +475,8 @@ private async createZipArchive(sourceDir: string, zipPath: string, manifest: Exp
       blockers: blueprintDoc.blockers,
       unknowns: blueprintDoc.unknowns,
       gaps: blueprintDoc.gaps,
+      resolvedGaps: (blueprintDoc as any).resolvedGaps || [],
+      aiEnrichment: (blueprintDoc as any).aiEnrichment,
       quality: blueprintDoc.quality as QualityReport,
       generation: blueprintDoc.generation
     };

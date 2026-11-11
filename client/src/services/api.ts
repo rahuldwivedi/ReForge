@@ -201,6 +201,8 @@ export interface Capabilities {
 }
 
 export interface BlueprintSummary {
+  id?: string;
+  _id?: string;
   blueprintId: string;
   revision: number;
   status: string;
@@ -215,6 +217,8 @@ export interface BlueprintSummary {
 }
 
 export interface BlueprintDetail {
+  id?: string;
+  _id?: string;
   blueprintId: string;
   revision: number;
   schemaVersion: string;
@@ -805,8 +809,11 @@ export const api = {
     return res.json();
   },
 
-  async deleteBlueprint(token: string, projectId: string, blueprintId: string): Promise<void> {
-    const res = await fetch(`${API_BASE}/projects/${projectId}/blueprints/${blueprintId}`, {
+  async deleteBlueprint(token: string, projectId: string, blueprintId: string, revision?: number): Promise<void> {
+    const url = revision !== undefined
+      ? `${API_BASE}/projects/${projectId}/blueprints/${blueprintId}?revision=${revision}`
+      : `${API_BASE}/projects/${projectId}/blueprints/${blueprintId}`;
+    const res = await fetch(url, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` }
     });

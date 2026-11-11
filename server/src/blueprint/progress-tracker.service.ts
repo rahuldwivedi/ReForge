@@ -387,6 +387,8 @@ export class ProgressTrackerService {
       blockers: blueprintDoc.blockers,
       unknowns: blueprintDoc.unknowns,
       gaps: blueprintDoc.gaps,
+      resolvedGaps: (blueprintDoc as any).resolvedGaps || [],
+      aiEnrichment: (blueprintDoc as any).aiEnrichment,
       quality: blueprintDoc.quality,
       generation: blueprintDoc.generation
     } as any;

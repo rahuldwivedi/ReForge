@@ -64,6 +64,8 @@ export class PublicBlueprintController {
       blockers: doc.blockers || [],
       unknowns: doc.unknowns || [],
       gaps: doc.gaps || [],
+      resolvedGaps: (doc as any).resolvedGaps || [],
+      aiEnrichment: (doc as any).aiEnrichment,
       quality: doc.quality as any,
       generation: doc.generation
     };

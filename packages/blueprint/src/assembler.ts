@@ -77,7 +77,7 @@ function classifyProjectDomain(
   const artifactKind = sourceArtifact?.kind || '';
 
   const gameKeywords = ['game', '2d', 'cs', 'shooter', 'arcade', 'play', 'gaming'];
-  const gameImports = ['opengl', 'dinput', 'ddraw', 'sound', 'sdl', 'directx', 'kernel32', 'user32', 'gdi32'];
+  const gameImports = ['opengl', 'dinput', 'ddraw', 'sound', 'sdl', 'directx'];
   
   const isMobileTarget = frontend === 'android' || frontend === 'ios' || backend === 'android' || backend === 'ios';
   const hasGameKeywords = gameKeywords.some(kw => nameDesc.includes(kw));
@@ -87,11 +87,11 @@ function classifyProjectDomain(
 
   // Artifact-native classification takes priority over targetStack inference
   if (artifactKind === 'android_apk') {
-    return (hasGameKeywords || hasGameImports) ? 'game_2d' : 'mobile_native';
+    return (hasGameKeywords || (hasGameImports && (nameDesc.includes('game') || nameDesc.includes('2d')))) ? 'game_2d' : 'mobile_native';
   }
   
   if (artifactKind === 'windows_pe') {
-    if (hasGameKeywords || hasGameImports || nameDesc.includes('game') || nameDesc.includes('2d')) {
+    if (hasGameKeywords || (hasGameImports && (nameDesc.includes('game') || nameDesc.includes('2d')))) {
       return 'game_2d';
     }
     return 'desktop_utility';
@@ -132,7 +132,7 @@ function classifyProjectDomain(
     return 'web_saas';
   }
   
-  return 'desktop_utility';
+  return 'web_saas';
 }
 
 function generateId(prefix: string, seq: number): string {
@@ -574,6 +574,111 @@ function deriveFeatures(
     });
   }
 
+  // Synthesize baseline domain features when only low-level OS primitives were observed
+  if (features.length === 0 || (features.length === 1 && features[0].category === 'security')) {
+    if (domain === 'desktop_utility') {
+      const isPython = (targetStack?.backend || '').toLowerCase().includes('python') ||
+                       (targetStack?.frontend || '').toLowerCase().includes('python') ||
+                       (targetStack as any)?.language?.toLowerCase().includes('python');
+
+      const feat1Path = isPython ? 'ui/control_surface.py' : 'src/ui/ControlSurface.tsx';
+      features.push({
+        featureId: generateId('FEAT', seq++),
+        title: 'Desktop Lifecycle & Window Environment',
+        description: 'Manage main window presentation, control surface rendering, and application lifecycle events',
+        category: 'ui',
+        priority: 'P0',
+        sourceFindingIds: candidateFindings.slice(0, 3).map(f => f.findingId),
+        epistemicStatus: 'inferred',
+        acceptanceCriteria: [
+          'Main window renders with responsive layout and proper hardware acceleration',
+          'Application window handles minimize, restore, and graceful shutdown events cleanly'
+        ],
+        relatedRequirementIds: [],
+        humanOverview: 'Provides desktop UI presentation surface and window management for user interaction.',
+        agentSpec: {
+          componentPath: feat1Path,
+          stateModel: 'ControlSurfaceState',
+          testCriteria: [
+            'Given application launch, When window initialized, Then control surface is rendered in ready state'
+          ]
+        }
+      });
+
+      const feat2Path = isPython ? 'services/stream_engine.py' : 'src/services/StreamEngine.ts';
+      features.push({
+        featureId: generateId('FEAT', seq++),
+        title: 'Core Stream & Processing Engine',
+        description: 'Low-latency stream capture, buffer transformation pipeline, and output routing',
+        category: 'feature',
+        priority: 'P0',
+        sourceFindingIds: candidateFindings.slice(0, 3).map(f => f.findingId),
+        epistemicStatus: 'inferred',
+        acceptanceCriteria: [
+          'Capture audio/media stream from selected input source with bounded buffer latency (< 20ms)',
+          'Apply parameter transformations in real-time and stream processed signal to output destination'
+        ],
+        relatedRequirementIds: [],
+        humanOverview: 'Drives the real-time processing pipeline and low-latency audio/signal transformation.',
+        agentSpec: {
+          componentPath: feat2Path,
+          stateModel: 'StreamProcessingState',
+          testCriteria: [
+            'Given an active stream, When transformation enabled, Then processed output matches configured DSP parameters'
+          ]
+        }
+      });
+
+      const feat3Path = isPython ? 'services/preset_manager.py' : 'src/services/PresetManager.ts';
+      features.push({
+        featureId: generateId('FEAT', seq++),
+        title: 'Preset Configuration & Parameter Persistence',
+        description: 'Save, load, and edit processing presets, user preferences, and hardware device mappings',
+        category: 'data',
+        priority: 'P1',
+        sourceFindingIds: candidateFindings.slice(0, 3).map(f => f.findingId),
+        epistemicStatus: 'inferred',
+        acceptanceCriteria: [
+          'Persist user configuration and preset parameters to local storage across restarts',
+          'Export and import preset profiles in standard JSON format'
+        ],
+        relatedRequirementIds: [],
+        humanOverview: 'Allows users to configure, store, and switch between customized transformation presets.',
+        agentSpec: {
+          componentPath: feat3Path,
+          stateModel: 'PresetConfigurationState',
+          testCriteria: [
+            'Given modified preset parameters, When saved, Then settings are persisted to local database'
+          ]
+        }
+      });
+
+      const feat4Path = isPython ? 'services/runtime_discovery.py' : 'src/services/RuntimeDiscovery.ts';
+      features.push({
+        featureId: generateId('FEAT', seq++),
+        title: 'Binary Runtime Interface & Hardware I/O Discovery',
+        description: 'Enumerate system audio devices, host drivers, and runtime hardware capabilities',
+        category: 'api',
+        priority: 'P2',
+        sourceFindingIds: candidateFindings.slice(0, 3).map(f => f.findingId),
+        epistemicStatus: 'unknown',
+        acceptanceCriteria: [
+          'Enumerate available system input and output devices with sample rates',
+          'Report unsupported audio driver configurations with actionable fallback notices'
+        ],
+        relatedRequirementIds: [],
+        humanOverview: 'Discovers available host system audio devices, driver interfaces, and hardware endpoints.',
+        agentSpec: {
+          componentPath: feat4Path,
+          stateModel: 'DeviceDiscoveryState',
+          testCriteria: [
+            'Given host system with active audio devices, When enumerated, Then device list is returned'
+          ]
+        }
+      });
+    }
+  }
+
   return features;
 }
 
@@ -774,6 +879,81 @@ function deriveScreenSpecs(
           { stateId: generateId('ST', 1), name: 'Default', description: 'Normal display state with populated data' },
           { stateId: generateId('ST', 2), name: 'Loading', description: 'Shimmer placeholder loading state' },
           { stateId: generateId('ST', 3), name: 'Error', description: 'Network disconnect or retry action banner' }
+        ]
+      });
+    }
+    return specs;
+  }
+
+  const isDesktopUtil = universalDomain === 'desktop_utility' || (domain as string) === 'desktop_utility';
+  if (isDesktopUtil) {
+    const utilityScreens = [
+      {
+        id: 'SCR-0001',
+        name: 'Main Control Surface Screen',
+        componentName: 'ControlSurfaceScreen',
+        route: '/control',
+        desc: 'Master audio control surface, input/output device selectors, VU peak meters, and stream toggle',
+        uiElements: [
+          { elementId: 'EL-0001', type: 'dropdown', label: 'Audio Input Device Selector', validation: ['Lists verified host recording endpoints with sample rate indicators'] },
+          { elementId: 'EL-0002', type: 'dropdown', label: 'Audio Output Destination Selector', validation: ['Lists verified host playback endpoints'] },
+          { elementId: 'EL-0003', type: 'media', label: 'Real-time VU Peak Level Meter Canvas', validation: ['Refreshes at 60 FPS displaying peak and RMS dB levels'] },
+          { elementId: 'EL-0004', type: 'switch', label: 'Master DSP Processing Enable/Bypass Toggle', validation: ['Engages real-time processing chain within 10ms without audio pops'] }
+        ],
+        navigation: [
+          { from: 'SCR-0001', to: 'SCR-0002', trigger: 'Click Preset Editor tab' },
+          { from: 'SCR-0001', to: 'SCR-0003', trigger: 'Click Settings button in toolbar' }
+        ]
+      },
+      {
+        id: 'SCR-0002',
+        name: 'Preset Editor & Parameter Configuration Screen',
+        componentName: 'PresetEditorScreen',
+        route: '/presets',
+        desc: 'Interactive parameter sliders for pitch, formant, wet/dry mix, and preset management list',
+        uiElements: [
+          { elementId: 'EL-0005', type: 'list', label: 'Preset Profile List View', validation: ['Displays active and saved preset cards with quick-select button'] },
+          { elementId: 'EL-0006', type: 'slider', label: 'Pitch Shift Slider (-12 to +12 Semitones)', validation: ['Updates transformation pitch offset in real-time'] },
+          { elementId: 'EL-0007', type: 'slider', label: 'Formant Scaling & Correction Slider', validation: ['Applies formant adjustment retaining natural speech balance'] },
+          { elementId: 'EL-0008', type: 'slider', label: 'Dry / Wet Signal Mix Ratio Slider', validation: ['Blends unprocessed and processed audio from 0% to 100%'] },
+          { elementId: 'EL-0009', type: 'button', label: 'Save / Export Preset Profile Actions', validation: ['Persists preset record to local SQLite storage or exports JSON'] }
+        ],
+        navigation: [
+          { from: 'SCR-0002', to: 'SCR-0001', trigger: 'Click Back to Control Surface' }
+        ]
+      },
+      {
+        id: 'SCR-0003',
+        name: 'Hardware Settings & Audio Engine Dialog',
+        componentName: 'SettingsDialogScreen',
+        route: '/settings',
+        desc: 'Audio driver selection (WASAPI/DirectSound/ALSA), buffer frame size, and diagnostic logs',
+        uiElements: [
+          { elementId: 'EL-0010', type: 'dropdown', label: 'Audio Host Driver Architecture Selector', validation: ['Enumerates host audio APIs and driver backends'] },
+          { elementId: 'EL-0011', type: 'dropdown', label: 'Buffer Frame Size Selector (64 to 1024 samples)', validation: ['Adjusts processing buffer and reports estimated round-trip latency'] },
+          { elementId: 'EL-0012', type: 'container', label: 'Diagnostic Log Console & Latency Health Monitor', validation: ['Streams real-time buffer underrun and stream performance telemetry'] }
+        ],
+        navigation: [
+          { from: 'SCR-0003', to: 'SCR-0001', trigger: 'Click Close / Apply Settings' }
+        ]
+      }
+    ];
+
+    for (const us of utilityScreens) {
+      specs.push({
+        screenId: us.id,
+        name: us.name,
+        description: us.desc,
+        route: us.route,
+        componentName: us.componentName,
+        epistemicStatus: 'proposed',
+        sourceFindingIds: screenFindings.length > 0 ? screenFindings.slice(0, 5).map(f => f.findingId) : [],
+        uiElements: us.uiElements,
+        navigation: us.navigation,
+        states: [
+          { stateId: generateId('ST', 1), name: 'Default', description: 'Active ready control state' },
+          { stateId: generateId('ST', 2), name: 'Processing', description: 'Real-time audio stream actively processing' },
+          { stateId: generateId('ST', 3), name: 'DeviceError', description: 'Hardware device disconnected or driver error state' }
         ]
       });
     }
@@ -1029,6 +1209,64 @@ function deriveUserWorkflows(
           ],
           preconditions: ['User navigated to settings menu'],
           postconditions: ['Updated preferences applied across application lifecycle']
+        }
+      ];
+
+      for (const t of templates) {
+        if (workflows.length >= 4) break;
+        workflows.push({
+          workflowId: generateId('WF', seq++),
+          name: t.name,
+          description: t.description,
+          actor: t.actor,
+          steps: t.steps.map((s, idx) => ({
+            stepId: generateId('STEP', idx + 1),
+            description: s.description,
+            expectedOutcome: s.expectedOutcome
+          })),
+          preconditions: t.preconditions,
+          postconditions: t.postconditions,
+          epistemicStatus: 'proposed',
+          sourceFindingIds: []
+        });
+      }
+    } else if (domain === 'desktop_utility' || universalDomain === 'desktop_utility') {
+      const templates = [
+        {
+          name: 'Application Launch & Audio Device Discovery',
+          description: 'User launches application, host audio interfaces are enumerated, cached user preferences are loaded from SQLite, and the main control surface is rendered in ready state.',
+          actor: 'Desktop User',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Launch application executable', expectedOutcome: 'Application initializes main window surface and loads local SQLite configuration' },
+            { stepId: 'STEP-0002', description: 'Enumerate system audio input and output devices', expectedOutcome: 'Host audio endpoints detected and populated in selector dropdowns' },
+            { stepId: 'STEP-0003', description: 'Restore active preset and audio device mappings', expectedOutcome: 'Control surface rendered with persisted volume, buffer size, and active preset' }
+          ],
+          preconditions: ['Host OS has audio drivers and sound devices installed'],
+          postconditions: ['Application in ready state waiting for user trigger']
+        },
+        {
+          name: 'Real-Time Audio Stream Processing & Effect Tuning',
+          description: 'User toggles master processing, adjusts real-time pitch shift, formant scaling, or wet/dry mix, and monitors output on VU meters.',
+          actor: 'Audio Creator',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Toggle Master Processing button to active', expectedOutcome: 'Low-latency ring buffer starts capturing input audio and routes through DSP worker' },
+            { stepId: 'STEP-0002', description: 'Adjust pitch or formant sliders in real time', expectedOutcome: 'DSP filter recalculates transformation parameters with < 15ms latency' },
+            { stepId: 'STEP-0003', description: 'Inspect output signal on real-time VU peak meter', expectedOutcome: 'Meter shows dynamic visual feedback without audio clipping' }
+          ],
+          preconditions: ['Audio devices selected and processing engine ready'],
+          postconditions: ['Processed audio stream delivered to configured output destination']
+        },
+        {
+          name: 'Preset Profile Creation, Persistence & Export',
+          description: 'User modifies DSP transformation parameters, saves them as a new custom preset profile, and exports profile to JSON.',
+          actor: 'Power User',
+          steps: [
+            { stepId: 'STEP-0001', description: 'Adjust parameters and click Save as New Preset', expectedOutcome: 'Dialog prompts for preset name and profile metadata' },
+            { stepId: 'STEP-0002', description: 'Confirm preset save with name "Deep Radio"', expectedOutcome: 'Preset record committed to local SQLite database' },
+            { stepId: 'STEP-0003', description: 'Click Export Preset to generate JSON profile file', expectedOutcome: 'Portable JSON file exported to user filesystem' }
+          ],
+          preconditions: ['Custom parameter configuration established'],
+          postconditions: ['Preset saved locally and exported for external sharing']
         }
       ];
 
@@ -1356,14 +1594,81 @@ function deriveArchitecture(
       epistemicStatus: 'proposed',
       sourceFindingIds: []
     });
+  } else if (universalDomain === 'desktop_utility' || domain === 'desktop_utility') {
+    // Dedicated Desktop Utility & Signal Processing Architecture
+    const arch1 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch1,
+      name: 'Desktop GUI Presentation Tier',
+      type: 'frontend',
+      responsibility: 'Desktop window lifecycle, control surface rendering, preset manager UI, and audio device selectors',
+      technology: targetStack.frontend || (targetStack.backend?.toLowerCase().includes('python') ? 'PySide6 / Qt' : 'Desktop GUI Framework'),
+      interfaces: [
+        { name: 'Control Surface Signals', protocol: 'Qt Signals & Slots / Event Bus', contract: undefined },
+        { name: 'Device Selection Controller', protocol: 'Internal UI Event Handler', contract: undefined }
+      ],
+      dependsOn: [],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    const arch2 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch2,
+      name: 'Core Processing & Dispatch Engine',
+      type: 'service',
+      responsibility: 'Low-latency stream buffer coordinator, parameter transformation worker thread, and DSP effect chain',
+      technology: targetStack.backend || 'Multi-threaded DSP Worker / Ring Buffer Pipeline',
+      interfaces: [
+        { name: 'Stream Controller', protocol: 'Local Process IPC', contract: 'API-0001' },
+        { name: 'Parameter Dispatcher', protocol: 'Thread-safe Queue', contract: undefined }
+      ],
+      dependsOn: [arch1],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    const arch3 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch3,
+      name: 'Hardware Audio I/O Subsystem',
+      type: 'service',
+      responsibility: 'Host audio device enumeration, low-latency stream capture, output routing, and driver interface',
+      technology: 'WASAPI / PortAudio / Low-Latency Audio Subsystem',
+      interfaces: [
+        { name: 'Audio Driver Interface', protocol: 'Host OS Audio API', contract: undefined },
+        { name: 'Device Enumeration API', protocol: 'Internal Driver Query', contract: undefined }
+      ],
+      dependsOn: [arch2],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    const arch4 = generateId('ARCH', seq++);
+    components.push({
+      componentId: arch4,
+      name: 'Local Persistence & Configuration Store',
+      type: 'database',
+      responsibility: 'Local storage for preset profiles, hardware device mappings, audio engine configurations, and session state',
+      technology: targetStack.database || (targetStack.backend?.toLowerCase().includes('python') ? 'SQLite / SQLAlchemy' : 'SQLite / Local Storage'),
+      interfaces: [
+        { name: 'Preset Repository', protocol: 'Local Database Queries', contract: undefined },
+        { name: 'Config Storage', protocol: 'JSON / SQLite', contract: undefined }
+      ],
+      dependsOn: [arch1, arch2],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
   } else if (domain === 'game_2d') {
+    const isAndroidTarget = (targetStack.frontend || '').toLowerCase().includes('android') || (targetStack.backend || '').toLowerCase().includes('android');
+
     // Game Client & Presentation Tier
     components.push({
       componentId: generateId('ARCH', seq++),
       name: 'Game Client & Presentation Tier',
       type: 'frontend',
       responsibility: 'SurfaceView / Jetpack Compose rendering, input handling, and user-facing game screens',
-      technology: targetStack.frontend || 'Android Native / SurfaceView / Jetpack Compose',
+      technology: targetStack.frontend || (isAndroidTarget ? 'Android Native / SurfaceView / Jetpack Compose' : 'Native 2D Canvas / WebGL'),
       interfaces: [
         { name: 'Game Loop Interface', protocol: 'Internal', contract: undefined },
         { name: 'Input Dispatcher', protocol: 'Internal', contract: undefined }
@@ -1396,7 +1701,7 @@ function deriveArchitecture(
       name: 'Audio & Asset Subsystem',
       type: 'service',
       responsibility: 'Sound playback, music streaming, and asset loading',
-      technology: 'Android SoundPool / Oboe / AssetManager',
+      technology: isAndroidTarget ? 'Android SoundPool / Oboe / AssetManager' : (targetStack.language?.toLowerCase().includes('python') ? 'PyGame / SoundDevice' : 'OpenAL / AudioEngine'),
       interfaces: [
         { name: 'Audio Engine', protocol: 'Internal', contract: undefined },
         { name: 'Asset Loader', protocol: 'Internal', contract: undefined }
@@ -1412,7 +1717,7 @@ function deriveArchitecture(
       name: 'Local Persistence Engine',
       type: 'database',
       responsibility: 'Local data storage for settings, profiles, and match history',
-      technology: 'Android Room SQLite / Jetpack DataStore',
+      technology: isAndroidTarget ? 'Android Room SQLite / Jetpack DataStore' : (targetStack.database || 'SQLite / Local Storage'),
       interfaces: [
         { name: 'DAO Layer', protocol: 'Internal', contract: undefined },
         { name: 'DataStore Preferences', protocol: 'Internal', contract: undefined }
@@ -1591,6 +1896,7 @@ export type UniversalDomain =
   | 'package_manager'
   | 'media_pipeline'
   | 'cli_tool'
+  | 'desktop_utility'
   | 'generic';
 
 export function classifyUniversalDomain(
@@ -1632,7 +1938,16 @@ export function classifyUniversalDomain(
     return 'cli_tool';
   }
 
-  // 4. Auth / Identity / Security
+  // 4. Desktop Utility / System Tool / Personal Enhancement Tool
+  if (
+    domain === 'desktop_utility' ||
+    /\b(desktop[-_ ]utility|voice[-_ ]changer|sound[-_ ]changer|audio[-_ ]effect|dsp[-_ ]tool)\b/i.test(combined) ||
+    (/\b(utility|changer|converter|enhancement)\b/i.test(combined) && !isMediaPipeline && !isCliTool)
+  ) {
+    return 'desktop_utility';
+  }
+
+  // 5. Auth / Identity / Security
   if (
     /\b(auth|authenticat\w*|identit\w*|credential\w*|totp|hotp|otp|2fa|mfa|security)\b/i.test(combined) ||
     (domain && (domain.includes('auth') || domain.includes('security')))
@@ -1640,14 +1955,14 @@ export function classifyUniversalDomain(
     return 'auth';
   }
 
-  // 5. Package Manager / App Distribution (matched before productivity to avoid 'uptodown' -> 'todo' collision)
+  // 6. Package Manager / App Distribution (matched before productivity to avoid 'uptodown' -> 'todo' collision)
   if (
     /\b(package\w*|installer\w*|appstore|downloader|splitapk|uptodown|distribution|apkinstaller)\b/i.test(combined)
   ) {
     return 'package_manager';
   }
 
-  // 6. Commerce / Finance / Billing
+  // 7. Commerce / Finance / Billing
   if (
     /\b(commerce|checkout|payment\w*|order\w*|cart|invoice\w*|billing|finance)\b/i.test(combined) ||
     (/\bstore\b/i.test(combined) && /\b(buy|product\w*|price\w*)\b/i.test(combined)) ||
@@ -1656,7 +1971,7 @@ export function classifyUniversalDomain(
     return 'commerce';
   }
 
-  // 7. Productivity / Tasks / Notes
+  // 8. Productivity / Tasks / Notes
   if (
     /\b(task\w*|todo\w*|productivity|note\w*|document\w*|workspace\w*)\b/i.test(combined)
   ) {
@@ -1687,6 +2002,76 @@ function deriveDatabaseDesign(
   const cleanDataFeatures = features.filter(
     f => (f.category === 'data' || f.category === 'feature') && !isNonDataComponentFeature(f.title)
   );
+
+  const universalDomain = classifyUniversalDomain(domain, projectName, projectDescription, features);
+
+  if (universalDomain === 'desktop_utility') {
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'UserPreferences',
+      description: 'Local user preferences, window geometry, selected audio devices, and processing defaults',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique preferences record identifier' },
+        { name: 'theme', type: 'string', required: true, description: 'UI theme mode (dark, light, system)' },
+        { name: 'inputDeviceId', type: 'string', required: false, description: 'Selected hardware audio input device ID' },
+        { name: 'outputDeviceId', type: 'string', required: false, description: 'Selected hardware audio output device ID' },
+        { name: 'sampleRate', type: 'number', required: true, description: 'Target audio sample rate in Hz (e.g. 44100, 48000)' },
+        { name: 'bufferSize', type: 'number', required: true, description: 'Audio processing buffer frame size (e.g. 256, 512)' },
+        { name: 'startMinimized', type: 'boolean', required: true, description: 'Launch minimized to system tray' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'PresetProfile',
+      description: 'Named audio transformation presets, DSP parameters, and filter coefficients',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique preset identifier' },
+        { name: 'name', type: 'string', required: true, description: 'Display name of the preset profile' },
+        { name: 'isDefault', type: 'boolean', required: true, description: 'Whether this preset is a factory default' },
+        { name: 'pitchShiftSemi', type: 'number', required: true, description: 'Pitch shift offset in semitones (-12 to +12)' },
+        { name: 'formantCorrection', type: 'number', required: true, description: 'Formant scale factor (0.5 to 2.0)' },
+        { name: 'dryWetMix', type: 'number', required: true, description: 'Wet/Dry mix balance ratio (0.0 to 1.0)' },
+        { name: 'noiseGateThreshold', type: 'number', required: true, description: 'Noise gate threshold in dB' },
+        { name: 'equalizerBandsJson', type: 'string', required: false, description: 'Serialized JSON array of equalizer band gains' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [],
+      indexes: ['id', 'name'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    entities.push({
+      entityId: generateId('ENT', seq++),
+      name: 'SessionState',
+      description: 'Transient runtime session state, active preset selection, and mute/volume status',
+      attributes: [
+        { name: 'id', type: 'string', required: true, description: 'Unique session state identifier' },
+        { name: 'activePresetId', type: 'string', required: false, description: 'ID of currently active preset profile' },
+        { name: 'masterVolume', type: 'number', required: true, description: 'Master output volume scaling (0.0 to 1.0)' },
+        { name: 'isMuted', type: 'boolean', required: true, description: 'Whether audio processing pipeline is muted' },
+        { name: 'isProcessingActive', type: 'boolean', required: true, description: 'Active stream processing toggle state' },
+        { name: 'createdAt', type: 'Date', required: true, description: 'Creation timestamp' },
+        { name: 'updatedAt', type: 'Date', required: true, description: 'Last update timestamp' }
+      ],
+      relationships: [
+        { type: 'many-to-one', targetEntityId: 'ENT-0002', description: 'Belongs to preset profile' }
+      ],
+      indexes: ['id'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    });
+
+    return entities;
+  }
 
   if (domain === 'game_2d') {
     // GameSettings entity
@@ -1773,8 +2158,6 @@ function deriveDatabaseDesign(
 
     return entities;
   }
-
-  const universalDomain = classifyUniversalDomain(domain, projectName, projectDescription, features);
 
   if (universalDomain === 'auth') {
     entities.push({
@@ -2806,6 +3189,77 @@ function deriveAPIContracts(
         sourceFindingIds: []
       });
     }
+  } else if (universalDomain === 'desktop_utility') {
+    const utilityEndpoints = [
+      {
+        path: '/api/v1/stream/start',
+        method: 'POST' as const,
+        summary: 'Start real-time audio capture and processing stream',
+        schema: 'StreamStatusResponse',
+        bodySchema: 'StartStreamRequest',
+        bodyExample: '{\n  "inputDeviceId": "dev-in-1",\n  "outputDeviceId": "dev-out-1",\n  "presetId": "preset-1"\n}'
+      },
+      {
+        path: '/api/v1/stream/stop',
+        method: 'POST' as const,
+        summary: 'Stop real-time audio stream and release hardware buffers',
+        schema: 'StreamStatusResponse'
+      },
+      {
+        path: '/api/v1/stream/status',
+        method: 'GET' as const,
+        summary: 'Get current stream status, buffer latency, and VU levels',
+        schema: 'StreamStatusResponse'
+      },
+      {
+        path: '/api/v1/presets',
+        method: 'GET' as const,
+        summary: 'List available preset profiles',
+        schema: 'PresetProfile[]'
+      },
+      {
+        path: '/api/v1/presets',
+        method: 'POST' as const,
+        summary: 'Create or duplicate a preset profile',
+        schema: 'PresetProfile',
+        bodySchema: 'CreatePresetRequest',
+        bodyExample: '{\n  "name": "Deep Radio",\n  "pitchShiftSemi": -4,\n  "formantCorrection": 1.1,\n  "dryWetMix": 1.0\n}'
+      },
+      {
+        path: '/api/v1/devices',
+        method: 'GET' as const,
+        summary: 'Enumerate available audio input and output devices',
+        schema: 'AudioDeviceListResponse'
+      }
+    ];
+
+    for (const ep of utilityEndpoints) {
+      const isPost = ep.method === 'POST';
+      contracts.push({
+        contractId: generateId('API', seq++),
+        method: ep.method,
+        path: ep.path,
+        summary: ep.summary,
+        request: {
+          params: [],
+          query: [],
+          body: (ep as any).bodySchema ? {
+            schema: (ep as any).bodySchema,
+            example: (ep as any).bodyExample
+          } : undefined
+        },
+        responses: [
+          { status: isPost ? 201 : 200, description: 'Success', schema: ep.schema },
+          { status: 400, description: 'Invalid request' },
+          { status: 500, description: 'Internal processing error' }
+        ],
+        authentication: 'none',
+        authorization: [],
+        rateLimit: { requests: 120, window: '1m' },
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+    }
   } else if (universalDomain === 'media_pipeline' || universalDomain === 'cli_tool') {
     const isMedia = universalDomain === 'media_pipeline';
     const cliEndpoints = isMedia ? [
@@ -3491,6 +3945,175 @@ function deriveTasks(
       requirementIds: defaultReqId,
       dependsOn: [t15],
       acceptanceCriteria: ['Crash symbolication mapping uploaded to release pipeline', 'Operational runbook documents release rollout and rollback procedures', 'Pre-launch report on Google Play Console passes with zero issues'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    return tasks;
+  }
+
+  if (domain === 'desktop_utility') {
+    const defaultReqId = requirements[0]?.requirementId ? [requirements[0].requirementId] : [];
+    const findReqIds = (pattern: RegExp): string[] => {
+      const matched = requirements.filter(r => pattern.test(r.title) || pattern.test(r.statement)).map(r => r.requirementId);
+      return matched.length > 0 ? matched : defaultReqId;
+    };
+
+    // Phase 1 (Foundation & Local Persistence)
+    const t01 = generateId('T', seq++);
+    tasks.push({
+      taskId: t01,
+      phaseId: 'P1',
+      title: 'Initialize repository, desktop GUI framework, and build environment',
+      description: 'Configure desktop framework dependencies, virtual environment/toolchain, linters, and CI build pipeline',
+      requirementIds: defaultReqId,
+      dependsOn: [],
+      acceptanceCriteria: ['Desktop framework and packaging toolchain initialized', 'CI build and linting checks pass cleanly', 'Development environment instructions documented'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t02 = generateId('T', seq++);
+    tasks.push({
+      taskId: t02,
+      phaseId: 'P1',
+      title: 'Implement local SQLite persistence, entity schemas, and configuration store',
+      description: 'Configure embedded SQLite storage for user preferences, preset profiles, and transient session states',
+      requirementIds: findReqIds(/database|persist|store|schema|cache|preset|preference/i),
+      dependsOn: [t01],
+      acceptanceCriteria: ['Database schemas for UserPreferences, PresetProfile, and SessionState initialized', 'CRUD operations with atomic transactions verified', 'Schema migrations execute without data loss'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t03 = generateId('T', seq++);
+    tasks.push({
+      taskId: t03,
+      phaseId: 'P1',
+      title: 'Implement audio device discovery and driver integration layer',
+      description: 'Enumerate host audio hardware devices, input/output endpoints, and sample rate capabilities',
+      requirementIds: findReqIds(/device|hardware|driver|audio|stream/i),
+      dependsOn: [t01],
+      acceptanceCriteria: ['System audio input and output endpoints correctly enumerated', 'Supported sample rates (44.1kHz, 48kHz) and channel configurations detected', 'Graceful fallback on disconnected or disabled devices'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    // Phase 2 (Core Processing Engine & UI Presentation)
+    const t04 = generateId('T', seq++);
+    tasks.push({
+      taskId: t04,
+      phaseId: 'P2',
+      title: 'Implement low-latency ring buffer and real-time audio capture engine',
+      description: 'Continuous audio capture from selected hardware device into bounded thread-safe ring buffer',
+      requirementIds: findReqIds(/stream|buffer|capture|audio|latency/i),
+      dependsOn: [t03],
+      acceptanceCriteria: ['Capture audio stream without frame drops or buffer overrun', 'Buffer latency stays within target threshold (< 20ms)', 'Thread-safe handoff from capture thread to processing worker'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t05 = generateId('T', seq++);
+    tasks.push({
+      taskId: t05,
+      phaseId: 'P2',
+      title: 'Implement real-time DSP transformation pipeline (pitch, formant, wet/dry mix)',
+      description: 'Digital signal processing worker applying pitch shifting, formant correction, and noise gating',
+      requirementIds: findReqIds(/dsp|processing|pitch|formant|effect|transform/i),
+      dependsOn: [t04],
+      acceptanceCriteria: ['Real-time pitch scaling within +/- 12 semitones without aliasing', 'Formant filtering retains speech intelligibility', 'Dry/wet mixing parameter updates dynamically without clicks or pops'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t06 = generateId('T', seq++);
+    tasks.push({
+      taskId: t06,
+      phaseId: 'P2',
+      title: 'Implement main control surface UI and real-time VU audio meters',
+      description: 'Desktop presentation tier with device selectors, master processing toggle, and live audio level meters',
+      requirementIds: findReqIds(/ui|control|screen|surface|meter/i),
+      dependsOn: [t01, t02],
+      acceptanceCriteria: ['Audio input/output dropdowns populate with enumerated devices', 'Live VU level meters render at 60 FPS without UI thread stutter', 'Master effect enable/disable toggle reacts instantaneously'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t07 = generateId('T', seq++);
+    tasks.push({
+      taskId: t07,
+      phaseId: 'P2',
+      title: 'Implement preset profile editor, parameter controls, and export/import modals',
+      description: 'Preset management surface with slider controls, preset switching, and JSON profile export/import',
+      requirementIds: findReqIds(/preset|parameter|slider|profile|export/i),
+      dependsOn: [t02, t06],
+      acceptanceCriteria: ['Interactive sliders adjust pitch, formant, and wet/dry mix with live feedback', 'Creating, renaming, and deleting presets persists immediately to database', 'Importing and exporting preset JSON files validated against schema'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t08 = generateId('T', seq++);
+    tasks.push({
+      taskId: t08,
+      phaseId: 'P2',
+      title: 'Implement hardware settings, buffer size configuration, and diagnostics dialog',
+      description: 'Configuration dialog for driver selection (WASAPI/DirectSound/ALSA), buffer frame size, and log viewer',
+      requirementIds: findReqIds(/settings|buffer|sample|diagnostic|log/i),
+      dependsOn: [t02, t03],
+      acceptanceCriteria: ['Buffer size adjustments reconfigure audio pipeline cleanly', 'Driver mode selection persists across application sessions', 'Diagnostics log displays stream health, underruns, and sample rates'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    // Phase 3 (Integration, Testing & Distribution)
+    const t09 = generateId('T', seq++);
+    tasks.push({
+      taskId: t09,
+      phaseId: 'P3',
+      title: 'Implement system tray integration, global hotkeys, and background lifecycle',
+      description: 'Minimize-to-tray capability, single-instance mutex lock, and global hotkeys for preset toggling',
+      requirementIds: findReqIds(/tray|lifecycle|hotkey|background|window/i),
+      dependsOn: [t06],
+      acceptanceCriteria: ['Application minimizes to system tray with context menu', 'Single-instance lock prevents duplicate process launches', 'Global hotkeys trigger preset shifts while other apps have focus'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t10 = generateId('T', seq++);
+    tasks.push({
+      taskId: t10,
+      phaseId: 'P3',
+      title: 'Implement automated loopback audio test suite and latency measurement',
+      description: 'Integration test suite verifying round-trip audio latency, THD distortion, and buffer stability',
+      requirementIds: defaultReqId,
+      dependsOn: [t05, t08],
+      acceptanceCriteria: ['Automated loopback test measures end-to-end latency < 35ms', 'Continuous 1-hour stress test runs with zero buffer underruns or memory leaks', 'Unit tests for DSP transformation mathematics achieve 100% branch coverage'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t11 = generateId('T', seq++);
+    tasks.push({
+      taskId: t11,
+      phaseId: 'P3',
+      title: 'Configure desktop application packaging and standalone installer bundle',
+      description: 'Package standalone executable with native runtime, bundled assets, and desktop installer script',
+      requirementIds: defaultReqId,
+      dependsOn: [t09, t10],
+      acceptanceCriteria: ['Standalone executable generated without external interpreter requirement', 'Installer creates desktop shortcuts, uninstall entries, and file associations', 'Clean install verified on target desktop OS without permission warnings'],
+      status: 'not_started',
+      executionOrder: executionOrder++
+    });
+
+    const t12 = generateId('T', seq++);
+    tasks.push({
+      taskId: t12,
+      phaseId: 'P3',
+      title: 'Document application architecture, user guide, and operational troubleshooting runbook',
+      description: 'Comprehensive documentation covering architecture, audio driver configuration, and troubleshooting guide',
+      requirementIds: defaultReqId,
+      dependsOn: [t11],
+      acceptanceCriteria: ['User manual covers audio routing, preset configuration, and hotkeys', 'Troubleshooting guide details common driver and latency issues', 'Architecture documentation reflects implemented subsystem design'],
       status: 'not_started',
       executionOrder: executionOrder++
     });

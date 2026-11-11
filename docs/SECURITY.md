@@ -99,3 +99,14 @@ Before any code evidence or identifier is persisted into findings or transmitted
 - AWS credentials: `/(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]{16}/g` $\rightarrow$ `[REDACTED_SECRET]`
 - Private Keys: `/-----BEGIN [A-Z ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z ]+PRIVATE KEY-----/g` $\rightarrow$ `[REDACTED_SECRET]`
 - Password/Token assignments in AST: `/(?:password|passwd|secret|api_key|apikey)["']?\s*[:=]\s*["']([^"'\s]{6,})["']/gi` $\rightarrow$ `[REDACTED_SECRET]`
+
+---
+
+## 6. Ephemeral Zero-Retention Storage Policy
+
+ReForge enforces an **Ephemeral Zero-Retention policy** on all uploaded compiled binaries and source packages:
+
+1. **Post-Analysis Binary Purge:** As soon as AST extraction completes and normalized findings/evidence are committed to MongoDB, the raw binary on disk (`storage/artifacts/<sha256>`) is immediately unlinked (`fs.unlinkSync`).
+2. **Cryptographic Provenance Guarantee:** The `SourceArtifact` record transitions to `storageState: 'purged'`, retaining the SHA-256 digest, file size, format metadata, and timestamped audit logs for legal and epistemic provenance, while zero executable bytecode remains on server disks.
+3. **Retry-Aware Unlinking:** On non-final BullMQ retry attempts (`attemptsMade < attempts - 1`), unlinking is safely deferred to allow transient retry cycles without premature file deletion. Terminal failed attempts purge the staged file to prevent orphaned disk leaks.
+4. **Malware & Liability Mitigation:** Bounding binary file lifespan strictly to the analysis duration (~seconds) permanently mitigates platform exposure to malware hosting risks, subpoena liabilities, and proprietary IP leakage.

@@ -1332,4 +1332,106 @@ assert.strictEqual(waValidation.passed, true, `Validation must pass with zero er
 
 console.log('✓ Test 19: WhatsApp reverse-engineered APK findings synthesis into messaging domain verified');
 
-console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (19/19).');
+// ==========================================
+// Test 20: Windows PE Voice Changer Desktop Utility Synthesis
+// ==========================================
+const peFindings = [
+  {
+    findingId: 'F-0001',
+    category: 'architecture',
+    title: 'PE Section: .text',
+    statement: 'Executable code section containing application logic',
+    epistemicStatus: 'observed',
+    confidence: 0.95,
+    confidenceBasis: 'Observed PE section header',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-0002',
+    category: 'api',
+    title: 'Import: KERNEL32.dll!CreateFileW',
+    statement: 'Imports Windows kernel file I/O primitive',
+    epistemicStatus: 'observed',
+    confidence: 0.95,
+    confidenceBasis: 'Observed import table',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  },
+  {
+    findingId: 'F-0003',
+    category: 'feature',
+    title: 'Application Identity: Voice Changer (Real-time Audio Processing Tool)',
+    statement: 'Identified as real-time audio transformation and preset management utility',
+    epistemicStatus: 'observed',
+    confidence: 0.92,
+    confidenceBasis: 'Observed PE version info',
+    evidenceIds: ['EV-0001'],
+    limitations: []
+  }
+];
+
+const peEvidence = [
+  {
+    evidenceId: 'EV-0001',
+    observationType: 'pe_inspection',
+    digest: '11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff',
+    sourceLocator: { filePath: 'VoiceChanger.exe' }
+  }
+];
+
+const peResult = assembleBlueprint({
+  projectId: 'proj-pe-001',
+  projectName: 'Voice Changer',
+  projectDescription: 'Real-time microphone voice transformation and effect tool',
+  findings: peFindings,
+  evidence: peEvidence,
+  reviewedFindingIds: ['F-0001', 'F-0002', 'F-0003'],
+  sourceArtifact: {
+    kind: 'windows_pe',
+    sha256: '11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff'
+  },
+  targetStack: {
+    frontend: 'PySide6',
+    backend: 'Python',
+    database: 'SQLite',
+    language: 'Python'
+  }
+});
+
+const peBlueprint = peResult.blueprint;
+
+// 1. Universal domain classified as desktop_utility (NOT game_2d)
+assert.strictEqual(peBlueprint.project.domain, 'desktop_utility', 'Windows PE audio tool must classify as desktop_utility');
+
+// 2. Database contains zero 2D game models (no PlayerProfile, no MatchStats, no kills/deaths)
+assert.ok(!peBlueprint.databaseDesign.some(e => /^(PlayerProfile|MatchStats|GameSettings)$/i.test(e.name)), 'Must NOT hallucinate 2D game models');
+assert.ok(!peBlueprint.databaseDesign.some(e => e.attributes.some(a => /^(kills|deaths)$/i.test(a.name))), 'Must NOT contain kills/deaths attributes');
+assert.ok(peBlueprint.databaseDesign.some(e => e.name === 'UserPreferences'), 'Must contain UserPreferences entity');
+assert.ok(peBlueprint.databaseDesign.some(e => e.name === 'PresetProfile'), 'Must contain PresetProfile entity');
+assert.ok(peBlueprint.databaseDesign.some(e => e.name === 'SessionState'), 'Must contain SessionState entity');
+
+// 3. Screen specs contain control surface, preset editor, and hardware settings (no virtual joysticks)
+assert.strictEqual(peBlueprint.screenSpecs.length, 3, 'Must synthesize 3 desktop utility screens');
+assert.ok(!peBlueprint.screenSpecs.some(s => s.name.toLowerCase().includes('gameplay hud')), 'Must NOT contain gameplay HUD');
+assert.ok(!peBlueprint.screenSpecs.some(s => s.name.toLowerCase().includes('virtual joystick')), 'Must NOT contain virtual joystick');
+for (const scr of peBlueprint.screenSpecs) {
+  assert.ok(scr.uiElements.length >= 3, `Screen ${scr.name} must contain concrete UI elements`);
+}
+
+// 4. Architecture contains PySide6 / Python / SQLite components (zero Android SoundPool or Room SQLite)
+for (const comp of peBlueprint.architecture) {
+  assert.ok(!comp.technology.includes('SoundPool'), `Must NOT leak Android SoundPool: ${comp.technology}`);
+  assert.ok(!comp.technology.includes('Room SQLite'), `Must NOT leak Android Room SQLite: ${comp.technology}`);
+}
+
+// 5. Tasks are bounded between 10 and 35
+assert.strictEqual(peBlueprint.tasks.length, 12, 'Must synthesize 12 cohesive desktop utility implementation tasks');
+
+// 6. Validation passes with zero errors
+const peValidation = validateBlueprint(peBlueprint);
+assert.strictEqual(peValidation.passed, true, `Validation must pass with zero errors, got: ${JSON.stringify(peValidation.errors)}`);
+
+console.log('✓ Test 20: Windows PE Voice Changer desktop utility synthesis & stack decoupling verified');
+
+console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (20/20).');

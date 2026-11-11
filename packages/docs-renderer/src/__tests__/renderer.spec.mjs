@@ -986,4 +986,66 @@ assert.ok(msgPrd.content.includes('app/src/main/java/com/app/ui/ConversationEngi
 
 console.log('✓ Test 29: Consumer Messaging Personas & Kotlin Paths in Docs Renderer verified');
 
-console.log('ALL @reforge/docs-renderer TESTS PASSED SUCCESSFULLY (29/29).');
+// ==========================================
+// Test 30: Stack-Native SQLite DDL and Desktop Topology
+// ==========================================
+const desktopBp = {
+  ...testBlueprint,
+  project: {
+    ...testBlueprint.project,
+    domain: 'desktop_utility',
+    name: 'Voice Changer',
+    targetStack: {
+      frontend: 'PySide6',
+      backend: 'Python',
+      database: 'SQLite',
+      language: 'Python'
+    }
+  },
+  databaseDesign: [
+    {
+      entityId: 'ENT-0001',
+      name: 'UserPreferences',
+      description: 'User preferences',
+      attributes: [
+        { name: 'id', type: 'string', required: true },
+        { name: 'theme', type: 'string', required: true }
+      ],
+      relationships: [],
+      indexes: ['id'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ]
+};
+
+const desktopDocs = renderAllDocuments(desktopBp);
+
+// 1. README and First Prompt pinned dependencies check
+const desktopReadme = desktopDocs.find(d => d.path === 'README.md');
+assert.ok(desktopReadme, 'README.md must exist');
+assert.ok(desktopReadme.content.includes('database:** SQLite'), 'README must list database: SQLite');
+assert.ok(!desktopReadme.content.includes('Room'), 'README must NOT contain Room');
+
+const desktopFirstPromptDoc = desktopDocs.find(d => d.path === '00-START-HERE/FIRST-PROMPT.md');
+assert.ok(desktopFirstPromptDoc, 'FIRST-PROMPT.md must exist');
+assert.ok(desktopFirstPromptDoc.content.includes('SQLite / SQLAlchemy'), 'FIRST-PROMPT must list SQLite / SQLAlchemy');
+assert.ok(!desktopFirstPromptDoc.content.includes('Room SQLite / DataStore'), 'FIRST-PROMPT must NOT contain Room SQLite / DataStore');
+
+// 2. System architecture topology check
+const desktopArch = desktopDocs.find(d => d.path === '04-ARCHITECTURE/SYSTEM-ARCHITECTURE.md');
+assert.ok(desktopArch, 'SYSTEM-ARCHITECTURE.md must exist');
+assert.ok(!desktopArch.content.includes('BullMQ / Redis State'), 'Architecture must NOT contain BullMQ / Redis');
+assert.ok(desktopArch.content.includes('Local Config & State Store'), 'Architecture must contain Local Config & State Store');
+
+// 3. Database schema check
+const desktopDb = desktopDocs.find(d => d.path === '04-ARCHITECTURE/DATABASE-SCHEMA.md');
+assert.ok(desktopDb, 'DATABASE-SCHEMA.md must exist');
+assert.ok(desktopDb.content.includes('Production Database DDL (SQLite & Embedded Persistence)'), 'Must render SQLite DDL');
+assert.ok(desktopDb.content.includes('PRAGMA foreign_keys = ON;'), 'Must contain PRAGMA foreign_keys');
+assert.ok(!desktopDb.content.includes('CREATE EXTENSION IF NOT EXISTS "uuid-ossp";'), 'Must NOT render PostgreSQL UUID extension');
+assert.ok(!desktopDb.content.includes("from 'mongoose'"), 'Must NOT render MongoDB Mongoose schema');
+
+console.log('✓ Test 30: Stack-Native SQLite DDL & Desktop Persistence Topology verified');
+
+console.log('ALL @reforge/docs-renderer TESTS PASSED SUCCESSFULLY (30/30).');

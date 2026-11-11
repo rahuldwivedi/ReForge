@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { assembleBlueprint, validateBlueprint, generateQualityReport, validateDomainSemanticIntegrity } from '../../dist/index.js';
+import { assembleBlueprint, validateBlueprint, generateQualityReport, validateDomainSemanticIntegrity, validateCrossStackAndDomainConsistency } from '../../dist/index.js';
 import { BlueprintSchema } from '@reforge/contracts';
 
 console.log('Running @reforge/blueprint validator test suite...');
@@ -415,4 +415,149 @@ assert.ok(explodedIssues.some(i => i.ruleId === 'V-034' && i.message.includes('T
 
 console.log('✓ Test 13: Semantic Domain Integrity Quality Gate (V-034) verified');
 
-console.log('ALL @reforge/blueprint VALIDATOR TESTS PASSED SUCCESSFULLY (13/13).');
+// ==========================================
+// Test 14: Cross-Stack and Domain Architecture Consistency Quality Gate (V-035)
+// ==========================================
+// 14a. Non-Android stack containing Android SoundPool or Room SQLite triggers V-035 error
+const nonAndroidLeakedBp = {
+  ...cleanMessagingBp,
+  project: {
+    ...cleanMessagingBp.project,
+    domain: 'desktop_utility',
+    targetStack: { frontend: 'PySide6', backend: 'Python', database: 'SQLite' }
+  },
+  architecture: [
+    {
+      componentId: 'ARCH-0001',
+      name: 'Audio Engine',
+      type: 'service',
+      responsibility: 'Audio playback',
+      technology: 'Android SoundPool / Oboe / AssetManager',
+      interfaces: [],
+      dependsOn: [],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ]
+};
+const leakIssues = validateCrossStackAndDomainConsistency(nonAndroidLeakedBp);
+assert.ok(leakIssues.some(i => i.ruleId === 'V-035' && i.message.includes('Android-specific technology')), 'Must detect Android tech in non-Android stack');
+
+// 14b. Desktop utility containing 2D game entity triggers V-035 error
+const gameContaminatedBp = {
+  ...cleanMessagingBp,
+  project: {
+    ...cleanMessagingBp.project,
+    domain: 'desktop_utility',
+    name: 'Voice Changer',
+    targetStack: { frontend: 'PySide6', backend: 'Python', database: 'SQLite' }
+  },
+  databaseDesign: [
+    {
+      entityId: 'ENT-0001',
+      name: 'MatchStats',
+      description: 'Match stats',
+      attributes: [
+        { name: 'id', type: 'string', required: true },
+        { name: 'kills', type: 'number', required: true },
+        { name: 'deaths', type: 'number', required: true }
+      ],
+      relationships: [],
+      indexes: ['id'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ]
+};
+const gameIssues = validateCrossStackAndDomainConsistency(gameContaminatedBp);
+assert.ok(gameIssues.some(i => i.ruleId === 'V-035' && i.message.includes("2D game entity 'MatchStats'")), 'Must detect 2D game entity in desktop utility');
+
+// 14c. Desktop utility containing virtual joystick screen triggers V-035 error
+const joystickBp = {
+  ...cleanMessagingBp,
+  project: {
+    ...cleanMessagingBp.project,
+    domain: 'desktop_utility',
+    name: 'Voice Changer',
+    targetStack: { frontend: 'PySide6', backend: 'Python', database: 'SQLite' }
+  },
+  screenSpecs: [
+    {
+      screenId: 'SCR-0001',
+      name: 'Virtual Joystick Canvas',
+      description: 'Screen with virtual joystick for player movement',
+      epistemicStatus: 'proposed',
+      sourceFindingIds: [],
+      uiElements: [],
+      navigation: [],
+      states: []
+    }
+  ]
+};
+const joystickIssues = validateCrossStackAndDomainConsistency(joystickBp);
+assert.ok(joystickIssues.some(i => i.ruleId === 'V-035' && i.message.includes('game screen')), 'Must detect virtual joystick screen in desktop utility');
+
+// 14d. Clean desktop utility blueprint passes V-035 with 0 issues
+const cleanUtilityBp = {
+  ...cleanMessagingBp,
+  project: {
+    ...cleanMessagingBp.project,
+    domain: 'desktop_utility',
+    name: 'Voice Changer',
+    targetStack: { frontend: 'PySide6', backend: 'Python', database: 'SQLite' }
+  },
+  databaseDesign: [
+    {
+      entityId: 'ENT-0001',
+      name: 'UserPreferences',
+      description: 'User preferences',
+      attributes: [{ name: 'id', type: 'string', required: true }],
+      relationships: [],
+      indexes: ['id'],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ],
+  architecture: [
+    {
+      componentId: 'ARCH-0001',
+      name: 'Desktop GUI Presentation Tier',
+      type: 'frontend',
+      responsibility: 'Desktop GUI',
+      technology: 'PySide6 / Qt',
+      interfaces: [],
+      dependsOn: [],
+      epistemicStatus: 'proposed',
+      sourceFindingIds: []
+    }
+  ],
+  screenSpecs: [
+    {
+      screenId: 'SCR-0001',
+      name: 'Main Control Surface Screen',
+      description: 'Audio control surface',
+      epistemicStatus: 'proposed',
+      sourceFindingIds: [],
+      uiElements: [],
+      navigation: [],
+      states: []
+    }
+  ],
+  tasks: Array.from({ length: 12 }, (_, i) => ({
+    taskId: `T-${String(i + 1).padStart(4, '0')}`,
+    phaseId: 'P1',
+    title: `Task ${i + 1}`,
+    description: `Desc ${i + 1}`,
+    requirementIds: [],
+    dependsOn: [],
+    acceptanceCriteria: ['Done'],
+    status: 'not_started',
+    executionOrder: i + 1
+  }))
+};
+const cleanUtilityIssues = validateCrossStackAndDomainConsistency(cleanUtilityBp);
+assert.strictEqual(cleanUtilityIssues.length, 0, 'Clean desktop utility must pass V-035 with zero issues');
+
+console.log('✓ Test 14: Cross-Stack and Domain Architecture Consistency Quality Gate (V-035) verified');
+
+console.log('ALL @reforge/blueprint VALIDATOR TESTS PASSED SUCCESSFULLY (14/14).');

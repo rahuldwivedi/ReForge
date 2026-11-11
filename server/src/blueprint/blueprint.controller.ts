@@ -88,6 +88,7 @@ export class BlueprintController {
     const blueprints = await this.blueprintService.listBlueprints(req.user.id, projectId);
     return {
       blueprints: blueprints.map(b => ({
+        id: b._id.toString(),
         blueprintId: b.blueprintId,
         revision: b.revision,
         status: b.status,
@@ -188,9 +189,11 @@ export class BlueprintController {
   async deleteBlueprint(
     @Param('projectId') projectId: string,
     @Param('blueprintId') blueprintId: string,
+    @Query('revision') revisionQuery: string,
     @Req() req: any
   ) {
-    await this.blueprintService.deleteBlueprint(req.user.id, projectId, blueprintId);
+    const revision = revisionQuery ? parseInt(revisionQuery, 10) : undefined;
+    await this.blueprintService.deleteBlueprint(req.user.id, projectId, blueprintId, revision);
     return { success: true, message: 'Blueprint deleted successfully' };
   }
 

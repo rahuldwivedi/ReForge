@@ -513,6 +513,27 @@ describe('BlueprintExportService', () => {
     });
   });
 
+  describe('blueprintDocToBlueprint mapping', () => {
+    it('preserves aiEnrichment and resolvedGaps in mapped blueprint', () => {
+      const docWithEnrichment = {
+        ...mockBlueprintDoc,
+        aiEnrichment: {
+          status: 'success',
+          architectureNarrative: 'Custom AI Architecture',
+          databaseDDL: 'CREATE TABLE custom_ai (id TEXT PRIMARY KEY);'
+        },
+        resolvedGaps: [{ gapId: 'GAP-1', resolution: 'Resolved by AI' }]
+      };
+
+      const mapped = (service as any).blueprintDocToBlueprint(docWithEnrichment);
+
+      expect(mapped.aiEnrichment).toBeDefined();
+      expect(mapped.aiEnrichment.architectureNarrative).toBe('Custom AI Architecture');
+      expect(mapped.resolvedGaps).toHaveLength(1);
+      expect(mapped.resolvedGaps[0].gapId).toBe('GAP-1');
+    });
+  });
+
   describe('status transitions', () => {
     it('creates export with pending status', async () => {
       mockExportModel.findOne.mockReturnValue(query(null));

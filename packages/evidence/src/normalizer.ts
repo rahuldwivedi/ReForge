@@ -834,6 +834,36 @@ export function normalizeReaEvidence(
         });
       }
 
+      else if (kind === 'pe-metadata' || kind === 'pe-info') {
+        const prodName = obs.properties?.productName || obs.properties?.fileDescription || obs.label || 'Windows Application';
+        const company = obs.properties?.companyName || 'Unknown Vendor';
+        const ver = obs.properties?.productVersion || '1.0.0';
+        const desc = obs.properties?.fileDescription || obs.properties?.manifestDescription || '';
+        const keywords = Array.isArray(obs.properties?.keywords) ? obs.properties.keywords : [];
+
+        const ev = mkEv({
+          filePath: filePath !== 'unknown' ? filePath : 'VS_VERSION_INFO',
+          symbol: String(prodName),
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'config_manifest',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'feature',
+          title: `Application Identity: ${prodName}`,
+          statement: `Identified Windows application "${prodName}"${desc ? ` (${desc})` : ''} by ${company} version ${ver}.${keywords.length ? ` Detected capabilities: ${keywords.join(', ')}.` : ''}`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: 'Observed PE version info and manifest resources',
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
       else if (kind === 'dotnet-type' || kind === 'dotnet-method' || kind === 'clr-type') {
         const typeName = obs.properties?.name || obs.label || 'unknown-type';
         const namespace = obs.properties?.namespace;
@@ -1010,10 +1040,12 @@ export function normalizeReaEvidence(
         const bundleId = obs.properties?.bundle_id || obs.properties?.CFBundleIdentifier || obs.label || 'unknown-bundle';
         const version = obs.properties?.version || obs.properties?.CFBundleShortVersionString || '1.0.0';
         const executable = obs.properties?.executable || obs.properties?.CFBundleExecutable || 'unknown';
+        const appName = obs.properties?.name || obs.properties?.CFBundleDisplayName || '';
+        const category = obs.properties?.category || '';
 
         const ev = mkEv({
           filePath: filePath !== 'unknown' ? filePath : 'Info.plist',
-          symbol: bundleId,
+          symbol: String(appName || bundleId),
           startOffset: startLine,
           endOffset: endLine,
           observationType: 'config_manifest',
@@ -1024,8 +1056,8 @@ export function normalizeReaEvidence(
 
         mkFi({
           category: 'feature',
-          title: `Bundle Metadata: ${bundleId}`,
-          statement: `macOS bundle identifier "${bundleId}" version ${version} (executable: ${executable}).`,
+          title: appName ? `Application Identity: ${appName}` : `Bundle Metadata: ${bundleId}`,
+          statement: `macOS application ${appName ? `"${appName}" ` : ''}bundle identifier "${bundleId}" version ${version}${category ? ` category: ${category}` : ''} (executable: ${executable}).`,
           epistemicStatus: 'observed',
           confidence: 1.0,
           confidenceBasis: 'Observed Info.plist bundle metadata declaration',

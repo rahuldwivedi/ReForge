@@ -341,6 +341,22 @@ describe('API Client', () => {
       });
       expect(result).toBeInstanceOf(Blob);
     });
+
+    it('deleteBlueprint: sends DELETE request with optional revision query', async () => {
+      global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ success: true }) });
+
+      await api.deleteBlueprint(mockToken, 'proj-123', 'BP-0001');
+      expect(global.fetch).toHaveBeenCalledWith('/api/v1/projects/proj-123/blueprints/BP-0001', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${mockToken}` }
+      });
+
+      await api.deleteBlueprint(mockToken, 'proj-123', 'BP-0001', 2);
+      expect(global.fetch).toHaveBeenCalledWith('/api/v1/projects/proj-123/blueprints/BP-0001?revision=2', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${mockToken}` }
+      });
+    });
   });
 
   describe('Progress Tracker', () => {

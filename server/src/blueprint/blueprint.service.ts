@@ -498,6 +498,7 @@ export class BlueprintService {
     } else {
       blueprint = await this.blueprintModel
         .findOne({ projectId, blueprintId })
+        .sort({ revision: -1 })
         .exec();
     }
 
@@ -522,30 +523,40 @@ export class BlueprintService {
     return blueprint;
   }
 
-  async deleteBlueprint(ownerId: string, projectId: string, blueprintId: string): Promise<void> {
+  async deleteBlueprint(ownerId: string, projectId: string, blueprintId: string, revision?: number): Promise<void> {
     // a. Verify project ownership
     await this.projectsService.findById(ownerId, projectId);
 
-    const filter: any = {
-      projectId,
-      $or: [
-        { blueprintId },
-        ...(Types.ObjectId.isValid(blueprintId) ? [{ _id: new Types.ObjectId(blueprintId) }] : [])
-      ]
-    };
+    const isMongoId = Types.ObjectId.isValid(blueprintId);
+    let targetDoc: BlueprintDocument | null = null;
 
-    const blueprint = await this.blueprintModel.findOne(filter).exec();
-    if (!blueprint) {
+    if (isMongoId) {
+      targetDoc = await this.blueprintModel
+        .findOne({ _id: new Types.ObjectId(blueprintId), projectId })
+        .exec();
+    } else if (revision !== undefined && !isNaN(revision)) {
+      targetDoc = await this.blueprintModel
+        .findOne({ blueprintId, projectId, revision })
+        .exec();
+    } else {
+      targetDoc = await this.blueprintModel
+        .findOne({ blueprintId, projectId })
+        .sort({ revision: -1 })
+        .exec();
+    }
+
+    if (!targetDoc) {
       throw new NotFoundException('Blueprint not found');
     }
 
-    const canonicalBlueprintId = blueprint.blueprintId;
-    const targetBlueprintIds = Array.from(new Set([blueprintId, canonicalBlueprintId]));
+    const canonicalBlueprintId = targetDoc.blueprintId;
+    const targetRevision = targetDoc.revision;
 
-    // b. Find all exports for this blueprint ({ projectId, blueprintId })
+    // b. Find all exports for THIS specific blueprint revision
     const exports = await this.exportModel.find({
       projectId,
-      blueprintId: { $in: targetBlueprintIds }
+      blueprintId: canonicalBlueprintId,
+      blueprintRevision: targetRevision
     }).exec();
 
     // c. For each export, physically remove its .zip file and folder from storage/exports/ using fs.unlinkSync / fs.rmSync if they exist on disk
@@ -576,20 +587,22 @@ export class BlueprintService {
       }
     }
 
-    // d. Delete all export records: await this.exportModel.deleteMany({ projectId, blueprintId }).exec();
+    // d. Delete export records for this specific blueprint revision
     await this.exportModel.deleteMany({
       projectId,
-      blueprintId: { $in: targetBlueprintIds }
+      blueprintId: canonicalBlueprintId,
+      blueprintRevision: targetRevision
     }).exec();
 
-    // e. Delete all progress tracker records: await this.progressTrackerModel.deleteMany({ projectId, blueprintId }).exec();
+    // e. Delete progress tracker records for this specific blueprint revision
     await this.progressTrackerModel.deleteMany({
       projectId,
-      blueprintId: { $in: targetBlueprintIds }
+      blueprintId: canonicalBlueprintId,
+      blueprintRevision: targetRevision
     }).exec();
 
-    // f. Delete the blueprint: await this.blueprintModel.deleteMany(filter).exec();
-    const result = await this.blueprintModel.deleteMany(filter).exec();
+    // f. Delete ONLY the target blueprint document by its unique _id
+    const result = await this.blueprintModel.deleteOne({ _id: targetDoc._id }).exec();
 
     if (result.deletedCount === 0) {
       throw new NotFoundException('Blueprint not found');
@@ -622,6 +635,8 @@ export class BlueprintService {
       blockers: blueprintDoc.blockers,
       unknowns: blueprintDoc.unknowns,
       gaps: blueprintDoc.gaps,
+      resolvedGaps: (blueprintDoc as any).resolvedGaps || [],
+      aiEnrichment: (blueprintDoc as any).aiEnrichment,
       quality: blueprintDoc.quality as QualityReport,
       generation: blueprintDoc.generation
     };
@@ -659,6 +674,8 @@ export class BlueprintService {
       blockers: blueprintDoc.blockers,
       unknowns: blueprintDoc.unknowns,
       gaps: blueprintDoc.gaps,
+      resolvedGaps: (blueprintDoc as any).resolvedGaps || [],
+      aiEnrichment: (blueprintDoc as any).aiEnrichment,
       quality: blueprintDoc.quality as QualityReport,
       generation: blueprintDoc.generation
     };

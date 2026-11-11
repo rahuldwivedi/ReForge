@@ -745,6 +745,10 @@ export function validateBlueprint(blueprint: Blueprint): ValidationReport {
   const semanticIssues = validateDomainSemanticIntegrity(blueprint);
   issues.push(...semanticIssues);
 
+  // V-035: Cross-Stack and Domain Architecture Consistency
+  const crossStackIssues = validateCrossStackAndDomainConsistency(blueprint);
+  issues.push(...crossStackIssues);
+
   // Categorize issues
   const errors = issues.filter(i => i.severity === 'error');
   const warnings = issues.filter(i => i.severity === 'warning');
@@ -841,6 +845,97 @@ export function validateDomainSemanticIntegrity(blueprint: Blueprint): Validatio
         'task',
         blueprint.tasks[0]?.taskId || 'T-0001',
         'Consolidate Android component tasks into cohesive subsystem tasks'
+      ));
+    }
+  }
+
+  return issues;
+}
+
+export function validateCrossStackAndDomainConsistency(blueprint: Blueprint): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const targetStack = (blueprint as any).targetStack || blueprint.project?.targetStack || {};
+  const fe = String(targetStack.frontend || '').toLowerCase();
+  const be = String(targetStack.backend || '').toLowerCase();
+  const lang = String(targetStack.language || '').toLowerCase();
+  const isAndroidTarget = fe.includes('android') || be.includes('android') || lang.includes('kotlin');
+
+  // 1. Cross-stack technology leakage: Reject Android-specific components in non-Android stacks
+  if (!isAndroidTarget && (fe.length > 0 || be.length > 0)) {
+    const androidTechPattern = /\b(SoundPool|Oboe|Room SQLite|Jetpack DataStore|Jetpack Compose|SurfaceView)\b/i;
+    for (const comp of blueprint.architecture) {
+      if (androidTechPattern.test(comp.technology || '')) {
+        issues.push(createIssue(
+          'V-035',
+          'error',
+          `Cross-stack contamination detected: Non-Android target stack (${targetStack.frontend || targetStack.backend || 'Desktop/Server'}) contains Android-specific technology '${comp.technology}' in component '${comp.name}'.`,
+          'architectureComponent',
+          comp.componentId,
+          'Decouple component technology to match the target runtime and platform stack'
+        ));
+      }
+    }
+  }
+
+  // 2. Domain consistency: Check desktop_utility domain for 2D game hallucinations
+  const domain = String(blueprint.project.domain || '').toLowerCase();
+  const nameDesc = `${blueprint.project.name} ${blueprint.project.description || ''}`.toLowerCase();
+  const isDesktopUtil = domain === 'desktop_utility' ||
+    (/\b(voice[-_ ]changer|audio[-_ ]tool|sound[-_ ]changer)\b/i.test(nameDesc) && !nameDesc.includes('game'));
+
+  if (isDesktopUtil) {
+    // Prohibit 2D game models
+    const gameEntityPattern = /^(PlayerProfile|MatchStats|GameSettings|ScoreRecord)$/i;
+    for (const ent of blueprint.databaseDesign) {
+      if (gameEntityPattern.test(ent.name)) {
+        issues.push(createIssue(
+          'V-035',
+          'error',
+          `Cross-domain contamination detected: Desktop utility application contains 2D game entity '${ent.name}'.`,
+          'databaseEntity',
+          ent.entityId,
+          'Ensure domain classification isolates desktop utility from game entities'
+        ));
+      }
+      for (const attr of ent.attributes) {
+        if (/^(kills|deaths)$/i.test(attr.name)) {
+          issues.push(createIssue(
+            'V-035',
+            'error',
+            `Cross-domain contamination detected: Desktop utility entity '${ent.name}' contains game attribute '${attr.name}'.`,
+            'databaseEntity',
+            ent.entityId,
+            'Remove game metrics from desktop utility schema'
+          ));
+        }
+      }
+    }
+
+    // Prohibit 2D game screen specifications (virtual joystick, gameplay HUD)
+    for (const spec of blueprint.screenSpecs) {
+      const specText = `${spec.name} ${spec.description || ''}`.toLowerCase();
+      if (specText.includes('virtual joystick') || specText.includes('gameplay hud')) {
+        issues.push(createIssue(
+          'V-035',
+          'error',
+          `Cross-domain contamination detected: Desktop utility application contains game screen '${spec.name}'.`,
+          'screenSpec',
+          spec.screenId,
+          'Ensure desktop utility screens reflect application control surfaces'
+        ));
+      }
+    }
+
+    // Assert tasks count sanity
+    const taskCount = blueprint.tasks.length;
+    if (taskCount > 35 || taskCount < 10) {
+      issues.push(createIssue(
+        'V-035',
+        'error',
+        `Desktop utility task count out of bounds: Blueprint has ${taskCount} tasks (must be between 10 and 35).`,
+        'task',
+        blueprint.tasks[0]?.taskId || 'T-0001',
+        'Synthesize cohesive desktop utility implementation tasks'
       ));
     }
   }

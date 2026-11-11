@@ -431,9 +431,10 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const handleSelectBlueprint = async (bp: BlueprintSummary) => {
     setLoading(true);
     try {
+      const targetId = bp.id || bp._id || bp.blueprintId;
       const [detailRes, valRes] = await Promise.all([
-        api.getBlueprint(token, projectId, bp.blueprintId),
-        api.validateBlueprint(token, projectId, bp.blueprintId)
+        api.getBlueprint(token, projectId, targetId),
+        api.validateBlueprint(token, projectId, targetId)
       ]);
       setSelectedBlueprint(detailRes.blueprint);
       setValidation(valRes);
@@ -457,18 +458,26 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     }
   };
 
-  const handleDeleteBlueprint = (bpId: string) => {
+  const handleDeleteBlueprint = (targetId: string, revision?: number) => {
     setConfirmDialog({
       isOpen: true,
       title: 'Delete Blueprint',
-      message: 'Are you sure you want to delete this blueprint? This action cannot be undone.',
+      message: revision !== undefined
+        ? `Are you sure you want to delete Blueprint revision ${revision}? This action cannot be undone.`
+        : 'Are you sure you want to delete this blueprint? This action cannot be undone.',
       confirmLabel: 'Delete Blueprint',
       onConfirm: async () => {
         setConfirmDialog(null);
         try {
-          await api.deleteBlueprint(token, projectId, bpId);
+          await api.deleteBlueprint(token, projectId, targetId, revision);
           await loadBlueprints();
-          if (selectedBlueprint?.blueprintId === bpId) {
+          if (
+            selectedBlueprint &&
+            (selectedBlueprint.id === targetId ||
+              (selectedBlueprint as any)._id === targetId ||
+              (selectedBlueprint.blueprintId === targetId &&
+                (revision === undefined || selectedBlueprint.revision === revision)))
+          ) {
             setSelectedBlueprint(null);
             setValidation(null);
           }
@@ -736,37 +745,41 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {blueprints.map(bp => (
-                  <tr key={bp.blueprintId} onClick={() => handleSelectBlueprint(bp)} style={{ cursor: 'pointer' }}>
-                    <td>{bp.blueprintId}</td>
-                    <td>{bp.revision}</td>
-                    <td><span className={`status-badge status-${bp.status}`}>{bp.status}</span></td>
-                    <td><span className={`quality-badge quality-${bp.quality.status}`}>{bp.quality.status}</span></td>
-                    <td>{bp.generatedAt ? new Date(bp.generatedAt).toLocaleString() : bp.createdAt}</td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleQuickDownload(bp.blueprintId, projectName || bp.blueprintId);
-                          }}
-                          className="btn btn-primary btn-sm"
-                          disabled={downloadingBpId === bp.blueprintId}
-                          style={{ fontSize: '0.75rem', padding: '0.25rem 0.65rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
-                        >
-                          {downloadingBpId === bp.blueprintId ? '⏳ Preparing...' : '⬇️ Download'}
-                        </button>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); handleDeleteBlueprint(bp.blueprintId); }}
-                          className="btn btn-danger btn-sm"
-                          style={{ fontSize: '0.75rem', padding: '0.25rem 0.65rem' }}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {blueprints.map(bp => {
+                  const targetId = bp.id || (bp as any)._id || bp.blueprintId;
+                  const rowKey = bp.id || (bp as any)._id || `${bp.blueprintId}-r${bp.revision}`;
+                  return (
+                    <tr key={rowKey} onClick={() => handleSelectBlueprint(bp)} style={{ cursor: 'pointer' }}>
+                      <td>{bp.blueprintId}</td>
+                      <td>{bp.revision}</td>
+                      <td><span className={`status-badge status-${bp.status}`}>{bp.status}</span></td>
+                      <td><span className={`quality-badge quality-${bp.quality.status}`}>{bp.quality.status}</span></td>
+                      <td>{bp.generatedAt ? new Date(bp.generatedAt).toLocaleString() : bp.createdAt}</td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleQuickDownload(targetId, projectName || bp.blueprintId);
+                            }}
+                            className="btn btn-primary btn-sm"
+                            disabled={downloadingBpId === targetId || downloadingBpId === bp.blueprintId}
+                            style={{ fontSize: '0.75rem', padding: '0.25rem 0.65rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                          >
+                            {downloadingBpId === targetId || downloadingBpId === bp.blueprintId ? '⏳ Preparing...' : '⬇️ Download'}
+                          </button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleDeleteBlueprint(targetId, bp.revision); }}
+                            className="btn btn-danger btn-sm"
+                            style={{ fontSize: '0.75rem', padding: '0.25rem 0.65rem' }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}

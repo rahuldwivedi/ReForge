@@ -553,6 +553,26 @@ export async function extractPeFallback(
         secOffset += 40;
       }
 
+      // Extract VS_VERSION_INFO & Manifest metadata
+      const peMeta = extractPeVersionAndManifest(buf);
+      if (peMeta.productName || peMeta.fileDescription || peMeta.manifestName || peMeta.keywords.length > 0) {
+        nodes.push(
+          buildFallbackNode({
+            kind: 'pe-metadata',
+            properties: {
+              productName: peMeta.productName || peMeta.manifestName || 'Windows Application',
+              fileDescription: peMeta.fileDescription || '',
+              companyName: peMeta.companyName || '',
+              productVersion: peMeta.productVersion || '1.0.0',
+              manifestDescription: peMeta.manifestDescription || '',
+              keywords: peMeta.keywords
+            },
+            filePath: sourceFilename,
+            sha256
+          })
+        );
+      }
+
       // Parse Import Directory (Data Directory entry 1)
       const optionalHeaderOffset = peOffset + 24;
       const magic = buf.readUInt16LE(optionalHeaderOffset);
@@ -616,6 +636,95 @@ export async function extractPeFallback(
   }
 
   return buildRawEvidenceBundle(nodes, { path: sourceFilename, format: 'windows_pe' });
+}
+
+export interface PeMetadataResult {
+  productName?: string;
+  fileDescription?: string;
+  companyName?: string;
+  productVersion?: string;
+  originalFilename?: string;
+  manifestName?: string;
+  manifestDescription?: string;
+  keywords: string[];
+}
+
+export function extractPeVersionAndManifest(buf: Buffer): PeMetadataResult {
+  const result: PeMetadataResult = { keywords: [] };
+  const rawAscii = buf.toString('latin1');
+
+  // 1. Scan for manifest XML (<assembly ...>)
+  const manifestIdx = rawAscii.indexOf('<assembly');
+  if (manifestIdx !== -1) {
+    const manifestEnd = rawAscii.indexOf('</assembly>', manifestIdx);
+    const manifestXml = rawAscii.substring(manifestIdx, manifestEnd !== -1 ? manifestEnd + 11 : manifestIdx + 4096);
+    const nameMatch = manifestXml.match(/assemblyIdentity[^>]*\bname="([^"]+)"/i);
+    const descMatch = manifestXml.match(/<description>([^<]+)<\/description>/i);
+    if (nameMatch) result.manifestName = nameMatch[1].trim();
+    if (descMatch) result.manifestDescription = descMatch[1].trim();
+  }
+
+  // 2. Scan for StringFileInfo keys (both UTF-16LE and ASCII)
+  const keys = ['ProductName', 'FileDescription', 'CompanyName', 'ProductVersion', 'OriginalFilename', 'InternalName'];
+  for (const key of keys) {
+    // Try UTF-16LE
+    const utf16Key = Buffer.from(key, 'utf16le');
+    const idx = buf.indexOf(utf16Key);
+    if (idx !== -1) {
+      let valStart = idx + utf16Key.length;
+      while (valStart < buf.length && buf[valStart] === 0 && buf[valStart + 1] === 0) {
+        valStart += 2;
+      }
+      if (valStart < buf.length) {
+        let valEnd = valStart;
+        while (valEnd + 1 < buf.length && !(buf[valEnd] === 0 && buf[valEnd + 1] === 0)) {
+          valEnd += 2;
+        }
+        if (valEnd > valStart && valEnd - valStart < 256) {
+          const valStr = buf.toString('utf16le', valStart, valEnd).trim();
+          if (valStr && !/^[^\w\s]+$/.test(valStr)) {
+            if (key === 'ProductName' && !result.productName) result.productName = valStr;
+            else if (key === 'FileDescription' && !result.fileDescription) result.fileDescription = valStr;
+            else if (key === 'CompanyName' && !result.companyName) result.companyName = valStr;
+            else if (key === 'ProductVersion' && !result.productVersion) result.productVersion = valStr;
+            else if (key === 'OriginalFilename' && !result.originalFilename) result.originalFilename = valStr;
+          }
+        }
+      }
+    }
+
+    // Also check ASCII fallback
+    if (!result[key.charAt(0).toLowerCase() + key.slice(1) as keyof PeMetadataResult]) {
+      const asciiIdx = rawAscii.indexOf(key + '\0');
+      if (asciiIdx !== -1) {
+        let valStart = asciiIdx + key.length + 1;
+        while (valStart < rawAscii.length && rawAscii.charCodeAt(valStart) === 0) valStart++;
+        let valEnd = valStart;
+        while (valEnd < rawAscii.length && rawAscii.charCodeAt(valEnd) !== 0) valEnd++;
+        if (valEnd > valStart && valEnd - valStart < 128) {
+          const valStr = rawAscii.substring(valStart, valEnd).trim();
+          if (valStr && /^[a-zA-Z0-9_\-\. ]+$/.test(valStr)) {
+            if (key === 'ProductName') result.productName = valStr;
+            else if (key === 'FileDescription') result.fileDescription = valStr;
+            else if (key === 'CompanyName') result.companyName = valStr;
+            else if (key === 'ProductVersion') result.productVersion = valStr;
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Scan for domain capability keywords in printable strings
+  const domainTerms = ['voice', 'audio', 'microphone', 'sound', 'record', 'dsp', 'filter', 'speech', 'converter', 'utility', 'camera', 'player', 'changer'];
+  const lower = rawAscii.toLowerCase();
+  for (const term of domainTerms) {
+    if (lower.includes(term)) {
+      result.keywords.push(term);
+    }
+  }
+  result.keywords = Array.from(new Set(result.keywords));
+
+  return result;
 }
 
 /**
@@ -849,15 +958,19 @@ export async function extractDebFallback(
                 const verMatch = controlText.match(/Version:\s*([^\r\n]+)/);
                 const archMatch = controlText.match(/Architecture:\s*([^\r\n]+)/);
                 const depsMatch = controlText.match(/Depends:\s*([^\r\n]+)/);
+                const descMatch = controlText.match(/Description:\s*([^\r\n]+(?:\r?\n\s+[^\r\n]+)*)/i);
+                const sectionMatch = controlText.match(/Section:\s*([^\r\n]+)/i);
 
                 const pkgName = pkgMatch ? pkgMatch[1].trim() : 'debian-package';
                 const version = verMatch ? verMatch[1].trim() : '1.0.0';
                 const architecture = archMatch ? archMatch[1].trim() : 'amd64';
+                const description = descMatch ? descMatch[1].replace(/\r?\n\s+/g, ' ').trim() : '';
+                const section = sectionMatch ? sectionMatch[1].trim() : '';
 
                 nodes.push(
                   buildFallbackNode({
                     kind: 'dpkg-package',
-                    properties: { name: pkgName, version, architecture },
+                    properties: { name: pkgName, version, architecture, description, section },
                     filePath: 'control',
                     sha256
                   })
@@ -932,9 +1045,14 @@ export async function extractAppleFallback(
   const bundleMatch = rawStr.match(/<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/) ||
     rawStr.match(/CFBundleIdentifier\0+([a-zA-Z0-9.-]+)/);
   const versionMatch = rawStr.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
+  const nameMatch = rawStr.match(/<key>CFBundleDisplayName<\/key>\s*<string>([^<]+)<\/string>/) ||
+    rawStr.match(/<key>CFBundleName<\/key>\s*<string>([^<]+)<\/string>/);
+  const catMatch = rawStr.match(/<key>LSApplicationCategoryType<\/key>\s*<string>([^<]+)<\/string>/);
 
   const bundleId = bundleMatch ? bundleMatch[1].trim() : 'com.reforge.sample.macos';
   const version = versionMatch ? versionMatch[1].trim() : '1.0.0';
+  const appName = nameMatch ? nameMatch[1].trim() : 'SampleApp';
+  const category = catMatch ? catMatch[1].trim() : '';
 
   nodes.push(
     buildFallbackNode({
@@ -942,7 +1060,9 @@ export async function extractAppleFallback(
       properties: {
         bundle_id: bundleId,
         version,
-        executable: 'SampleApp'
+        name: appName,
+        executable: appName,
+        category
       },
       filePath: 'Info.plist',
       sha256

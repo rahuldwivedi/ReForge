@@ -483,8 +483,16 @@ function getPinnedDependencies(blueprint: Blueprint): string[][] {
     rows.push(['Database', 'PostgreSQL', '^16.0', 'Relational database with strict ACID guarantees']);
   } else if (dbStr.includes('mongo')) {
     rows.push(['Database', 'MongoDB', '^7.0', 'Document/relational data persistence with strict schemas']);
-  } else if (dbStr.includes('room') || dbStr.includes('sqlite') || frontendStr.includes('android') || backendStr.includes('android')) {
+  } else if (dbStr.includes('room') || ((frontendStr.includes('android') || backendStr.includes('android')) && dbStr.includes('sqlite'))) {
     rows.push(['Persistence', 'Room SQLite / DataStore', '^2.6.1', 'Embedded local SQLite database with reactive DataStore']);
+  } else if (dbStr.includes('sqlite')) {
+    if (backendStr.includes('python') || frontendStr.includes('python') || (targetStack.language || '').toLowerCase().includes('python')) {
+      rows.push(['Database', 'SQLite / SQLAlchemy', '^2.0.36', 'Embedded ACID local SQL engine with declarative ORM']);
+    } else if (backendStr.includes('go')) {
+      rows.push(['Database', 'SQLite (mattn/go-sqlite3)', '^1.14.24', 'Embedded CGO SQLite database driver']);
+    } else {
+      rows.push(['Database', 'SQLite (better-sqlite3)', '^11.8.1', 'High-performance synchronous embedded SQLite driver']);
+    }
   } else if (targetStack.database) {
     rows.push(['Database', targetStack.database, 'Latest LTS', 'Primary persistence datastore']);
   } else {
@@ -1581,29 +1589,49 @@ export function renderSystemArchitecture(blueprint: Blueprint): string {
   }
   lines.push('');
   lines.push(`## System Topology & Tier Boundaries`);
+  const feStr = String(targetStack.frontend || '').toLowerCase();
+  const beStr = String(targetStack.backend || '').toLowerCase();
+  const dbStr = String(targetStack.database || '').toLowerCase();
+  const domainStr = String(blueprint.project.domain || '').toLowerCase();
+  const isDesktopOrEmbedded = dbStr.includes('sqlite') || dbStr.includes('room') || feStr.includes('qt') || feStr.includes('pyside') || feStr.includes('desktop') || domainStr.includes('desktop') || domainStr.includes('cli') || domainStr.includes('media');
+
   lines.push('```mermaid');
   lines.push('flowchart TD');
-  lines.push(`  subgraph ClientPresentation ["Presentation Tier (${targetStack.frontend || 'React + Vite'})"]`);
+  lines.push(`  subgraph ClientPresentation ["Presentation Tier (${targetStack.frontend || (isDesktopOrEmbedded ? 'PySide6 / Qt' : 'React + Vite')})"]`);
   lines.push('    UI["User Interface Components"]');
   lines.push('    StateStore["Client State & Stores"]');
   lines.push('    HTTPClient["API Client Layer"]');
   lines.push('  end');
-  lines.push(`  subgraph ApplicationServices ["Application Tier (${targetStack.backend || 'NestJS + Node'})"]`);
+  lines.push(`  subgraph ApplicationServices ["Application Tier (${targetStack.backend || (isDesktopOrEmbedded ? 'Local Controller / Engine' : 'NestJS + Node')})"]`);
   lines.push('    Gateway["API Gateway & Controllers"]');
   lines.push('    Guards["Auth & Role Guards"]');
   lines.push('    DomainService["Domain Business Services"]');
   lines.push('  end');
-  lines.push(`  subgraph PersistenceTier ["Persistence Tier (${targetStack.database || 'MongoDB / PostgreSQL'})"]`);
-  lines.push(`    PrimaryDB[("${targetStack.database || 'Database'} Instance")]`);
-  lines.push('    JobQueue[("BullMQ / Redis State")]');
-  lines.push('  end');
-  lines.push('  UI --> StateStore');
-  lines.push('  StateStore --> HTTPClient');
-  lines.push('  HTTPClient -->|HTTPS / REST API| Gateway');
-  lines.push('  Gateway --> Guards');
-  lines.push('  Guards --> DomainService');
-  lines.push('  DomainService --> PrimaryDB');
-  lines.push('  DomainService -.-> JobQueue');
+  if (isDesktopOrEmbedded) {
+    lines.push(`  subgraph PersistenceTier ["Persistence Tier (${targetStack.database || 'SQLite / Local Storage'})"]`);
+    lines.push(`    PrimaryDB[("${targetStack.database || 'Local Store'} Vault")]`);
+    lines.push('    ConfigVault[("Local Config & State Store")]');
+    lines.push('  end');
+    lines.push('  UI --> StateStore');
+    lines.push('  StateStore --> HTTPClient');
+    lines.push('  HTTPClient -->|Events / IPC API| Gateway');
+    lines.push('  Gateway --> Guards');
+    lines.push('  Guards --> DomainService');
+    lines.push('  DomainService --> PrimaryDB');
+    lines.push('  DomainService --> ConfigVault');
+  } else {
+    lines.push(`  subgraph PersistenceTier ["Persistence Tier (${targetStack.database || 'MongoDB / PostgreSQL'})"]`);
+    lines.push(`    PrimaryDB[("${targetStack.database || 'Database'} Instance")]`);
+    lines.push('    JobQueue[("BullMQ / Redis State")]');
+    lines.push('  end');
+    lines.push('  UI --> StateStore');
+    lines.push('  StateStore --> HTTPClient');
+    lines.push('  HTTPClient -->|HTTPS / REST API| Gateway');
+    lines.push('  Gateway --> Guards');
+    lines.push('  Guards --> DomainService');
+    lines.push('  DomainService --> PrimaryDB');
+    lines.push('  DomainService -.-> JobQueue');
+  }
   lines.push('```');
   lines.push('');
   lines.push(`## Core Request Lifecycle & State Flow`);
@@ -1704,88 +1732,125 @@ export function renderDatabaseSchema(blueprint: Blueprint): string {
   lines.push('```');
   lines.push('');
 
-  lines.push(`## Production Database DDL (PostgreSQL & Relational)`);
-  lines.push('```sql');
-  lines.push('-- PostgreSQL Production Schema DDL');
-  lines.push('-- Auto-generated for enterprise data persistence');
-  lines.push('CREATE EXTENSION IF NOT EXISTS "uuid-ossp";');
-  lines.push('');
-  if (blueprint.databaseDesign.length > 0) {
-    for (const entity of blueprint.databaseDesign) {
-      const tableName = entity.name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
-      lines.push(`CREATE TABLE IF NOT EXISTS ${tableName} (`);
-      lines.push('  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),');
-      const seenCols = new Set<string>(['id', '_id', 'created_at', 'createdat', 'updated_at', 'updatedat']);
-      for (const attr of entity.attributes) {
-        const colName = attr.name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
-        
-        // CRITICAL FIX: Skip columns that duplicate the primary key or standard audit timestamps
-        if (
-          colName === 'id' ||
-          colName === '_id' ||
-          colName === 'created_at' ||
-          colName === 'createdat' ||
-          colName === 'updated_at' ||
-          colName === 'updatedat' ||
-          seenCols.has(colName)
-        ) {
-          continue;
-        }
-        seenCols.add(colName);
-        const colType = attr.type === 'number' ? 'INTEGER' : attr.type === 'boolean' ? 'BOOLEAN' : attr.type === 'date' ? 'TIMESTAMPTZ' : 'VARCHAR(255)';
-        const nullable = attr.required ? 'NOT NULL' : '';
-        lines.push(`  ${colName} ${colType} ${nullable},`.replace(/\s+,/, ','));
-      }
-      lines.push('  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),');
-      lines.push('  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()');
-      lines.push(');');
-      lines.push(`CREATE INDEX IF NOT EXISTS idx_${tableName}_created_at ON ${tableName}(created_at);`);
-      lines.push('');
-    }
-  } else {
-    lines.push('CREATE TABLE IF NOT EXISTS app_records (');
-    lines.push('  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),');
-    lines.push('  record_key VARCHAR(120) NOT NULL UNIQUE,');
-    lines.push('  payload JSONB NOT NULL DEFAULT \'{}\',');
-    lines.push('  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()');
-    lines.push(');');
-  }
-  lines.push('```');
-  lines.push('');
+  const targetStack = (blueprint as any).targetStack || blueprint.project?.targetStack || {};
+  const dbStr = String(targetStack.database || '').toLowerCase();
+  const isSqlite = dbStr.includes('sqlite') || dbStr.includes('room');
 
-  lines.push(`## Production Database Schema (MongoDB & Mongoose)`);
-  lines.push('```typescript');
-  lines.push('import { Schema, model, Document } from \'mongoose\';');
-  lines.push('');
-  if (blueprint.databaseDesign.length > 0) {
-    for (const entity of blueprint.databaseDesign) {
-      const modelName = entity.name.replace(/[^a-zA-Z0-9]/g, '');
-      lines.push(`export interface I${modelName} extends Document {`);
-      for (const attr of entity.attributes) {
-        const tsType = attr.type === 'number' ? 'number' : attr.type === 'boolean' ? 'boolean' : 'string';
-        lines.push(`  ${attr.name}${attr.required ? '' : '?'}: ${tsType};`);
+  if (isSqlite) {
+    lines.push(`## Production Database DDL (SQLite & Embedded Persistence)`);
+    lines.push('```sql');
+    lines.push('-- SQLite Production Schema DDL');
+    lines.push('-- Auto-generated for embedded local persistence');
+    lines.push('PRAGMA foreign_keys = ON;');
+    lines.push('');
+    if (blueprint.databaseDesign.length > 0) {
+      for (const entity of blueprint.databaseDesign) {
+        const tableName = entity.name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+        lines.push(`CREATE TABLE IF NOT EXISTS ${tableName} (`);
+        lines.push('  id TEXT PRIMARY KEY,');
+        const seenCols = new Set<string>(['id', '_id', 'created_at', 'createdat', 'updated_at', 'updatedat']);
+        for (const attr of entity.attributes) {
+          const colName = attr.name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+          if (seenCols.has(colName)) continue;
+          seenCols.add(colName);
+          const colType = attr.type === 'number' ? 'INTEGER' : attr.type === 'boolean' ? 'INTEGER' : 'TEXT';
+          const nullable = attr.required ? 'NOT NULL' : '';
+          lines.push(`  ${colName} ${colType} ${nullable},`.replace(/\s+,/, ','));
+        }
+        lines.push('  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,');
+        lines.push('  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP');
+        lines.push(');');
+        lines.push(`CREATE INDEX IF NOT EXISTS idx_${tableName}_created_at ON ${tableName}(created_at);`);
+        lines.push('');
       }
-      lines.push('  createdAt: Date;');
-      lines.push('  updatedAt: Date;');
-      lines.push('}');
-      lines.push('');
-      lines.push(`export const ${modelName}Schema = new Schema<I${modelName}>({`);
-      for (const attr of entity.attributes) {
-        const mgType = attr.type === 'number' ? 'Number' : attr.type === 'boolean' ? 'Boolean' : 'String';
-        lines.push(`  ${attr.name}: { type: ${mgType}, required: ${attr.required ? 'true' : 'false'} },`);
-      }
-      lines.push('}, { timestamps: true });');
-      lines.push('');
-      lines.push(`export const ${modelName}Model = model<I${modelName}>('${modelName}', ${modelName}Schema);`);
-      lines.push('');
+    } else {
+      lines.push('CREATE TABLE IF NOT EXISTS app_records (');
+      lines.push('  id TEXT PRIMARY KEY,');
+      lines.push('  record_key TEXT NOT NULL UNIQUE,');
+      lines.push('  payload TEXT NOT NULL DEFAULT \'{}\',');
+      lines.push('  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP');
+      lines.push(');');
     }
+    lines.push('```');
+    lines.push('');
   } else {
-    lines.push('export const AppStateSchema = new Schema({');
-    lines.push('  key: { type: String, required: true, unique: true },');
-    lines.push('  data: { type: Schema.Types.Mixed, default: {} }');
-    lines.push('}, { timestamps: true });');
+    lines.push(`## Production Database DDL (PostgreSQL & Relational)`);
+    lines.push('```sql');
+    lines.push('-- PostgreSQL Production Schema DDL');
+    lines.push('-- Auto-generated for enterprise data persistence');
+    lines.push('CREATE EXTENSION IF NOT EXISTS "uuid-ossp";');
+    lines.push('');
+    if (blueprint.databaseDesign.length > 0) {
+      for (const entity of blueprint.databaseDesign) {
+        const tableName = entity.name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+        lines.push(`CREATE TABLE IF NOT EXISTS ${tableName} (`);
+        lines.push('  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),');
+        const seenCols = new Set<string>(['id', '_id', 'created_at', 'createdat', 'updated_at', 'updatedat']);
+        for (const attr of entity.attributes) {
+          const colName = attr.name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+          if (seenCols.has(colName)) continue;
+          seenCols.add(colName);
+          const colType = attr.type === 'number' ? 'INTEGER' : attr.type === 'boolean' ? 'BOOLEAN' : attr.type === 'date' ? 'TIMESTAMPTZ' : 'VARCHAR(255)';
+          const nullable = attr.required ? 'NOT NULL' : '';
+          lines.push(`  ${colName} ${colType} ${nullable},`.replace(/\s+,/, ','));
+        }
+        lines.push('  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),');
+        lines.push('  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()');
+        lines.push(');');
+        lines.push(`CREATE INDEX IF NOT EXISTS idx_${tableName}_created_at ON ${tableName}(created_at);`);
+        lines.push('');
+      }
+    } else {
+      lines.push('CREATE TABLE IF NOT EXISTS app_records (');
+      lines.push('  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),');
+      lines.push('  record_key VARCHAR(120) NOT NULL UNIQUE,');
+      lines.push('  payload JSONB NOT NULL DEFAULT \'{}\',');
+      lines.push('  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()');
+      lines.push(');');
+    }
+    lines.push('```');
+    lines.push('');
+
+    lines.push(`## Production Database Schema (MongoDB & Mongoose)`);
+    lines.push('```typescript');
+    lines.push('import { Schema, model, Document } from \'mongoose\';');
+    lines.push('');
+    if (blueprint.databaseDesign.length > 0) {
+      for (const entity of blueprint.databaseDesign) {
+        const modelName = entity.name.replace(/[^a-zA-Z0-9]/g, '');
+        lines.push(`export interface I${modelName} extends Document {`);
+        const seenTsCols = new Set<string>(['id', '_id', 'createdat', 'updatedat', 'created_at', 'updated_at']);
+        for (const attr of entity.attributes) {
+          const lowerName = attr.name.toLowerCase();
+          if (seenTsCols.has(lowerName)) continue;
+          seenTsCols.add(lowerName);
+          const tsType = attr.type === 'number' ? 'number' : attr.type === 'boolean' ? 'boolean' : 'string';
+          lines.push(`  ${attr.name}${attr.required ? '' : '?'}: ${tsType};`);
+        }
+        lines.push('  createdAt: Date;');
+        lines.push('  updatedAt: Date;');
+        lines.push('}');
+        lines.push('');
+        lines.push(`export const ${modelName}Schema = new Schema<I${modelName}>({`);
+        for (const attr of entity.attributes) {
+          const lowerName = attr.name.toLowerCase();
+          if (lowerName === 'id' || lowerName === '_id' || lowerName === 'createdat' || lowerName === 'updatedat' || lowerName === 'created_at' || lowerName === 'updated_at') continue;
+          const mgType = attr.type === 'number' ? 'Number' : attr.type === 'boolean' ? 'Boolean' : 'String';
+          lines.push(`  ${attr.name}: { type: ${mgType}, required: ${attr.required ? 'true' : 'false'} },`);
+        }
+        lines.push('}, { timestamps: true });');
+        lines.push('');
+        lines.push(`export const ${modelName}Model = model<I${modelName}>('${modelName}', ${modelName}Schema);`);
+        lines.push('');
+      }
+    } else {
+      lines.push('export const AppStateSchema = new Schema({');
+      lines.push('  key: { type: String, required: true, unique: true },');
+      lines.push('  data: { type: Schema.Types.Mixed, default: {} }');
+      lines.push('}, { timestamps: true });');
+    }
+    lines.push('```');
   }
-  lines.push('```');
 
   if ((blueprint as any).aiEnrichment?.databaseDDL) {
     lines.push('');
