@@ -95,6 +95,7 @@ export function killProcessTree(child: ChildProcess, signal: NodeJS.Signals = 'S
 }
 
 export interface IsolatedExecutionOptions {
+  command?: string;
   args: string[];
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -143,10 +144,11 @@ export async function executeIsolatedWorker(
 
     // Check for containerized runner mode
     const isContainerMode = process.env.REFORGE_CONTAINER_RUNNER === 'true';
-    let spawnCmd = nodePath;
-    let spawnArgs = [reaBin, ...args];
+    let spawnCmd = options.command || nodePath;
+    let spawnArgs = options.command ? options.args : [reaBin, ...args];
 
     if (isContainerMode) {
+      const containerBinary = options.command || 'rea';
       // In containerized mode, enforce unprivileged root, drop caps, no network
       spawnCmd = 'docker';
       spawnArgs = [
@@ -158,7 +160,7 @@ export async function executeIsolatedWorker(
         '--read-only',
         '--tmpfs', '/tmp:rw,noexec,nosuid,size=100m',
         'reforge-worker:latest',
-        'rea',
+        containerBinary,
         ...args
       ];
     }

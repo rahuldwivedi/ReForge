@@ -10,6 +10,7 @@ import { BlueprintService } from '../blueprint/blueprint.service.js';
 import { canTransitionJob } from '@reforge/core';
 import * as fs from 'node:fs';
 import { runWithCorrelationId } from '../observability/correlation-context.js';
+import { InstallerUnpackAdapter, DotNetDecompAdapter } from '../analysis/adapters/index.js';
 
 @Processor('analysis-jobs', {
   lockDuration: 300000,
@@ -177,81 +178,7 @@ export class AnalysisProcessor extends WorkerHost {
           quality: result.qualityReport
         };
       } else if (kind === 'analysis.run') {
-        // Step 2: Spawning REA 6.9.0 static analysis
-        await this.checkCancellation(jobId);
-        dbJob.progressPercent = 50;
-        dbJob.stage = 'analyze';
-        dbJob.currentMilestone = `Executing REA 6.9.0 AST analysis against ${artifact.detectedFormat} artifact`;
-        dbJob.logs.push(`[${new Date().toISOString()}] Spawning REA 6.9.0 subprocess on ${artifact.storagePath}`);
-        await dbJob.save();
-
-        const analysisRes = await this.analysisService.executeAnalysis(
-          ownerId,
-          projectId,
-          sourceArtifactId,
-          jobId
-        );
-
-        // Step 3: Normalization & Persistence Complete
-        await this.checkCancellation(jobId);
-        dbJob.progressPercent = 85;
-        dbJob.stage = 'normalize';
-        dbJob.currentMilestone = `Extracted ${analysisRes.findingsCount} findings and ${analysisRes.evidenceCount} evidence records`;
-        dbJob.logs.push(
-          `[${new Date().toISOString()}] Evidence normalized: ${analysisRes.findingsCount} findings, ${analysisRes.evidenceCount} evidence records`
-        );
-        for (const warn of analysisRes.warnings) {
-          dbJob.logs.push(`[${new Date().toISOString()}] WARNING: ${warn}`);
-        }
-        await dbJob.save();
-
-        // Step 4: Phase 11 Zero-Retention Binary Purge
-        if (artifact.storagePath && fs.existsSync(artifact.storagePath)) {
-          try {
-            const otherReferences = await this.artifactModel.countDocuments({
-              _id: { $ne: artifact._id },
-              storagePath: artifact.storagePath,
-              storageState: 'stored'
-            }).exec();
-            if (otherReferences === 0) {
-              fs.unlinkSync(artifact.storagePath);
-            }
-          } catch (unlinkErr: any) {
-            this.logger.warn(`Failed to unlink purged binary ${artifact.storagePath}: ${unlinkErr.message}`);
-          }
-        }
-
-        await this.artifactModel.updateOne(
-          { _id: artifact._id },
-          {
-            $set: {
-              storageState: 'purged',
-              purgedAt: new Date()
-            },
-            $unset: {
-              storagePath: 1
-            }
-          }
-        );
-
-        dbJob.logs.push(`[${new Date().toISOString()}] Zero-retention policy: raw binary purged from storage.`);
-
-        // Step 5: Finalize Job
-        dbJob.progressPercent = 100;
-        dbJob.status = 'completed';
-        dbJob.stage = 'review';
-        dbJob.currentMilestone = `Investigation complete: Ready for review (${analysisRes.summary.observedCount} observed, ${analysisRes.summary.inferredCount} inferred, ${analysisRes.summary.unknownCount} unknown)`;
-        dbJob.resultRef = `evidence://${jobId}`;
-        dbJob.logs.push(`[${new Date().toISOString()}] Analysis finished with status: completed`);
-        await dbJob.save();
-
-        return {
-          status: 'completed',
-          jobId,
-          findingsCount: analysisRes.findingsCount,
-          evidenceCount: analysisRes.evidenceCount,
-          resultRef: dbJob.resultRef
-        };
+        return await this.runInvestigation(bullJob, dbJob, artifact);
       } else {
         // Fallback for intake/preflight validation jobs
         await this.checkCancellation(jobId);
@@ -333,6 +260,165 @@ export class AnalysisProcessor extends WorkerHost {
       throw err;
     }
     });
+  }
+
+  /**
+   * Phase 12 Deep Multi-Engine Pipeline Dispatch:
+   * 1. Detect and unpack installer packages (Inno Setup, NSIS, WiX, 7z) into ephemeral scratch space.
+   * 2. Route native executable to fast Rizin triage (rz-bin) or managed .NET decompiler (ilspycmd).
+   * 3. Enforce zero-retention scratch directory cleanup in finally block.
+   */
+  async runInvestigation(
+    bullJob: Job<any, any, string>,
+    dbJob: AnalysisJobDocument,
+    artifact: SourceArtifactDocument
+  ): Promise<any> {
+    const { jobId, projectId, ownerId, sourceArtifactId } = bullJob.data;
+    let targetPath = artifact.storagePath;
+    let scratchDirToClean: string | undefined;
+    let overrideAdapterId: string | undefined;
+
+    try {
+      // Step 1: Installer Unpacking Triage
+      const unpacker = new InstallerUnpackAdapter();
+      if (
+        artifact.storagePath &&
+        fs.existsSync(artifact.storagePath) &&
+        (artifact.detectedFormat === 'windows_pe' ||
+          artifact.detectedFormat === 'debian_package' ||
+          artifact.detectedFormat === 'macos_dmg')
+      ) {
+        try {
+          const unpackRes = await unpacker.unpack({
+            filePath: artifact.storagePath,
+            jobId,
+            timeoutMs: 10000
+          });
+
+          if (unpackRes.isInstaller && unpackRes.primaryBinary) {
+            targetPath = unpackRes.primaryBinary.absolutePath;
+            scratchDirToClean = unpackRes.scratchDir;
+            dbJob.logs.push(
+              `[${new Date().toISOString()}] Detected installer package (${unpackRes.installerType}). Unwrapped into ephemeral scratch workspace. Isolated primary binary: ${unpackRes.primaryBinary.relativePath} (${unpackRes.primaryBinary.detectedFormat}).`
+            );
+            await dbJob.save();
+          }
+        } catch (unpackErr: any) {
+          this.logger.warn(`Installer unpack attempt completed without unwrapping: ${unpackErr.message}`);
+        }
+      }
+
+      // Step 2: Native Routing & Managed Code Detection (.NET CLR via ilspycmd vs Rizin rz-bin)
+      if (
+        artifact.detectedFormat === 'windows_pe' ||
+        artifact.detectedFormat === 'debian_package' ||
+        artifact.detectedFormat === 'macos_dmg'
+      ) {
+        const dotnetAdapter = new DotNetDecompAdapter();
+        if (targetPath && fs.existsSync(targetPath) && dotnetAdapter.isDotNetAssembly(targetPath)) {
+          overrideAdapterId = 'dotnet-decomp-adapter';
+          dbJob.logs.push(
+            `[${new Date().toISOString()}] Detected .NET CLR metadata header (IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR). Routing to managed decompiler (ilspycmd).`
+          );
+        } else {
+          overrideAdapterId = 'rizin-analysis-adapter';
+          dbJob.logs.push(
+            `[${new Date().toISOString()}] Routing native executable to fast Rizin triage engine (rz-bin).`
+          );
+        }
+        await dbJob.save();
+      }
+
+      // Step 3: Spawning analysis adapter
+      await this.checkCancellation(jobId);
+      dbJob.progressPercent = 50;
+      dbJob.stage = 'analyze';
+      dbJob.currentMilestone = `Executing ${overrideAdapterId || artifact.detectedFormat} analysis against ${artifact.detectedFormat} artifact`;
+      dbJob.logs.push(`[${new Date().toISOString()}] Spawning analysis on ${targetPath}`);
+      await dbJob.save();
+
+      const analysisRes = await this.analysisService.executeAnalysis(
+        ownerId,
+        projectId,
+        sourceArtifactId,
+        jobId,
+        undefined,
+        {
+          overrideAdapterId,
+          overrideSafePath: targetPath
+        }
+      );
+
+      // Step 4: Normalization & Persistence Complete
+      await this.checkCancellation(jobId);
+      dbJob.progressPercent = 85;
+      dbJob.stage = 'normalize';
+      dbJob.currentMilestone = `Extracted ${analysisRes.findingsCount} findings and ${analysisRes.evidenceCount} evidence records`;
+      dbJob.logs.push(
+        `[${new Date().toISOString()}] Evidence normalized: ${analysisRes.findingsCount} findings, ${analysisRes.evidenceCount} evidence records`
+      );
+      for (const warn of analysisRes.warnings) {
+        dbJob.logs.push(`[${new Date().toISOString()}] WARNING: ${warn}`);
+      }
+      await dbJob.save();
+
+      // Step 5: Phase 11 Zero-Retention Binary Purge
+      if (artifact.storagePath && fs.existsSync(artifact.storagePath)) {
+        try {
+          const otherReferences = await this.artifactModel.countDocuments({
+            _id: { $ne: artifact._id },
+            storagePath: artifact.storagePath,
+            storageState: 'stored'
+          }).exec();
+          if (otherReferences === 0) {
+            fs.unlinkSync(artifact.storagePath);
+          }
+        } catch (unlinkErr: any) {
+          this.logger.warn(`Failed to unlink purged binary ${artifact.storagePath}: ${unlinkErr.message}`);
+        }
+      }
+
+      await this.artifactModel.updateOne(
+        { _id: artifact._id },
+        {
+          $set: {
+            storageState: 'purged',
+            purgedAt: new Date()
+          },
+          $unset: {
+            storagePath: 1
+          }
+        }
+      );
+
+      dbJob.logs.push(`[${new Date().toISOString()}] Zero-retention policy: raw binary purged from storage.`);
+
+      // Step 6: Finalize Job
+      dbJob.progressPercent = 100;
+      dbJob.status = 'completed';
+      dbJob.stage = 'review';
+      dbJob.currentMilestone = `Investigation complete: Ready for review (${analysisRes.summary.observedCount} observed, ${analysisRes.summary.inferredCount} inferred, ${analysisRes.summary.unknownCount} unknown)`;
+      dbJob.resultRef = `evidence://${jobId}`;
+      dbJob.logs.push(`[${new Date().toISOString()}] Analysis finished with status: completed`);
+      await dbJob.save();
+
+      return {
+        status: 'completed',
+        jobId,
+        findingsCount: analysisRes.findingsCount,
+        evidenceCount: analysisRes.evidenceCount,
+        resultRef: dbJob.resultRef,
+        summary: analysisRes.summary
+      };
+    } finally {
+      // Ephemeral zero-retention scratch purge
+      if (scratchDirToClean) {
+        try {
+          const unpacker = new InstallerUnpackAdapter();
+          unpacker.cleanupScratch(scratchDirToClean);
+        } catch {}
+      }
+    }
   }
 
   private async checkCancellation(jobId: string): Promise<void> {

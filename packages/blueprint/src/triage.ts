@@ -100,8 +100,14 @@ export function triageFindings(findings: Finding[], artifactFormat = ''): Triage
       continue;
     }
 
-    // 2. Check platform primitives
-    const isPrimitive = PLATFORM_PRIMITIVE_PATTERNS.some(p => p.test(textToMatch));
+    // 2. Check platform primitives (preserving authentic demangled domain symbols)
+    const isDomainSymbol =
+      finding.title.startsWith('Demangled Class:') ||
+      finding.title.startsWith('Endpoint Literal:') ||
+      finding.title.startsWith('Native Export:') ||
+      finding.title.startsWith('.NET ');
+
+    const isPrimitive = !isDomainSymbol && PLATFORM_PRIMITIVE_PATTERNS.some(p => p.test(textToMatch));
     if (isPrimitive) {
       result.platformPrimitives.push(finding);
       continue;

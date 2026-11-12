@@ -233,6 +233,34 @@ export function normalizeReaEvidence(
       }
     }
 
+    if (record?.rizin_result) {
+      const rz = record.rizin_result;
+      const dataSnippet = JSON.stringify({
+        arch: rz.arch,
+        bits: rz.bits,
+        compiler: rz.compiler,
+        isAslrEnabled: rz.isAslrEnabled,
+        isDepEnabled: rz.isDepEnabled
+      }, null, 2);
+      const ev = mkEv({
+        filePath: record.source_artifact?.path || 'binary_header',
+        symbol: `${rz.arch}_${rz.bits}`,
+        observationType: 'config_manifest',
+        digest: crypto.createHash('sha256').update(dataSnippet).digest('hex'),
+        dataSnippet
+      });
+
+      mkFi({
+        category: 'feature',
+        title: `Architecture: ${rz.arch}_${rz.bits} (${rz.compiler})`,
+        statement: `Target binary compiled with ${rz.compiler} for ${rz.arch} ${rz.bits}-bit architecture with ASLR=${rz.isAslrEnabled}, DEP=${rz.isDepEnabled}.`,
+        epistemicStatus: 'inferred',
+        confidence: 0.95,
+        confidenceBasis: 'Inferred architecture and security mitigations from binary header inspection via rz-bin',
+        evidenceIds: [ev.evidenceId]
+      });
+    }
+
     const graph = record?.normalized_result?.graph;
     if (!graph || !Array.isArray(graph.nodes)) {
       continue;
@@ -888,6 +916,123 @@ export function normalizeReaEvidence(
           epistemicStatus: 'observed',
           confidence: 0.95,
           confidenceBasis: 'Observed .NET type metadata in PE',
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
+      else if (kind === 'demangled_class' || kind === 'demangled-class') {
+        const className = obs.properties?.className || obs.properties?.name || obs.label || 'unknown-class';
+        const methods: string[] = Array.isArray(obs.properties?.methods) ? obs.properties.methods : [];
+        const namespace = obs.properties?.namespace;
+        const fullClassName = namespace ? `${namespace}.${className}` : className;
+
+        const ev = mkEv({
+          filePath,
+          symbol: fullClassName,
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'ast_export',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'feature',
+          title: `Demangled Class: ${fullClassName}`,
+          statement: `Demangled native C++ class "${fullClassName}" observed with ${methods.length} methods: ${methods.join(', ') || 'none'}.`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: 'Observed demangled C++ symbol hierarchy via rz-bin / managed decompiler',
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
+      else if (kind === 'native_export' || kind === 'native-export') {
+        const exportName = obs.properties?.name || obs.label || 'unknown-export';
+        const demangled = obs.properties?.demangled;
+        const vaddr = obs.properties?.vaddr;
+        const displaySymbol = demangled || exportName;
+
+        const ev = mkEv({
+          filePath,
+          symbol: displaySymbol,
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'ast_export',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'api',
+          title: `Native Export: ${displaySymbol}`,
+          statement: `Exported function "${exportName}"${demangled ? ` (demangled: "${demangled}")` : ''}${vaddr ? ` at vaddr ${vaddr}` : ''} in ${filePath}.`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: 'Observed native export table via rz-bin',
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
+      else if (kind === 'library_binding' || kind === 'library-binding') {
+        const category = obs.properties?.category || 'system';
+        const libs: string[] = Array.isArray(obs.properties?.libraries) ? obs.properties.libraries : [];
+
+        const ev = mkEv({
+          filePath,
+          symbol: `${category}_binding`,
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'config_manifest',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'feature',
+          title: `Library Binding: ${category} (${libs.join(', ')})`,
+          statement: `Inferred ${category} subsystem integration via imported library bindings: ${libs.join(', ')}.`,
+          epistemicStatus: 'inferred',
+          confidence: 0.90,
+          confidenceBasis: 'Inferred subsystem capabilities from linked native dynamic libraries',
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
+      else if (kind === 'string_literal' || kind === 'string-literal') {
+        const stringVal = String(obs.properties?.value || obs.label || '');
+        const isEndpoint = Boolean(
+          obs.properties?.isEndpoint ||
+          stringVal.startsWith('/') ||
+          stringVal.startsWith('http://') ||
+          stringVal.startsWith('https://')
+        );
+
+        const ev = mkEv({
+          filePath,
+          symbol: stringVal,
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'string_literal',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: isEndpoint ? 'api' : 'feature',
+          title: isEndpoint ? `Endpoint Literal: ${stringVal}` : `String Literal: ${stringVal.slice(0, 50)}`,
+          statement: `Observed string literal "${stringVal}" in binary section.`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: 'Observed string literal in binary data section',
           evidenceIds: [ev.evidenceId],
           limitations
         });

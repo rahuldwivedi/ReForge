@@ -7,6 +7,8 @@ import { WindowsAnalysisAdapter } from './windows-analysis.adapter.js';
 import { LinuxAnalysisAdapter } from './linux-analysis.adapter.js';
 import { AppleAnalysisAdapter } from './apple-analysis.adapter.js';
 import { SourceAnalysisAdapter } from './source-analysis.adapter.js';
+import { RizinAdapter } from './rizin.adapter.js';
+import { DotNetDecompAdapter } from './dotnet-decomp.adapter.js';
 
 @Injectable()
 export class AnalysisAdapterRegistry {
@@ -17,6 +19,8 @@ export class AnalysisAdapterRegistry {
     @Optional() @Inject(ElectronAnalysisAdapter) electronAdapter?: ElectronAnalysisAdapter,
     @Optional() @Inject(AndroidAnalysisAdapter) androidAdapter?: AndroidAnalysisAdapter,
     @Optional() @Inject(JavaAnalysisAdapter) javaAdapter?: JavaAnalysisAdapter,
+    @Optional() @Inject(RizinAdapter) rizinAdapter?: RizinAdapter,
+    @Optional() @Inject(DotNetDecompAdapter) dotnetAdapter?: DotNetDecompAdapter,
     @Optional() @Inject(WindowsAnalysisAdapter) windowsAdapter?: WindowsAnalysisAdapter,
     @Optional() @Inject(LinuxAnalysisAdapter) linuxAdapter?: LinuxAnalysisAdapter,
     @Optional() @Inject(AppleAnalysisAdapter) appleAdapter?: AppleAnalysisAdapter,
@@ -25,6 +29,8 @@ export class AnalysisAdapterRegistry {
     if (electronAdapter) this.register(electronAdapter);
     if (androidAdapter) this.register(androidAdapter);
     if (javaAdapter) this.register(javaAdapter);
+    if (rizinAdapter) this.register(rizinAdapter);
+    if (dotnetAdapter) this.register(dotnetAdapter);
     if (windowsAdapter) this.register(windowsAdapter);
     if (linuxAdapter) this.register(linuxAdapter);
     if (appleAdapter) this.register(appleAdapter);

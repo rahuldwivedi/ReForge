@@ -1596,6 +1596,11 @@ function deriveArchitecture(
     });
   } else if (universalDomain === 'desktop_utility' || domain === 'desktop_utility') {
     // Dedicated Desktop Utility & Signal Processing Architecture
+    const demangledFeatures = features.filter(f =>
+      f.title.startsWith('Demangled Class:') ||
+      f.title.startsWith('.NET ')
+    );
+
     const arch1 = generateId('ARCH', seq++);
     components.push({
       componentId: arch1,
@@ -1612,37 +1617,65 @@ function deriveArchitecture(
       sourceFindingIds: []
     });
 
-    const arch2 = generateId('ARCH', seq++);
-    components.push({
-      componentId: arch2,
-      name: 'Core Processing & Dispatch Engine',
-      type: 'service',
-      responsibility: 'Low-latency stream buffer coordinator, parameter transformation worker thread, and DSP effect chain',
-      technology: targetStack.backend || 'Multi-threaded DSP Worker / Ring Buffer Pipeline',
-      interfaces: [
-        { name: 'Stream Controller', protocol: 'Local Process IPC', contract: 'API-0001' },
-        { name: 'Parameter Dispatcher', protocol: 'Thread-safe Queue', contract: undefined }
-      ],
-      dependsOn: [arch1],
-      epistemicStatus: 'proposed',
-      sourceFindingIds: []
-    });
+    if (demangledFeatures.length > 0) {
+      // Map authentic demangled class hierarchies directly into domain model components
+      for (const feat of demangledFeatures) {
+        const rawName = feat.title.replace(/^(Demangled Class|\.NET (?:class|interface|struct)):\s*/i, '').trim();
+        const cleanName = rawName.split('(')[0].replace(/::/g, '.').trim();
+        const archId = generateId('ARCH', seq++);
 
-    const arch3 = generateId('ARCH', seq++);
-    components.push({
-      componentId: arch3,
-      name: 'Hardware Audio I/O Subsystem',
-      type: 'service',
-      responsibility: 'Host audio device enumeration, low-latency stream capture, output routing, and driver interface',
-      technology: 'WASAPI / PortAudio / Low-Latency Audio Subsystem',
-      interfaces: [
-        { name: 'Audio Driver Interface', protocol: 'Host OS Audio API', contract: undefined },
-        { name: 'Device Enumeration API', protocol: 'Internal Driver Query', contract: undefined }
-      ],
-      dependsOn: [arch2],
-      epistemicStatus: 'proposed',
-      sourceFindingIds: []
-    });
+        const methodMatches = feat.description.match(/methods:\s*([^.]+)/i);
+        const methodList = methodMatches ? methodMatches[1].split(',').map(m => m.trim()).filter(Boolean) : [];
+        const interfaces = methodList.length > 0
+          ? methodList.map(m => ({ name: `${m} Interface`, protocol: 'Native Method Invocation', contract: undefined }))
+          : [{ name: `${cleanName} API`, protocol: 'Native Method Invocation', contract: undefined }];
+
+        components.push({
+          componentId: archId,
+          name: `${cleanName} Domain Model`,
+          type: 'service',
+          responsibility: `Authentic domain subsystem derived from demangled native symbols: ${feat.description}`,
+          technology: feat.title.startsWith('.NET') ? 'C# / .NET CLR Managed Assembly' : 'C++ / Demangled Native Implementation',
+          interfaces,
+          dependsOn: [arch1],
+          epistemicStatus: 'observed',
+          sourceFindingIds: feat.sourceFindingIds
+        });
+      }
+    } else {
+      // Fallback synthesis when no authentic native symbols exist
+      const arch2 = generateId('ARCH', seq++);
+      components.push({
+        componentId: arch2,
+        name: 'Core Processing & Dispatch Engine',
+        type: 'service',
+        responsibility: 'Low-latency stream buffer coordinator, parameter transformation worker thread, and DSP effect chain',
+        technology: targetStack.backend || 'Multi-threaded DSP Worker / Ring Buffer Pipeline',
+        interfaces: [
+          { name: 'Stream Controller', protocol: 'Local Process IPC', contract: 'API-0001' },
+          { name: 'Parameter Dispatcher', protocol: 'Thread-safe Queue', contract: undefined }
+        ],
+        dependsOn: [arch1],
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+
+      const arch3 = generateId('ARCH', seq++);
+      components.push({
+        componentId: arch3,
+        name: 'Hardware Audio I/O Subsystem',
+        type: 'service',
+        responsibility: 'Host audio device enumeration, low-latency stream capture, output routing, and driver interface',
+        technology: 'WASAPI / PortAudio / Low-Latency Audio Subsystem',
+        interfaces: [
+          { name: 'Audio Driver Interface', protocol: 'Host OS Audio API', contract: undefined },
+          { name: 'Device Enumeration API', protocol: 'Internal Driver Query', contract: undefined }
+        ],
+        dependsOn: [arch2],
+        epistemicStatus: 'proposed',
+        sourceFindingIds: []
+      });
+    }
 
     const arch4 = generateId('ARCH', seq++);
     components.push({
@@ -1655,7 +1688,7 @@ function deriveArchitecture(
         { name: 'Preset Repository', protocol: 'Local Database Queries', contract: undefined },
         { name: 'Config Storage', protocol: 'JSON / SQLite', contract: undefined }
       ],
-      dependsOn: [arch1, arch2],
+      dependsOn: [arch1],
       epistemicStatus: 'proposed',
       sourceFindingIds: []
     });
@@ -2855,6 +2888,53 @@ function deriveAPIContracts(
   const contracts: APIContract[] = [];
   let seq = 1;
 
+  // Map authentic native string endpoints directly into API contracts
+  const endpointFeatures = features.filter(f =>
+    f.title.startsWith('Endpoint Literal:') ||
+    f.title.startsWith('String Literal: /') ||
+    f.title.startsWith('String Literal: http')
+  );
+
+  for (const epFeat of endpointFeatures) {
+    const rawVal = epFeat.title.replace(/^(Endpoint Literal|String Literal):\s*/i, '').trim();
+    if (!rawVal.startsWith('/') && !rawVal.startsWith('http')) continue;
+
+    const path = rawVal.startsWith('http')
+      ? (rawVal.includes('://') ? '/' + rawVal.split('://')[1].split('/').slice(1).join('/') : rawVal)
+      : rawVal;
+
+    const cleanPath = path.startsWith('/') ? path : '/' + path;
+    const lower = cleanPath.toLowerCase();
+    const method: 'GET' | 'POST' | 'PUT' | 'DELETE' =
+      lower.includes('login') || lower.includes('create') || lower.includes('start') || lower.includes('stop') || lower.includes('config') || lower.includes('update')
+        ? 'POST'
+        : 'GET';
+
+    contracts.push({
+      contractId: generateId('API', seq++),
+      method,
+      path: cleanPath,
+      summary: `Observed native endpoint: ${cleanPath}`,
+      request: {
+        params: [],
+        query: method === 'GET' ? [{ name: 'limit', type: 'number', required: false }] : [],
+        body: method === 'POST' ? { schema: 'Record<string, unknown>' } : undefined
+      },
+      responses: [
+        {
+          status: 200,
+          schema: 'Record<string, unknown>',
+          description: `Success response for ${cleanPath}`
+        }
+      ],
+      authentication: 'none',
+      authorization: [],
+      rateLimit: { requests: 120, window: '1m' },
+      epistemicStatus: 'observed',
+      sourceFindingIds: epFeat.sourceFindingIds
+    });
+  }
+
   const universalDomain = classifyUniversalDomain(domain, projectName, projectDescription, features);
 
   if (universalDomain === 'auth') {
@@ -3190,75 +3270,77 @@ function deriveAPIContracts(
       });
     }
   } else if (universalDomain === 'desktop_utility') {
-    const utilityEndpoints = [
-      {
-        path: '/api/v1/stream/start',
-        method: 'POST' as const,
-        summary: 'Start real-time audio capture and processing stream',
-        schema: 'StreamStatusResponse',
-        bodySchema: 'StartStreamRequest',
-        bodyExample: '{\n  "inputDeviceId": "dev-in-1",\n  "outputDeviceId": "dev-out-1",\n  "presetId": "preset-1"\n}'
-      },
-      {
-        path: '/api/v1/stream/stop',
-        method: 'POST' as const,
-        summary: 'Stop real-time audio stream and release hardware buffers',
-        schema: 'StreamStatusResponse'
-      },
-      {
-        path: '/api/v1/stream/status',
-        method: 'GET' as const,
-        summary: 'Get current stream status, buffer latency, and VU levels',
-        schema: 'StreamStatusResponse'
-      },
-      {
-        path: '/api/v1/presets',
-        method: 'GET' as const,
-        summary: 'List available preset profiles',
-        schema: 'PresetProfile[]'
-      },
-      {
-        path: '/api/v1/presets',
-        method: 'POST' as const,
-        summary: 'Create or duplicate a preset profile',
-        schema: 'PresetProfile',
-        bodySchema: 'CreatePresetRequest',
-        bodyExample: '{\n  "name": "Deep Radio",\n  "pitchShiftSemi": -4,\n  "formantCorrection": 1.1,\n  "dryWetMix": 1.0\n}'
-      },
-      {
-        path: '/api/v1/devices',
-        method: 'GET' as const,
-        summary: 'Enumerate available audio input and output devices',
-        schema: 'AudioDeviceListResponse'
-      }
-    ];
-
-    for (const ep of utilityEndpoints) {
-      const isPost = ep.method === 'POST';
-      contracts.push({
-        contractId: generateId('API', seq++),
-        method: ep.method,
-        path: ep.path,
-        summary: ep.summary,
-        request: {
-          params: [],
-          query: [],
-          body: (ep as any).bodySchema ? {
-            schema: (ep as any).bodySchema,
-            example: (ep as any).bodyExample
-          } : undefined
+    if (contracts.length === 0) {
+      const utilityEndpoints = [
+        {
+          path: '/api/v1/stream/start',
+          method: 'POST' as const,
+          summary: 'Start real-time audio capture and processing stream',
+          schema: 'StreamStatusResponse',
+          bodySchema: 'StartStreamRequest',
+          bodyExample: '{\n  "inputDeviceId": "dev-in-1",\n  "outputDeviceId": "dev-out-1",\n  "presetId": "preset-1"\n}'
         },
-        responses: [
-          { status: isPost ? 201 : 200, description: 'Success', schema: ep.schema },
-          { status: 400, description: 'Invalid request' },
-          { status: 500, description: 'Internal processing error' }
-        ],
-        authentication: 'none',
-        authorization: [],
-        rateLimit: { requests: 120, window: '1m' },
-        epistemicStatus: 'proposed',
-        sourceFindingIds: []
-      });
+        {
+          path: '/api/v1/stream/stop',
+          method: 'POST' as const,
+          summary: 'Stop real-time audio stream and release hardware buffers',
+          schema: 'StreamStatusResponse'
+        },
+        {
+          path: '/api/v1/stream/status',
+          method: 'GET' as const,
+          summary: 'Get current stream status, buffer latency, and VU levels',
+          schema: 'StreamStatusResponse'
+        },
+        {
+          path: '/api/v1/presets',
+          method: 'GET' as const,
+          summary: 'List available preset profiles',
+          schema: 'PresetProfile[]'
+        },
+        {
+          path: '/api/v1/presets',
+          method: 'POST' as const,
+          summary: 'Create or duplicate a preset profile',
+          schema: 'PresetProfile',
+          bodySchema: 'CreatePresetRequest',
+          bodyExample: '{\n  "name": "Deep Radio",\n  "pitchShiftSemi": -4,\n  "formantCorrection": 1.1,\n  "dryWetMix": 1.0\n}'
+        },
+        {
+          path: '/api/v1/devices',
+          method: 'GET' as const,
+          summary: 'Enumerate available audio input and output devices',
+          schema: 'AudioDeviceListResponse'
+        }
+      ];
+
+      for (const ep of utilityEndpoints) {
+        const isPost = ep.method === 'POST';
+        contracts.push({
+          contractId: generateId('API', seq++),
+          method: ep.method,
+          path: ep.path,
+          summary: ep.summary,
+          request: {
+            params: [],
+            query: [],
+            body: (ep as any).bodySchema ? {
+              schema: (ep as any).bodySchema,
+              example: (ep as any).bodyExample
+            } : undefined
+          },
+          responses: [
+            { status: isPost ? 201 : 200, description: 'Success', schema: ep.schema },
+            { status: 400, description: 'Invalid request' },
+            { status: 500, description: 'Internal processing error' }
+          ],
+          authentication: 'none',
+          authorization: [],
+          rateLimit: { requests: 120, window: '1m' },
+          epistemicStatus: 'proposed',
+          sourceFindingIds: []
+        });
+      }
     }
   } else if (universalDomain === 'media_pipeline' || universalDomain === 'cli_tool') {
     const isMedia = universalDomain === 'media_pipeline';

@@ -1434,4 +1434,177 @@ assert.strictEqual(peValidation.passed, true, `Validation must pass with zero er
 
 console.log('✓ Test 20: Windows PE Voice Changer desktop utility synthesis & stack decoupling verified');
 
-console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (20/20).');
+// ==========================================
+// Test 21: Grounded C++ Class Hierarchies & String Endpoints in Architecture & API Contracts
+// ==========================================
+const nativeRizinFindings = [
+  {
+    findingId: 'F-RZ-01',
+    category: 'feature',
+    title: 'Demangled Class: AudioDSP',
+    statement: 'Demangled native C++ class "AudioDSP" observed with 2 methods: InitAudioEngine, ProcessBuffer.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed demangled C++ symbol hierarchy via rz-bin',
+    evidenceIds: ['EV-RZ-01'],
+    limitations: []
+  },
+  {
+    findingId: 'F-RZ-02',
+    category: 'feature',
+    title: 'Demangled Class: PresetManager',
+    statement: 'Demangled native C++ class "PresetManager" observed with 2 methods: LoadPreset, SavePreset.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed demangled C++ symbol hierarchy via rz-bin',
+    evidenceIds: ['EV-RZ-02'],
+    limitations: []
+  },
+  {
+    findingId: 'F-RZ-03',
+    category: 'api',
+    title: 'Endpoint Literal: /api/v1/auth/login',
+    statement: 'Observed string literal "/api/v1/auth/login" in binary section.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed string literal in binary data section',
+    evidenceIds: ['EV-RZ-03'],
+    limitations: []
+  },
+  {
+    findingId: 'F-RZ-04',
+    category: 'api',
+    title: 'Endpoint Literal: /v1/dsp/pipeline/config',
+    statement: 'Observed string literal "/v1/dsp/pipeline/config" in binary section.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed string literal in binary data section',
+    evidenceIds: ['EV-RZ-04'],
+    limitations: []
+  },
+  {
+    findingId: 'F-RZ-05',
+    category: 'feature',
+    title: 'Library Binding: audio (mmdevapi.dll, dsound.dll)',
+    statement: 'Inferred audio subsystem integration via imported library bindings: mmdevapi.dll, dsound.dll.',
+    epistemicStatus: 'inferred',
+    confidence: 0.90,
+    confidenceBasis: 'Inferred subsystem capabilities from linked native dynamic libraries',
+    evidenceIds: ['EV-RZ-05'],
+    limitations: []
+  }
+];
+
+const nativeRizinEvidence = [
+  {
+    evidenceId: 'EV-RZ-01',
+    sourceArtifactId: 'art-rz-001',
+    sourceLocator: { filePath: 'app.exe', symbol: 'AudioDSP' },
+    observationType: 'ast_export',
+    tool: 'reforge-rizin-engine',
+    toolVersion: '0.7.2',
+    digest: '1'.repeat(64),
+    dataSnippet: 'AudioDSP',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-RZ-02',
+    sourceArtifactId: 'art-rz-001',
+    sourceLocator: { filePath: 'app.exe', symbol: 'PresetManager' },
+    observationType: 'ast_export',
+    tool: 'reforge-rizin-engine',
+    toolVersion: '0.7.2',
+    digest: '2'.repeat(64),
+    dataSnippet: 'PresetManager',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-RZ-03',
+    sourceArtifactId: 'art-rz-001',
+    sourceLocator: { filePath: 'app.exe', symbol: '/api/v1/auth/login' },
+    observationType: 'string_literal',
+    tool: 'reforge-rizin-engine',
+    toolVersion: '0.7.2',
+    digest: '3'.repeat(64),
+    dataSnippet: '/api/v1/auth/login',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-RZ-04',
+    sourceArtifactId: 'art-rz-001',
+    sourceLocator: { filePath: 'app.exe', symbol: '/v1/dsp/pipeline/config' },
+    observationType: 'string_literal',
+    tool: 'reforge-rizin-engine',
+    toolVersion: '0.7.2',
+    digest: '4'.repeat(64),
+    dataSnippet: '/v1/dsp/pipeline/config',
+    limitations: []
+  },
+  {
+    evidenceId: 'EV-RZ-05',
+    sourceArtifactId: 'art-rz-001',
+    sourceLocator: { filePath: 'app.exe', symbol: 'audio_binding' },
+    observationType: 'config_manifest',
+    tool: 'reforge-rizin-engine',
+    toolVersion: '0.7.2',
+    digest: '5'.repeat(64),
+    dataSnippet: 'mmdevapi.dll, dsound.dll',
+    limitations: []
+  }
+];
+
+const nativeResult = assembleBlueprint({
+  projectId: 'proj-rz-001',
+  projectName: 'AudioDSP Studio',
+  projectDescription: 'Low-latency real-time voice processing utility',
+  intendedUse: 'Native C++ real-time voice changer DSP',
+  findings: nativeRizinFindings,
+  evidence: nativeRizinEvidence,
+  reviewedFindingIds: nativeRizinFindings.map(f => f.findingId),
+  userCorrections: new Map(),
+  sourceArtifact: {
+    kind: 'windows_pe',
+    sha256: '99887766554433221100aabbccddeeff99887766554433221100aabbccddeeff'
+  },
+  targetStack: {
+    frontend: 'PySide6',
+    backend: 'Python',
+    database: 'SQLite',
+    language: 'Python'
+  }
+});
+
+const nativeBp = nativeResult.blueprint;
+
+// 1. Architecture maps authentic C++ classes into Domain Model components with observed status
+const nativeArchNames = nativeBp.architecture.map(a => a.name);
+assert.ok(nativeArchNames.includes('AudioDSP Domain Model'), 'Must architect AudioDSP Domain Model');
+assert.ok(nativeArchNames.includes('PresetManager Domain Model'), 'Must architect PresetManager Domain Model');
+
+const audioDspComp = nativeBp.architecture.find(a => a.name === 'AudioDSP Domain Model');
+assert.strictEqual(audioDspComp.epistemicStatus, 'observed', 'AudioDSP component must have observed epistemic status');
+assert.ok(audioDspComp.interfaces.some(i => i.name.includes('InitAudioEngine')), 'Must declare InitAudioEngine interface');
+assert.ok(audioDspComp.interfaces.some(i => i.name.includes('ProcessBuffer')), 'Must declare ProcessBuffer interface');
+
+// 2. Generic fallback components eliminated
+assert.ok(!nativeArchNames.includes('Core Processing & Dispatch Engine'), 'Must eliminate generic Core Processing & Dispatch Engine');
+assert.ok(!nativeArchNames.includes('Hardware Audio I/O Subsystem'), 'Must eliminate generic Hardware Audio I/O Subsystem');
+
+// 3. API Contracts map authentic string endpoints directly with observed status
+const nativeApiPaths = nativeBp.apiContracts.map(c => c.path);
+assert.ok(nativeApiPaths.includes('/api/v1/auth/login'), 'Must include observed /api/v1/auth/login contract');
+assert.ok(nativeApiPaths.includes('/v1/dsp/pipeline/config'), 'Must include observed /v1/dsp/pipeline/config contract');
+
+const loginContract = nativeBp.apiContracts.find(c => c.path === '/api/v1/auth/login');
+assert.strictEqual(loginContract.epistemicStatus, 'observed', 'Authentic endpoint contract must be observed');
+
+// 4. Generic fallback endpoints eliminated
+assert.ok(!nativeApiPaths.includes('/api/v1/stream/start'), 'Must eliminate generic /api/v1/stream/start endpoint');
+
+// 5. Blueprint passes full validation
+const nativeValidation = validateBlueprint(nativeBp);
+assert.strictEqual(nativeValidation.passed, true, `Validation must pass with zero errors, got: ${JSON.stringify(nativeValidation.errors)}`);
+
+console.log('✓ Test 21: Grounded C++ Class Hierarchies & String Endpoints in Architecture & API Contracts verified');
+
+console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (21/21).');

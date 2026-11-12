@@ -406,4 +406,85 @@ assert.strictEqual(unknownF.evidenceIds.length, 0);
 
 console.log('✓ Inferred and epistemic boundaries verified successfully.');
 
-console.log('\nALL NON-JS NORMALIZER TESTS PASSED (6/6 SUITES).');
+// ==========================================
+// Test Suite 7: Deep Native Binary & Rizin Triage Normalization
+// ==========================================
+console.log('\n--- 7. Testing Deep Native Binary & Rizin Triage Normalization ---');
+const rizinBundle = {
+  records: [
+    {
+      source_artifact: { path: 'AudioDSP.exe', format: 'windows_pe' },
+      rizin_result: {
+        arch: 'x86',
+        bits: 64,
+        compiler: 'msvc',
+        isAslrEnabled: true,
+        isDepEnabled: true
+      },
+      normalized_result: {
+        graph: {
+          nodes: [
+            makeNode('demangled_class', {
+              className: 'AudioDSP',
+              methods: ['InitAudioEngine', 'ProcessBuffer'],
+              signatures: ['AudioDSP::InitAudioEngine(void)', 'AudioDSP::ProcessBuffer(float*, int)']
+            }, { filePath: 'AudioDSP.exe' }),
+            makeNode('native_export', {
+              name: '?InitAudioEngine@AudioDSP@@QEAAXXZ',
+              demangled: 'AudioDSP::InitAudioEngine(void)',
+              vaddr: 4198400
+            }, { filePath: 'AudioDSP.exe' }),
+            makeNode('library_binding', {
+              category: 'audio',
+              libraries: ['mmdevapi.dll', 'dsound.dll']
+            }, { filePath: 'AudioDSP.exe' }),
+            makeNode('string_literal', {
+              value: '/api/v1/dsp/pipeline/config',
+              isEndpoint: true
+            }, { filePath: 'AudioDSP.exe' })
+          ]
+        }
+      }
+    }
+  ]
+};
+
+const rizinRes = normalizeReaEvidence(rizinBundle, 'art-rz-001', 'windows_pe');
+assert.strictEqual(rizinRes.evidenceRecords.length, 5, 'Must produce 5 evidence records (1 header + 4 nodes)');
+
+// 1. Demangled Class finding
+const rzClassFinding = rizinRes.findings.find((f) => f.title === 'Demangled Class: AudioDSP');
+assert.ok(rzClassFinding, 'Must identify Demangled Class finding');
+assert.strictEqual(rzClassFinding.category, 'feature');
+assert.strictEqual(rzClassFinding.epistemicStatus, 'observed');
+assert.ok(rzClassFinding.statement.includes('InitAudioEngine'));
+assert.ok(rzClassFinding.statement.includes('ProcessBuffer'));
+
+// 2. Native Export finding
+const exportFinding = rizinRes.findings.find((f) => f.title === 'Native Export: AudioDSP::InitAudioEngine(void)');
+assert.ok(exportFinding, 'Must identify Native Export finding');
+assert.strictEqual(exportFinding.category, 'api');
+assert.strictEqual(exportFinding.epistemicStatus, 'observed');
+
+// 3. Library Binding finding
+const libFinding = rizinRes.findings.find((f) => f.title === 'Library Binding: audio (mmdevapi.dll, dsound.dll)');
+assert.ok(libFinding, 'Must identify Library Binding finding');
+assert.strictEqual(libFinding.category, 'feature');
+assert.strictEqual(libFinding.epistemicStatus, 'inferred');
+
+// 4. String Endpoint finding
+const endpointFinding = rizinRes.findings.find((f) => f.title === 'Endpoint Literal: /api/v1/dsp/pipeline/config');
+assert.ok(endpointFinding, 'Must identify Endpoint Literal finding');
+assert.strictEqual(endpointFinding.category, 'api');
+assert.strictEqual(endpointFinding.epistemicStatus, 'observed');
+
+// 5. Inferred Architecture finding
+const archFinding = rizinRes.findings.find((f) => f.title === 'Architecture: x86_64 (msvc)');
+assert.ok(archFinding, 'Must identify Inferred Architecture finding');
+assert.strictEqual(archFinding.epistemicStatus, 'inferred');
+
+const rizinCov = validateEvidenceCoverage(rizinRes.findings, rizinRes.evidenceRecords);
+assert.strictEqual(rizinCov.valid, true, 'All observed rizin findings must link to valid evidence records');
+console.log('✓ Deep Native Binary & Rizin Triage normalization verified successfully.');
+
+console.log('\nALL NON-JS NORMALIZER TESTS PASSED (7/7 SUITES).');

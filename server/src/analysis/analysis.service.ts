@@ -34,13 +34,20 @@ export class AnalysisService {
     projectId: string,
     sourceArtifactId: string,
     jobId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { overrideAdapterId?: string; overrideSafePath?: string }
   ) {
     const artifact = await this.sourcesService.findById(ownerId, projectId, sourceArtifactId);
-    const safePath = this.sourcesService.getStoragePath(artifact);
+    const safePath = options?.overrideSafePath || this.sourcesService.getStoragePath(artifact);
 
-    // Dispatch to appropriate adapter based on detected format
-    const adapter = this.adapterRegistry.findAdapterForFormat(artifact.detectedFormat);
+    // Dispatch to appropriate adapter based on override or detected format
+    let adapter: AnalysisAdapter | undefined;
+    if (options?.overrideAdapterId) {
+      adapter = this.adapterRegistry.getAdapter(options.overrideAdapterId);
+    }
+    if (!adapter) {
+      adapter = this.adapterRegistry.findAdapterForFormat(artifact.detectedFormat);
+    }
     if (!adapter) {
       throw new Error(`No analysis adapter found for format: ${artifact.detectedFormat}`);
     }

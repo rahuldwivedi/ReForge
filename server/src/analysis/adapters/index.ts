@@ -6,5 +6,8 @@ export { WindowsAnalysisAdapter } from './windows-analysis.adapter.js';
 export { LinuxAnalysisAdapter } from './linux-analysis.adapter.js';
 export { AppleAnalysisAdapter } from './apple-analysis.adapter.js';
 export { SourceAnalysisAdapter } from './source-analysis.adapter.js';
+export { InstallerUnpackAdapter, InstallerDetectionType, ExtractedFileItem, InstallerUnpackResult } from './installer-unpack.adapter.js';
+export { RizinAdapter, RizinAnalysisResult, DemangledClassItem, LibraryBindings } from './rizin.adapter.js';
+export { DotNetDecompAdapter, DotNetDecompResult, DotNetTypeItem } from './dotnet-decomp.adapter.js';
 export { AnalysisAdapterRegistry } from './analysis-adapter.registry.js';
 export * from './worker-isolation.js';
