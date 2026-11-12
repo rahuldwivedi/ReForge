@@ -1607,4 +1607,133 @@ assert.strictEqual(nativeValidation.passed, true, `Validation must pass with zer
 
 console.log('✓ Test 21: Grounded C++ Class Hierarchies & String Endpoints in Architecture & API Contracts verified');
 
-console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (21/21).');
+// ==========================================
+// Test 22: Hybrid Electron + React + Native Audio Desktop Architecture Synthesis (Subphase 12.5)
+// ==========================================
+const hybridFindings = [
+  {
+    findingId: 'F-IPC-01',
+    category: 'api',
+    title: 'IPC Channel: startAvl',
+    statement: 'Electron IPC channel "startAvl" observed in build/electron/preload.js (mode: invoke, side: renderer).',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed IPC channel registration via REA AST analysis',
+    evidenceIds: ['EV-IPC-01'],
+    limitations: []
+  },
+  {
+    findingId: 'F-IPC-02',
+    category: 'api',
+    title: 'IPC Channel: stopAvl',
+    statement: 'Electron IPC channel "stopAvl" observed in build/electron/preload.js (mode: invoke, side: renderer).',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed IPC channel registration via REA AST analysis',
+    evidenceIds: ['EV-IPC-02'],
+    limitations: []
+  },
+  {
+    findingId: 'F-IPC-03',
+    category: 'api',
+    title: 'IPC Channel: batch-analyze-paths',
+    statement: 'Electron IPC channel "batch-analyze-paths" observed in build/electron/preload.js (mode: invoke, side: renderer).',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed IPC channel registration via REA AST analysis',
+    evidenceIds: ['EV-IPC-03'],
+    limitations: []
+  },
+  {
+    findingId: 'F-COMP-01',
+    category: 'feature',
+    title: 'Demangled Class: AlteredRTMorphClient',
+    statement: 'Demangled native C++ class "AlteredRTMorphClient" observed with 3 methods: InitInferenceEngine, StreamVoiceChunk, SetGgmlVulkanDevice.',
+    epistemicStatus: 'observed',
+    confidence: 1.0,
+    confidenceBasis: 'Observed demangled C++ symbol hierarchy via rz-bin',
+    evidenceIds: ['EV-COMP-01'],
+    limitations: []
+  }
+];
+
+const hybridEvidence = [
+  {
+    evidenceId: 'EV-IPC-01',
+    observationType: 'ipc_channel',
+    digest: '6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b',
+    sourceLocator: { filePath: 'build/electron/preload.js' }
+  },
+  {
+    evidenceId: 'EV-IPC-02',
+    observationType: 'ipc_channel',
+    digest: 'd4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35',
+    sourceLocator: { filePath: 'build/electron/preload.js' }
+  },
+  {
+    evidenceId: 'EV-IPC-03',
+    observationType: 'ipc_channel',
+    digest: '4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce',
+    sourceLocator: { filePath: 'build/electron/preload.js' }
+  },
+  {
+    evidenceId: 'EV-COMP-01',
+    observationType: 'native_export',
+    digest: '4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a',
+    sourceLocator: { filePath: 'AlteredRTMorphClient.exe' }
+  }
+];
+
+const hybridResult = assembleBlueprint({
+  projectId: 'proj-hybrid-001',
+  projectName: 'Altered RealTime Pro',
+  projectDescription: 'Real-time AI voice conversion desktop suite',
+  findings: hybridFindings,
+  evidence: hybridEvidence,
+  reviewedFindingIds: ['F-IPC-01', 'F-IPC-02', 'F-IPC-03', 'F-COMP-01'],
+  sourceArtifact: {
+    kind: 'electron_asar',
+    sha256: 'ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d'
+  },
+  targetStack: {
+    frontend: 'React + Electron',
+    backend: 'Node.js IPC',
+    database: 'SQLite',
+    language: 'TypeScript'
+  }
+});
+
+const hybridBp = hybridResult.blueprint;
+
+// 1. Domain classified as desktop_utility
+assert.strictEqual(hybridBp.project.domain, 'desktop_utility');
+
+// 2. Presentation tier reflects Electron & React UI
+console.log('Hybrid blueprint features:', hybridBp.features.map(f => f.title));
+console.log('Hybrid blueprint architecture:', hybridBp.architecture.map(c => ({ name: c.name, type: c.type, tech: c.technology })));
+const presTier = hybridBp.architecture.find(c => c.type === 'frontend');
+assert.ok(presTier, 'Must have a frontend architecture component');
+assert.strictEqual(presTier.name, 'Electron Desktop & React UI Presentation Tier');
+assert.strictEqual(presTier.epistemicStatus, 'observed');
+
+// 3. Native companion C++ class modeled directly
+const dspModel = hybridBp.architecture.find(c => c.name.includes('AlteredRTMorphClient'));
+assert.ok(dspModel, 'Must synthesize AlteredRTMorphClient Domain Model');
+assert.strictEqual(dspModel.epistemicStatus, 'observed');
+
+// 4. API Contracts include observed IPC channels
+const hybridApiPaths = hybridBp.apiContracts.map(c => c.path);
+assert.ok(hybridApiPaths.includes('/api/v1/ipc/startAvl'), 'Must include /api/v1/ipc/startAvl');
+assert.ok(hybridApiPaths.includes('/api/v1/ipc/stopAvl'), 'Must include /api/v1/ipc/stopAvl');
+assert.ok(hybridApiPaths.includes('/api/v1/ipc/batch-analyze-paths'), 'Must include /api/v1/ipc/batch-analyze-paths');
+
+const startAvlContract = hybridBp.apiContracts.find(c => c.path === '/api/v1/ipc/startAvl');
+assert.strictEqual(startAvlContract.epistemicStatus, 'observed');
+
+// 5. Full blueprint validation passes with zero errors
+const hybridValidation = validateBlueprint(hybridBp);
+assert.strictEqual(hybridValidation.passed, true, `Validation must pass with zero errors, got: ${JSON.stringify(hybridValidation.errors)}`);
+
+console.log('✓ Test 22: Hybrid Electron + React + Native Audio Desktop Architecture Synthesis verified');
+
+console.log('ALL @reforge/blueprint TESTS PASSED SUCCESSFULLY (22/22).');

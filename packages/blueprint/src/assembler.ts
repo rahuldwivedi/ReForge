@@ -1416,7 +1416,8 @@ function deriveArchitecture(
   targetStack: Record<string, any>,
   domain: ProjectDomainType,
   projectName?: string,
-  projectDescription?: string
+  projectDescription?: string,
+  artifactKind?: string
 ): ArchitectureComponent[] {
   const components: ArchitectureComponent[] = [];
   let seq = 1;
@@ -1601,19 +1602,26 @@ function deriveArchitecture(
       f.title.startsWith('.NET ')
     );
 
+    const hasElectronAsar = artifactKind === 'electron_asar' || features.some(f => f.title.startsWith('IPC Channel:'));
+
     const arch1 = generateId('ARCH', seq++);
     components.push({
       componentId: arch1,
-      name: 'Desktop GUI Presentation Tier',
+      name: hasElectronAsar ? 'Electron Desktop & React UI Presentation Tier' : 'Desktop GUI Presentation Tier',
       type: 'frontend',
-      responsibility: 'Desktop window lifecycle, control surface rendering, preset manager UI, and audio device selectors',
-      technology: targetStack.frontend || (targetStack.backend?.toLowerCase().includes('python') ? 'PySide6 / Qt' : 'Desktop GUI Framework'),
+      responsibility: hasElectronAsar
+        ? 'Desktop window lifecycle, React user interface, Redux state management, and Electron preload IPC bridge'
+        : 'Desktop window lifecycle, control surface rendering, preset manager UI, and audio device selectors',
+      technology: hasElectronAsar
+        ? (targetStack.frontend || 'Electron + React 19 + Redux Toolkit')
+        : (targetStack.frontend || (targetStack.backend?.toLowerCase().includes('python') ? 'PySide6 / Qt' : 'Desktop GUI Framework')),
       interfaces: [
-        { name: 'Control Surface Signals', protocol: 'Qt Signals & Slots / Event Bus', contract: undefined },
-        { name: 'Device Selection Controller', protocol: 'Internal UI Event Handler', contract: undefined }
+        { name: 'Control Surface Signals', protocol: hasElectronAsar ? 'React Synthetic Events & Redux Store' : 'Qt Signals & Slots / Event Bus', contract: undefined },
+        { name: 'Device Selection Controller', protocol: 'Internal UI Event Handler', contract: undefined },
+        ...(hasElectronAsar ? [{ name: 'IPC Preload Bridge', protocol: 'Electron contextBridge / ipcRenderer', contract: undefined }] : [])
       ],
       dependsOn: [],
-      epistemicStatus: 'proposed',
+      epistemicStatus: hasElectronAsar ? 'observed' : 'proposed',
       sourceFindingIds: []
     });
 
@@ -2933,6 +2941,38 @@ function deriveAPIContracts(
       epistemicStatus: 'observed',
       sourceFindingIds: epFeat.sourceFindingIds
     });
+  }
+
+  // Map authentic Electron IPC channels directly into API contracts
+  const ipcFeatures = features.filter(f => f.title.startsWith('IPC Channel:'));
+  for (const ipcFeat of ipcFeatures) {
+    const channelName = ipcFeat.title.replace(/^IPC Channel:\s*/i, '').trim();
+    const cleanPath = `/api/v1/ipc/${channelName}`;
+    if (!contracts.some(c => c.path === cleanPath)) {
+      contracts.push({
+        contractId: generateId('API', seq++),
+        method: 'POST',
+        path: cleanPath,
+        summary: `Electron IPC channel: ${channelName}`,
+        request: {
+          params: [],
+          query: [],
+          body: { schema: 'Record<string, unknown>' }
+        },
+        responses: [
+          {
+            status: 200,
+            schema: 'Record<string, unknown>',
+            description: `Response payload for IPC channel ${channelName}`
+          }
+        ],
+        authentication: 'none',
+        authorization: [],
+        rateLimit: { requests: 120, window: '1m' },
+        epistemicStatus: 'observed',
+        sourceFindingIds: ipcFeat.sourceFindingIds
+      });
+    }
   }
 
   const universalDomain = classifyUniversalDomain(domain, projectName, projectDescription, features);
@@ -4613,7 +4653,7 @@ export function assembleBlueprint(input: BlueprintAssemblyInput): AssemblyResult
   const requirements = deriveRequirements(features, acceptedFindings);
   const screenSpecs = deriveScreenSpecs(acceptedFindings, input.evidence, domain, input.projectName, input.projectDescription, features);
   const userWorkflows = deriveUserWorkflows(features, acceptedFindings, input.evidence, domain, input.projectName);
-  const architecture = deriveArchitecture(features, requirements, input.targetStack, domain, input.projectName, input.projectDescription);
+  const architecture = deriveArchitecture(features, requirements, input.targetStack, domain, input.projectName, input.projectDescription, input.sourceArtifact?.kind);
   const databaseDesign = deriveDatabaseDesign(features, requirements, domain, input.projectName, input.projectDescription);
   const apiContracts = deriveAPIContracts(features, architecture, domain, input.projectName, input.projectDescription);
   const businessRules = deriveBusinessRules(acceptedFindings);

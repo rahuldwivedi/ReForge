@@ -257,6 +257,53 @@ describe('InstallerUnpackAdapter', () => {
     });
   });
 
+  describe('Nested Sub-Archive Unpacking (Subphase 12.5)', () => {
+    it('discovers and unpacks nested $PLUGINSDIR/app-64.7z to isolate app.asar and companion binaries', async () => {
+      const testFile = path.join(fixtureDir, 'nsis_electron_installer.exe');
+      const header = Buffer.alloc(4096);
+      header.write('MZ', 0, 'ascii');
+      header.write('NullsoftInst', 150, 'ascii');
+      fs.writeFileSync(testFile, header);
+
+      // Mock first 7z call extracting $PLUGINSDIR/app-64.7z, and second 7z call extracting inner app.asar & native helper
+      mockExecute.mockImplementation(async (opts) => {
+        const outArg = opts.args.find((a: string) => a.startsWith('-o'));
+        const scratchDir = outArg ? outArg.slice(2) : path.join(fixtureDir, 'scratch-nested');
+        fs.mkdirSync(scratchDir, { recursive: true });
+
+        // If target is the main installer:
+        if (opts.args.includes(testFile)) {
+          const pluginsDir = path.join(scratchDir, '$PLUGINSDIR');
+          fs.mkdirSync(pluginsDir, { recursive: true });
+          fs.writeFileSync(path.join(pluginsDir, 'app-64.7z'), Buffer.alloc(1024));
+          fs.writeFileSync(path.join(scratchDir, 'Uninstall.exe'), Buffer.alloc(512));
+        } else {
+          // Nested 7z extraction of app-64.7z
+          const resourcesDir = path.join(scratchDir, 'resources');
+          fs.mkdirSync(resourcesDir, { recursive: true });
+          fs.writeFileSync(path.join(resourcesDir, 'app.asar'), Buffer.alloc(2048));
+          fs.writeFileSync(path.join(resourcesDir, 'AlteredRTMorphClient.exe'), Buffer.alloc(4096));
+        }
+
+        return { stdout: 'Everything is Ok', stderr: '', exitCode: 0 };
+      });
+
+      const res = await adapter.unpack({
+        filePath: testFile,
+        jobId: 'job-nested-1',
+        scratchRoot: path.join(fixtureDir, 'scratch')
+      });
+
+      expect(res.isInstaller).toBe(true);
+      expect(mockExecute).toHaveBeenCalledTimes(2);
+      expect(res.primaryBinary?.detectedFormat).toBe('electron_asar');
+      expect(res.primaryBinary?.relativePath).toContain('app.asar');
+      expect(res.companionBinaries).toBeDefined();
+      expect(res.companionBinaries?.length).toBeGreaterThan(0);
+      expect(res.companionBinaries?.some((c) => c.relativePath.includes('AlteredRTMorphClient.exe'))).toBe(true);
+    });
+  });
+
   describe('Zero-Retention Cleanup', () => {
     it('purges scratch space when cleanupScratch is invoked', () => {
       adapter.cleanupScratch('/tmp/reforge-scratch/job-123');

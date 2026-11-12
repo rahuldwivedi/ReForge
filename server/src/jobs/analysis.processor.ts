@@ -277,6 +277,7 @@ export class AnalysisProcessor extends WorkerHost {
     let targetPath = artifact.storagePath;
     let scratchDirToClean: string | undefined;
     let overrideAdapterId: string | undefined;
+    let unpackRes: any;
 
     try {
       // Step 1: Installer Unpacking Triage
@@ -289,7 +290,7 @@ export class AnalysisProcessor extends WorkerHost {
           artifact.detectedFormat === 'macos_dmg')
       ) {
         try {
-          const unpackRes = await unpacker.unpack({
+          unpackRes = await unpacker.unpack({
             filePath: artifact.storagePath,
             jobId,
             timeoutMs: 10000
@@ -308,11 +309,23 @@ export class AnalysisProcessor extends WorkerHost {
         }
       }
 
-      // Step 2: Native Routing & Managed Code Detection (.NET CLR via ilspycmd vs Rizin rz-bin)
-      if (
+      // Step 2: Polyglot Routing & Managed Code Detection
+      if (unpackRes?.primaryBinary?.detectedFormat === 'electron_asar') {
+        overrideAdapterId = 'electron-analysis-adapter';
+        dbJob.logs.push(
+          `[${new Date().toISOString()}] Unwrapped core application payload is an Electron ASAR bundle (${unpackRes.primaryBinary.relativePath}). Routing to REA 6.9.0 JavaScript AST decompiler.`
+        );
+        if (unpackRes.companionBinaries && unpackRes.companionBinaries.length > 0) {
+          dbJob.logs.push(
+            `[${new Date().toISOString()}] Identified ${unpackRes.companionBinaries.length} companion native helper binaries: ${unpackRes.companionBinaries.map(c => c.relativePath).join(', ')}.`
+          );
+        }
+        await dbJob.save();
+      } else if (
         artifact.detectedFormat === 'windows_pe' ||
         artifact.detectedFormat === 'debian_package' ||
-        artifact.detectedFormat === 'macos_dmg'
+        artifact.detectedFormat === 'macos_dmg' ||
+        unpackRes?.primaryBinary?.detectedFormat === 'windows_pe'
       ) {
         const dotnetAdapter = new DotNetDecompAdapter();
         if (targetPath && fs.existsSync(targetPath) && dotnetAdapter.isDotNetAssembly(targetPath)) {
@@ -348,6 +361,29 @@ export class AnalysisProcessor extends WorkerHost {
           overrideSafePath: targetPath
         }
       );
+
+      // Step 3b: If companion native binaries were isolated from installer, run triage to ingest native symbols
+      if (unpackRes?.companionBinaries && unpackRes.companionBinaries.length > 0) {
+        const companion = unpackRes.companionBinaries[0];
+        try {
+          dbJob.logs.push(
+            `[${new Date().toISOString()}] Executing companion native analysis on ${companion.relativePath} via rizin-analysis-adapter`
+          );
+          await this.analysisService.executeAnalysis(
+            ownerId,
+            projectId,
+            sourceArtifactId,
+            jobId,
+            undefined,
+            {
+              overrideAdapterId: 'rizin-analysis-adapter',
+              overrideSafePath: companion.absolutePath
+            }
+          );
+        } catch (companionErr: any) {
+          this.logger.warn(`Companion native analysis completed with warning: ${companionErr.message}`);
+        }
+      }
 
       // Step 4: Normalization & Persistence Complete
       await this.checkCancellation(jobId);

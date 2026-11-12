@@ -28,6 +28,7 @@ export interface InstallerUnpackResult {
   scratchDir?: string;
   files: ExtractedFileItem[];
   primaryBinary?: ExtractedFileItem;
+  companionBinaries?: ExtractedFileItem[];
   warnings: string[];
 }
 
@@ -156,22 +157,10 @@ export class InstallerUnpackAdapter {
           timeoutMs,
           signal
         });
-
-        // If data.tar / data.tar.xz / data.tar.gz extracted, unpack it into scratchDir
-        const entries = fs.readdirSync(scratchDir);
-        for (const entry of entries) {
-          if (entry.startsWith('data.tar')) {
-            const tarPath = path.join(scratchDir, entry);
-            await executeIsolatedWorker({
-              command: 'tar',
-              args: ['-xf', tarPath, '-C', scratchDir],
-              timeoutMs,
-              signal
-            });
-            break;
-          }
-        }
       }
+
+      // Unpack any nested sub-archives (e.g. electron-builder $PLUGINSDIR/app-64.7z or debian data.tar)
+      await this.unpackNestedSubArchives(scratchDir, timeoutMs, signal);
 
       // Catalog extracted files & enforce bomb protection
       const catalog = this.catalogExtractedFiles(scratchDir);
@@ -182,6 +171,7 @@ export class InstallerUnpackAdapter {
         scratchDir,
         files: catalog.files,
         primaryBinary: catalog.primaryBinary,
+        companionBinaries: catalog.companionBinaries,
         warnings
       };
     } catch (err: any) {
@@ -198,6 +188,7 @@ export class InstallerUnpackAdapter {
   private catalogExtractedFiles(scratchDir: string): {
     files: ExtractedFileItem[];
     primaryBinary?: ExtractedFileItem;
+    companionBinaries?: ExtractedFileItem[];
   } {
     const files: ExtractedFileItem[] = [];
     let totalBytes = 0;
@@ -249,10 +240,66 @@ export class InstallerUnpackAdapter {
 
     walk(scratchDir);
 
-    // Identify primary binary
+    // Identify primary binary & companion binaries
     const primaryBinary = this.identifyPrimaryBinary(files);
+    const companionBinaries = this.identifyCompanionBinaries(files, primaryBinary);
 
-    return { files, primaryBinary };
+    return { files, primaryBinary, companionBinaries };
+  }
+
+  /**
+   * Recursively discovers and unpacks nested sub-archives (e.g., $PLUGINSDIR/app-64.7z, data.tar).
+   */
+  private async unpackNestedSubArchives(
+    scratchDir: string,
+    timeoutMs: number,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const candidateSubArchives: string[] = [];
+    const findArchives = (dir: string) => {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          findArchives(full);
+        } else if (entry.isFile()) {
+          const lower = entry.name.toLowerCase();
+          if (
+            lower.endsWith('.7z') ||
+            lower.startsWith('data.tar') ||
+            lower.endsWith('.tar.gz') ||
+            lower.endsWith('.tar.xz')
+          ) {
+            candidateSubArchives.push(full);
+          }
+        }
+      }
+    };
+
+    findArchives(scratchDir);
+
+    for (const archivePath of candidateSubArchives) {
+      this.logger.log(`Unpacking nested sub-archive: ${archivePath}`);
+      try {
+        if (archivePath.includes('data.tar')) {
+          await executeIsolatedWorker({
+            command: 'tar',
+            args: ['-xf', archivePath, '-C', scratchDir],
+            timeoutMs,
+            signal
+          });
+        } else {
+          await executeIsolatedWorker({
+            command: '7z',
+            args: ['x', `-o${scratchDir}`, archivePath, '-y'],
+            timeoutMs,
+            signal
+          });
+        }
+      } catch (err: any) {
+        this.logger.warn(`Failed to unpack nested sub-archive ${archivePath}: ${err.message}`);
+      }
+    }
   }
 
   /**
@@ -288,7 +335,11 @@ export class InstallerUnpackAdapter {
       );
     };
 
-    // Prioritize main executable .exe
+    // 1. If an Electron ASAR bundle is present, it contains authentic application logic & UI
+    const asarFile = files.find((f) => f.detectedFormat === 'electron_asar');
+    if (asarFile) return asarFile;
+
+    // 2. Prioritize main non-uninstaller executable .exe
     const exeFiles = files.filter(
       (f) => f.detectedFormat === 'windows_pe' && f.relativePath.toLowerCase().endsWith('.exe')
     );
@@ -302,12 +353,24 @@ export class InstallerUnpackAdapter {
       return exeFiles.sort((a, b) => b.sizeBytes - a.sizeBytes)[0];
     }
 
-    // Check for electron asar
-    const asarFile = files.find((f) => f.detectedFormat === 'electron_asar');
-    if (asarFile) return asarFile;
-
     // Default to largest binary
     return files.slice().sort((a, b) => b.sizeBytes - a.sizeBytes)[0];
+  }
+
+  /**
+   * Identifies companion native binaries (engines, helper utilities, libraries) excluding uninstallers.
+   */
+  private identifyCompanionBinaries(
+    files: ExtractedFileItem[],
+    primaryBinary?: ExtractedFileItem
+  ): ExtractedFileItem[] {
+    return files.filter(
+      (f) =>
+        f.absolutePath !== primaryBinary?.absolutePath &&
+        (f.detectedFormat === 'windows_pe' || f.detectedFormat === 'electron_asar') &&
+        !f.relativePath.toLowerCase().includes('uninstall') &&
+        !f.relativePath.toLowerCase().includes('unins')
+    );
   }
 
   /**
