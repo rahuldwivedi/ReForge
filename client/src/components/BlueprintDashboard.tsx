@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { api, BlueprintSummary, BlueprintDetail, BlueprintValidation, GenerateBlueprintDto, BlueprintExport, ProgressTracker, ProgressTask, Capabilities } from '../services/api';
 import { MarkdownViewer } from './MarkdownViewer';
 import { ConfirmationModal } from './ConfirmationModal';
@@ -130,6 +130,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const [findings, setFindings] = useState<Array<{ findingId: string; title: string; reviewStatus: string }>>([]);
   const [showGenerateModal, setShowGenerateModal] = useState(initialShowGenerateModal ?? false);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const pollingRef = useRef<any>(null);
   const [jobProgress, setJobProgress] = useState<number>(0);
   const [jobStage, setJobStage] = useState<string>('preflight');
   const [jobMilestone, setJobMilestone] = useState<string>('');
@@ -268,6 +269,13 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     loadBlueprints();
     loadSourceArtifacts();
     loadFindings();
+    checkInFlightJobs();
+
+    return () => {
+      if (pollingRef.current) {
+        clearInterval(pollingRef.current);
+      }
+    };
   }, [projectId, token]);
 
   useEffect(() => {
@@ -349,6 +357,84 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     }
   };
 
+  const startJobPolling = (jobId: string) => {
+    if (pollingRef.current) clearInterval(pollingRef.current);
+    setActiveJobId(jobId);
+    setGenerating(true);
+
+    let pollCount = 0;
+    let consecutiveErrors = 0;
+    const maxPolls = 180; // Up to 3 minutes for deep AI enrichment
+    const maxConsecutiveErrors = 20; // 20 attempts = 20 seconds of reconnect resilience
+
+    pollingRef.current = setInterval(async () => {
+      pollCount++;
+      try {
+        const check = await api.getJob(token, projectId, jobId);
+        consecutiveErrors = 0;
+        const job = check.job;
+        setJobProgress(job.progressPercent || 0);
+        setJobStage(job.stage || 'running');
+        setJobMilestone(job.currentMilestone || '');
+
+        if (job.status === 'completed') {
+          if (pollingRef.current) clearInterval(pollingRef.current);
+          setGenerating(false);
+          setActiveJobId(null);
+          handleCloseModal();
+          const defaultGenOptions = capabilities?.aiProvider?.available
+            ? { enableAI: true, deterministic: false, aiProvider: 'external' as const, consent: getAIConsent() }
+            : { enableAI: false, deterministic: true };
+          setGenerateForm({ sourceArtifactId: '', reviewedFindingIds: [], generationOptions: defaultGenOptions });
+          const bpList = await loadBlueprints();
+          if (job.resultRef) {
+            const targetBp = bpList?.find(b => b.blueprintId === job.resultRef);
+            if (targetBp) {
+              await handleSelectBlueprint(targetBp);
+            }
+          }
+        } else if (job.status === 'failed' || job.status === 'canceled') {
+          if (pollingRef.current) clearInterval(pollingRef.current);
+          setGenerating(false);
+          setActiveJobId(null);
+          setError(job.errorSummary || `Job ended with status ${job.status}`);
+        } else if (pollCount >= maxPolls) {
+          if (pollingRef.current) clearInterval(pollingRef.current);
+          setGenerating(false);
+          setActiveJobId(null);
+          setError('Blueprint generation timed out. Please check the Jobs monitor.');
+        }
+      } catch (pollErr: any) {
+        consecutiveErrors++;
+        if (consecutiveErrors < maxConsecutiveErrors) {
+          setJobMilestone(`Reconnecting to server... (attempt ${consecutiveErrors}/${maxConsecutiveErrors})`);
+        } else {
+          if (pollingRef.current) clearInterval(pollingRef.current);
+          setGenerating(false);
+          setActiveJobId(null);
+          setError(pollErr.message || 'Error tracking blueprint generation progress');
+        }
+      }
+    }, 1000);
+  };
+
+  const checkInFlightJobs = async () => {
+    try {
+      const res = await api.listJobs(token, projectId);
+      const activeBpJob = res.jobs?.find(
+        j => j.kind === 'blueprint.generate' && (j.status === 'running' || j.status === 'queued')
+      );
+      if (activeBpJob) {
+        setJobProgress(activeBpJob.progressPercent || 5);
+        setJobStage(activeBpJob.stage || 'running');
+        setJobMilestone(activeBpJob.currentMilestone || 'Resuming blueprint generation tracking...');
+        startJobPolling(activeBpJob.jobId);
+      }
+    } catch {
+      // Ignore background job checking errors
+    }
+  };
+
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     setGenerating(true);
@@ -359,59 +445,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     try {
       const res = await api.generateBlueprint(token, projectId, generateForm);
       if (res.jobId) {
-        setActiveJobId(res.jobId);
-        // Poll job status until completed or failed
-        let pollCount = 0;
-        let consecutiveErrors = 0;
-        const maxPolls = 120;
-        const maxConsecutiveErrors = 5;
-        const pollInterval = setInterval(async () => {
-          pollCount++;
-          try {
-            const check = await api.getJob(token, projectId, res.jobId!);
-            consecutiveErrors = 0;
-            const job = check.job;
-            setJobProgress(job.progressPercent || 0);
-            setJobStage(job.stage || 'running');
-            setJobMilestone(job.currentMilestone || '');
-
-            if (job.status === 'completed') {
-              clearInterval(pollInterval);
-              setGenerating(false);
-              setActiveJobId(null);
-              handleCloseModal();
-              const defaultGenOptions = capabilities?.aiProvider?.available
-                ? { enableAI: true, deterministic: false, aiProvider: 'external' as const, consent: getAIConsent() }
-                : { enableAI: false, deterministic: true };
-              setGenerateForm({ sourceArtifactId: '', reviewedFindingIds: [], generationOptions: defaultGenOptions });
-              const bpList = await loadBlueprints();
-              if (job.resultRef) {
-                const targetBp = bpList?.find(b => b.blueprintId === job.resultRef);
-                if (targetBp) {
-                  await handleSelectBlueprint(targetBp);
-                }
-              }
-            } else if (job.status === 'failed' || job.status === 'canceled') {
-              clearInterval(pollInterval);
-              setGenerating(false);
-              setActiveJobId(null);
-              setError(job.errorSummary || `Job ended with status ${job.status}`);
-            } else if (pollCount >= maxPolls) {
-              clearInterval(pollInterval);
-              setGenerating(false);
-              setActiveJobId(null);
-              setError('Blueprint generation timed out. Please check the Jobs monitor.');
-            }
-          } catch (pollErr: any) {
-            consecutiveErrors++;
-            if (consecutiveErrors >= maxConsecutiveErrors) {
-              clearInterval(pollInterval);
-              setGenerating(false);
-              setActiveJobId(null);
-              setError(pollErr.message || 'Error tracking blueprint generation progress');
-            }
-          }
-        }, 1000);
+        startJobPolling(res.jobId);
       } else {
         setGenerating(false);
         handleCloseModal();
@@ -787,7 +821,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
 
         {showGenerateModal && (
           <div className="modal-backdrop" onClick={handleCloseModal}>
-            <div className="modal" style={{ maxWidth: '640px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+            <div className="modal custom-scrollbar" style={{ maxWidth: '640px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
                 <h2 style={{ fontSize: '1.25rem', fontWeight: 600 }}>Generate Blueprint</h2>
                 <button
@@ -860,20 +894,48 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                     <label style={{ margin: 0, fontWeight: 600 }}>
                       Reviewed Findings to Include ({generateForm.reviewedFindingIds.length} accepted selected)
                     </label>
-                    {findings.some(f => f.reviewStatus !== 'accepted') && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={handleAcceptAllFindings}
-                        disabled={acceptingAll}
-                        title="Mark all pending findings as accepted so they can be compiled into the blueprint"
-                      >
-                        {acceptingAll ? 'Accepting...' : '✓ Accept All Findings'}
-                      </button>
-                    )}
+                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                      {findings.some(f => f.reviewStatus === 'accepted') && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            const acceptedFindingIds = findings.filter(f => f.reviewStatus === 'accepted').map(f => f.findingId);
+                            const allSelected = acceptedFindingIds.length > 0 && acceptedFindingIds.every(id => generateForm.reviewedFindingIds.includes(id));
+                            if (allSelected) {
+                              setGenerateForm({ ...generateForm, reviewedFindingIds: [] });
+                            } else {
+                              setGenerateForm({ ...generateForm, reviewedFindingIds: acceptedFindingIds });
+                            }
+                          }}
+                          title={
+                            findings.filter(f => f.reviewStatus === 'accepted').every(f => generateForm.reviewedFindingIds.includes(f.findingId)) && generateForm.reviewedFindingIds.length > 0
+                              ? 'Deselect all accepted findings'
+                              : 'Select all accepted findings'
+                          }
+                          style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}
+                        >
+                          {findings.filter(f => f.reviewStatus === 'accepted').every(f => generateForm.reviewedFindingIds.includes(f.findingId)) && generateForm.reviewedFindingIds.length > 0
+                            ? 'Deselect All'
+                            : 'Select All Accepted'}
+                        </button>
+                      )}
+                      {findings.some(f => f.reviewStatus !== 'accepted') && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={handleAcceptAllFindings}
+                          disabled={acceptingAll}
+                          title="Mark all pending findings as accepted so they can be compiled into the blueprint"
+                          style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}
+                        >
+                          {acceptingAll ? 'Accepting...' : '✓ Accept All Findings'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div
-                    className="checkbox-group"
+                    className="checkbox-group custom-scrollbar"
                     style={{
                       maxHeight: '220px',
                       overflowY: 'auto',
@@ -1973,7 +2035,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
 
       {showGenerateModal && (
         <div className="modal-backdrop" onClick={handleCloseModal}>
-          <div className="modal" style={{ maxWidth: '640px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+          <div className="modal custom-scrollbar" style={{ maxWidth: '640px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
               <h2 style={{ fontSize: '1.25rem', fontWeight: 600 }}>Generate Blueprint</h2>
               <button
@@ -2046,20 +2108,48 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                   <label style={{ margin: 0, fontWeight: 600 }}>
                     Reviewed Findings to Include ({generateForm.reviewedFindingIds.length} accepted selected)
                   </label>
-                  {findings.some(f => f.reviewStatus !== 'accepted') && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={handleAcceptAllFindings}
-                      disabled={acceptingAll}
-                      title="Mark all pending findings as accepted so they can be compiled into the blueprint"
-                    >
-                      {acceptingAll ? 'Accepting...' : '✓ Accept All Findings'}
-                    </button>
-                  )}
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                    {findings.some(f => f.reviewStatus === 'accepted') && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          const acceptedFindingIds = findings.filter(f => f.reviewStatus === 'accepted').map(f => f.findingId);
+                          const allSelected = acceptedFindingIds.length > 0 && acceptedFindingIds.every(id => generateForm.reviewedFindingIds.includes(id));
+                          if (allSelected) {
+                            setGenerateForm({ ...generateForm, reviewedFindingIds: [] });
+                          } else {
+                            setGenerateForm({ ...generateForm, reviewedFindingIds: acceptedFindingIds });
+                          }
+                        }}
+                        title={
+                          findings.filter(f => f.reviewStatus === 'accepted').every(f => generateForm.reviewedFindingIds.includes(f.findingId)) && generateForm.reviewedFindingIds.length > 0
+                            ? 'Deselect all accepted findings'
+                            : 'Select all accepted findings'
+                        }
+                        style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}
+                      >
+                        {findings.filter(f => f.reviewStatus === 'accepted').every(f => generateForm.reviewedFindingIds.includes(f.findingId)) && generateForm.reviewedFindingIds.length > 0
+                          ? 'Deselect All'
+                          : 'Select All Accepted'}
+                      </button>
+                    )}
+                    {findings.some(f => f.reviewStatus !== 'accepted') && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={handleAcceptAllFindings}
+                        disabled={acceptingAll}
+                        title="Mark all pending findings as accepted so they can be compiled into the blueprint"
+                        style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}
+                      >
+                        {acceptingAll ? 'Accepting...' : '✓ Accept All Findings'}
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div
-                  className="checkbox-group"
+                  className="checkbox-group custom-scrollbar"
                   style={{
                     maxHeight: '220px',
                     overflowY: 'auto',

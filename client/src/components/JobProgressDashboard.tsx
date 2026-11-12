@@ -91,11 +91,14 @@ export function JobProgressDashboard({
           </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             {artifacts.map((art) => {
-              const activeJob = jobs.find(
-                (j) => j.sourceArtifactId === art._id && (j.status === 'running' || j.status === 'queued')
+              const activeAnalysisJob = jobs.find(
+                (j) => j.sourceArtifactId === art._id && j.kind === 'analysis.run' && (j.status === 'running' || j.status === 'queued')
               );
-              const latestCompletedJob = jobs.find(
-                (j) => j.sourceArtifactId === art._id && j.status === 'completed'
+              const activeBlueprintJob = jobs.find(
+                (j) => j.sourceArtifactId === art._id && j.kind === 'blueprint.generate' && (j.status === 'running' || j.status === 'queued')
+              );
+              const latestCompletedAnalysisJob = jobs.find(
+                (j) => j.sourceArtifactId === art._id && j.kind === 'analysis.run' && j.status === 'completed'
               );
 
               return (
@@ -119,7 +122,7 @@ export function JobProgressDashboard({
                       <span style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
                         {art.originalFilename}
                       </span>
-                      {activeJob && (
+                      {activeAnalysisJob && (
                         <span
                           style={{
                             backgroundColor: 'rgba(59, 130, 246, 0.15)',
@@ -130,10 +133,25 @@ export function JobProgressDashboard({
                             fontWeight: 600,
                           }}
                         >
-                          🔄 {activeJob.status === 'queued' ? 'Queued' : `Analyzing ${activeJob.progressPercent}%`}
+                          🔄 {activeAnalysisJob.status === 'queued' ? 'Analysis Queued' : `Analyzing ${activeAnalysisJob.progressPercent}%`}
                         </span>
                       )}
-                      {!activeJob && latestCompletedJob && (
+                      {activeBlueprintJob && !activeAnalysisJob && (
+                        <span
+                          style={{
+                            backgroundColor: 'rgba(168, 85, 247, 0.15)',
+                            color: '#c084fc',
+                            border: '1px solid rgba(168, 85, 247, 0.3)',
+                            fontSize: '0.7rem',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            fontWeight: 600,
+                          }}
+                        >
+                          ⚡ {activeBlueprintJob.status === 'queued' ? 'Blueprint Queued' : `Generating Blueprint ${activeBlueprintJob.progressPercent}%`}
+                        </span>
+                      )}
+                      {!activeAnalysisJob && !activeBlueprintJob && latestCompletedAnalysisJob && (
                         <span
                           style={{
                             backgroundColor: 'rgba(16, 185, 129, 0.15)',
@@ -184,12 +202,12 @@ export function JobProgressDashboard({
                         cursor: art.storageState === 'purged' ? 'not-allowed' : 'pointer'
                       }}
                       onClick={() => handleStartJob(art._id)}
-                      disabled={submittingForArtifact === art._id || !!activeJob || art.storageState === 'purged'}
+                      disabled={submittingForArtifact === art._id || !!activeAnalysisJob || art.storageState === 'purged'}
                       title={art.storageState === 'purged' ? 'Source binary has been purged under zero-retention policy. Re-upload file to re-run analysis.' : undefined}
                     >
                       {submittingForArtifact === art._id
                         ? 'Queueing...'
-                        : activeJob
+                        : activeAnalysisJob
                         ? 'Analyzing...'
                         : art.storageState === 'purged'
                         ? '🔒 Binary Purged'

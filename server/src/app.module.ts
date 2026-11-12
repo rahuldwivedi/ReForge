@@ -1,4 +1,4 @@
-import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { BullModule } from '@nestjs/bullmq';
 import { HealthModule } from './health/health.module.js';
@@ -12,7 +12,6 @@ import { AnalysisModule } from './analysis/analysis.module.js';
 import { BlueprintModule } from './blueprint/blueprint.module.js';
 import { AIModule } from './ai/ai.module.js';
 import { ObservabilityModule } from './observability/observability.module.js';
-import { CorrelationIdMiddleware } from './observability/correlation-id.middleware.js';
 import { getRedisConnectionConfig } from './jobs/redis-connection.js';
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/reforge';
@@ -38,8 +37,4 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/reforg
     ObservabilityModule
   ]
 })
-export class AppModule implements NestModule {
-  configure(consumer: MiddlewareConsumer) {
-    consumer.apply(CorrelationIdMiddleware).forRoutes('{*path}');
-  }
-}
+export class AppModule {}

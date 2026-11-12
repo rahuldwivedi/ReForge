@@ -1,6 +1,7 @@
 import { Module, MiddlewareConsumer, NestModule, forwardRef } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { CorrelationIdMiddleware } from './correlation-id.middleware.js';
+import { HttpLoggingMiddleware } from './http-logging.middleware.js';
 import { StructuredLogger } from './structured-logger.service.js';
 import { MetricsService } from './metrics.service.js';
 import { MetricsController } from './metrics.controller.js';
@@ -17,17 +18,19 @@ import { JobsModule } from '../jobs/jobs.module.js';
   controllers: [MetricsController],
   providers: [
     CorrelationIdMiddleware,
+    HttpLoggingMiddleware,
     StructuredLogger,
     MetricsService
   ],
   exports: [
     CorrelationIdMiddleware,
+    HttpLoggingMiddleware,
     StructuredLogger,
     MetricsService
   ]
 })
 export class ObservabilityModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(CorrelationIdMiddleware).forRoutes('{*path}');
+    consumer.apply(CorrelationIdMiddleware, HttpLoggingMiddleware).forRoutes('{*path}');
   }
 }

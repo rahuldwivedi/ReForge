@@ -48,10 +48,10 @@ export class AnalysisProcessor extends WorkerHost {
         return { canceled: true };
       }
 
-      // If BullMQ is retrying a previously failed attempt, allow recovery to running
+      // If BullMQ is retrying a previously failed attempt or interrupted running attempt, allow recovery to running
       const isRetry = (bullJob.attemptsMade || 0) > 0;
-      if (isRetry && dbJob.status === 'failed') {
-        this.logger.log(`Job ${jobId} attempt ${(bullJob.attemptsMade || 0) + 1} retrying after previous failure.`);
+      if (isRetry && (dbJob.status === 'failed' || dbJob.status === 'running')) {
+        this.logger.log(`Job ${jobId} attempt ${(bullJob.attemptsMade || 0) + 1} retrying after previous interruption (was: ${dbJob.status}).`);
         dbJob.status = 'queued';
       }
 

@@ -121,7 +121,8 @@ export function NotificationCenter({ jobs, artifacts = [], onCancelJob }: Notifi
     return true;
   });
 
-  function getJobColorTheme(status: AnalysisJob['status']) {
+  function getJobColorTheme(status: AnalysisJob['status'], kind?: string) {
+    const isBp = kind === 'blueprint.generate';
     switch (status) {
       case 'completed':
         return {
@@ -131,17 +132,19 @@ export function NotificationCenter({ jobs, artifacts = [], onCancelJob }: Notifi
           badgeBg: 'rgba(16, 185, 129, 0.15)',
           badgeColor: '#34d399',
           icon: '✓',
-          label: 'Completed'
+          label: isBp ? 'Blueprint Ready' : 'Completed'
         };
       case 'running':
         return {
-          accent: '#3b82f6',
-          border: '#3b82f6',
-          bgGradient: 'linear-gradient(135deg, rgba(59, 130, 246, 0.09) 0%, rgba(15, 23, 42, 0.5) 100%)',
-          badgeBg: 'rgba(59, 130, 246, 0.15)',
-          badgeColor: '#60a5fa',
-          icon: '🔄',
-          label: 'Analyzing'
+          accent: isBp ? '#a855f7' : '#3b82f6',
+          border: isBp ? '#a855f7' : '#3b82f6',
+          bgGradient: isBp
+            ? 'linear-gradient(135deg, rgba(168, 85, 247, 0.09) 0%, rgba(15, 23, 42, 0.5) 100%)'
+            : 'linear-gradient(135deg, rgba(59, 130, 246, 0.09) 0%, rgba(15, 23, 42, 0.5) 100%)',
+          badgeBg: isBp ? 'rgba(168, 85, 247, 0.15)' : 'rgba(59, 130, 246, 0.15)',
+          badgeColor: isBp ? '#c084fc' : '#60a5fa',
+          icon: isBp ? '⚡' : '🔄',
+          label: isBp ? 'Generating' : 'Analyzing'
         };
       case 'queued':
         return {
@@ -151,7 +154,7 @@ export function NotificationCenter({ jobs, artifacts = [], onCancelJob }: Notifi
           badgeBg: 'rgba(245, 158, 11, 0.15)',
           badgeColor: '#fbbf24',
           icon: '⏳',
-          label: 'Queued'
+          label: isBp ? 'BP Queued' : 'Queued'
         };
       case 'failed':
         return {
@@ -332,98 +335,133 @@ export function NotificationCenter({ jobs, artifacts = [], onCancelJob }: Notifi
 
           {/* Color-Coded Filter / Grouping Pills */}
           <div
+            className="no-scrollbar"
             style={{
               display: 'flex',
-              gap: '0.35rem',
+              gap: '0.4rem',
               padding: '0.5rem 0.875rem',
               borderBottom: '1px solid var(--border)',
-              backgroundColor: 'rgba(15, 23, 42, 0.4)',
-              overflowX: 'auto'
+              backgroundColor: 'rgba(15, 23, 42, 0.6)',
+              overflowX: 'auto',
+              scrollbarWidth: 'none',
+              msOverflowStyle: 'none',
+              alignItems: 'center'
             }}
           >
-            <button
-              type="button"
-              onClick={() => setActiveFilter('all')}
-              style={{
-                fontSize: '0.75rem',
-                fontWeight: 600,
-                padding: '3px 10px',
-                borderRadius: '9999px',
-                border: '1px solid',
-                borderColor: activeFilter === 'all' ? 'var(--accent)' : 'transparent',
-                backgroundColor: activeFilter === 'all' ? 'rgba(59, 130, 246, 0.15)' : 'transparent',
-                color: activeFilter === 'all' ? '#60a5fa' : 'var(--text-secondary)',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              All ({counts.all})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveFilter('completed')}
-              style={{
-                fontSize: '0.75rem',
-                fontWeight: 600,
-                padding: '3px 10px',
-                borderRadius: '9999px',
-                border: '1px solid',
-                borderColor: activeFilter === 'completed' ? '#10b981' : 'transparent',
-                backgroundColor: activeFilter === 'completed' ? 'rgba(16, 185, 129, 0.15)' : 'transparent',
-                color: activeFilter === 'completed' ? '#34d399' : 'var(--text-secondary)',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              🟢 Completed ({counts.completed})
-            </button>
-
-            {counts.running > 0 && (
-              <button
-                type="button"
-                onClick={() => setActiveFilter('running')}
-                style={{
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  padding: '3px 10px',
-                  borderRadius: '9999px',
-                  border: '1px solid',
-                  borderColor: activeFilter === 'running' ? '#3b82f6' : 'transparent',
-                  backgroundColor: activeFilter === 'running' ? 'rgba(59, 130, 246, 0.15)' : 'transparent',
-                  color: activeFilter === 'running' ? '#60a5fa' : 'var(--text-secondary)',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                🔵 In Progress ({counts.running})
-              </button>
-            )}
-
-            {counts.failed > 0 && (
-              <button
-                type="button"
-                onClick={() => setActiveFilter('failed')}
-                style={{
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  padding: '3px 10px',
-                  borderRadius: '9999px',
-                  border: '1px solid',
-                  borderColor: activeFilter === 'failed' ? '#ef4444' : 'transparent',
-                  backgroundColor: activeFilter === 'failed' ? 'rgba(239, 68, 68, 0.15)' : 'transparent',
-                  color: activeFilter === 'failed' ? '#f87171' : 'var(--text-secondary)',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                🔴 Issues ({counts.failed})
-              </button>
-            )}
+            {[
+              {
+                id: 'all' as const,
+                label: 'All',
+                count: counts.all,
+                dotColor: '#38bdf8',
+                activeBg: '#0284c7',
+                activeBorder: '#38bdf8',
+                activeText: '#ffffff',
+                activeGlow: '0 0 10px rgba(56, 189, 248, 0.4)'
+              },
+              {
+                id: 'completed' as const,
+                label: 'Completed',
+                count: counts.completed,
+                dotColor: '#10b981',
+                activeBg: '#059669',
+                activeBorder: '#34d399',
+                activeText: '#ffffff',
+                activeGlow: '0 0 10px rgba(16, 185, 129, 0.4)'
+              },
+              ...(counts.running > 0
+                ? [
+                    {
+                      id: 'running' as const,
+                      label: 'In Progress',
+                      count: counts.running,
+                      dotColor: '#a855f7',
+                      activeBg: '#7c3aed',
+                      activeBorder: '#c084fc',
+                      activeText: '#ffffff',
+                      activeGlow: '0 0 10px rgba(168, 85, 247, 0.4)'
+                    }
+                  ]
+                : []),
+              ...(counts.failed > 0
+                ? [
+                    {
+                      id: 'failed' as const,
+                      label: 'Issues',
+                      count: counts.failed,
+                      dotColor: '#ef4444',
+                      activeBg: '#dc2626',
+                      activeBorder: '#f87171',
+                      activeText: '#ffffff',
+                      activeGlow: '0 0 10px rgba(239, 68, 68, 0.4)'
+                    }
+                  ]
+                : [])
+            ].map((cfg) => {
+              const isActive = activeFilter === cfg.id;
+              return (
+                <button
+                  key={cfg.id}
+                  type="button"
+                  onClick={() => setActiveFilter(cfg.id)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    fontSize: '0.75rem',
+                    fontWeight: isActive ? 700 : 500,
+                    padding: '3px 9px',
+                    borderRadius: '9999px',
+                    border: `1px solid ${isActive ? cfg.activeBorder : 'rgba(255, 255, 255, 0.1)'}`,
+                    backgroundColor: isActive ? cfg.activeBg : 'rgba(255, 255, 255, 0.04)',
+                    color: isActive ? cfg.activeText : 'var(--text-secondary)',
+                    boxShadow: isActive ? cfg.activeGlow : 'none',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    transition: 'all 0.15s ease',
+                    outline: 'none'
+                  }}
+                >
+                  <span
+                    style={{
+                      width: '7px',
+                      height: '7px',
+                      borderRadius: '50%',
+                      backgroundColor: isActive ? '#ffffff' : cfg.dotColor,
+                      boxShadow: isActive ? '0 0 4px #ffffff' : 'none',
+                      flexShrink: 0
+                    }}
+                  />
+                  <span>{cfg.label}</span>
+                  <span
+                    style={{
+                      fontSize: '0.7rem',
+                      fontWeight: 600,
+                      padding: '1px 6px',
+                      borderRadius: '9999px',
+                      backgroundColor: isActive ? 'rgba(0, 0, 0, 0.25)' : 'rgba(255, 255, 255, 0.08)',
+                      color: isActive ? '#ffffff' : 'var(--text-secondary)',
+                      lineHeight: 1.2
+                    }}
+                  >
+                    {cfg.count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           {/* List of Notifications */}
-          <div style={{ overflowY: 'auto', flex: 1, padding: '0.75rem' }}>
+          <div
+            className="custom-scrollbar"
+            style={{
+              overflowY: 'auto',
+              flex: 1,
+              padding: '0.75rem',
+              scrollbarWidth: 'thin',
+              scrollbarColor: 'var(--border) transparent'
+            }}
+          >
             {filteredJobs.length === 0 ? (
               <div
                 style={{
@@ -445,9 +483,11 @@ export function NotificationCenter({ jobs, artifacts = [], onCancelJob }: Notifi
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                 {filteredJobs.map((job) => {
                   const unread = isJobUnread(job);
-                  const theme = getJobColorTheme(job.status);
+                  const isBp = job.kind === 'blueprint.generate';
+                  const theme = getJobColorTheme(job.status, job.kind);
                   const artifact = artifacts.find((a) => a._id === job.sourceArtifactId);
-                  const titleName = artifact?.originalFilename || 'Application Reverse Engineering';
+                  const baseName = artifact?.originalFilename || (isBp ? 'Application Blueprint' : 'Application Reverse Engineering');
+                  const titleName = isBp && artifact?.originalFilename ? `${artifact.originalFilename} (Blueprint)` : baseName;
                   const milestoneDetails = parseMilestoneDetails(job.currentMilestone || '');
                   const relativeTime = formatRelativeTime(job.createdAt);
 
@@ -526,14 +566,14 @@ export function NotificationCenter({ jobs, artifacts = [], onCancelJob }: Notifi
                             </div>
                             <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
                               {job.status === 'completed'
-                                ? 'Analysis complete'
+                                ? (isBp ? 'Blueprint generation complete' : 'Analysis complete')
                                 : job.status === 'running'
-                                ? `Analyzing AST (${job.progressPercent}%)`
+                                ? (isBp ? `Generating Blueprint (${job.progressPercent}%)` : `Analyzing AST (${job.progressPercent}%)`)
                                 : job.status === 'queued'
-                                ? 'Queued in pipeline'
+                                ? (isBp ? 'Blueprint generation queued' : 'Queued in pipeline')
                                 : job.status === 'failed'
-                                ? 'Analysis failed'
-                                : 'Analysis stopped'}
+                                ? (isBp ? 'Blueprint generation failed' : 'Analysis failed')
+                                : (isBp ? 'Blueprint generation stopped' : 'Analysis stopped')}
                               {relativeTime ? ` • ${relativeTime}` : ''}
                             </div>
                           </div>
@@ -588,7 +628,7 @@ export function NotificationCenter({ jobs, artifacts = [], onCancelJob }: Notifi
                               style={{
                                 width: `${job.progressPercent}%`,
                                 height: '100%',
-                                backgroundColor: '#3b82f6',
+                                backgroundColor: isBp ? '#a855f7' : '#3b82f6',
                                 transition: 'width 0.4s ease'
                               }}
                             />

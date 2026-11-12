@@ -131,6 +131,46 @@ describe('AnalysisProcessor Retry Recovery & Failure State Management', () => {
     expect(dbJob.status).toBe('completed');
   });
 
+  it('recovers interrupted job in running state on BullMQ retry without transition failure', async () => {
+    const dbJob = {
+      jobId: 'job-1',
+      projectId: 'proj-1',
+      status: 'running', // Interrupted while running (e.g. server reboot)
+      stage: 'decompile',
+      progressPercent: 50,
+      logs: [] as string[],
+      save: vi.fn().mockResolvedValue(true)
+    };
+    mockJobModel.findOne.mockReturnValue(query(dbJob));
+
+    const artifact = { _id: 'art-1', storagePath: '/tmp/art.zip', storageState: 'stored' };
+    mockArtifactModel.findOne.mockReturnValue(query(artifact));
+    mockArtifactModel.countDocuments.mockReturnValue(query(0));
+    mockArtifactModel.updateOne.mockReturnValue(query({}));
+
+    mockAnalysisService.executeAnalysis.mockResolvedValue({
+      summary: { totalFindings: 5 },
+      findings: [],
+      warnings: []
+    });
+
+    const bullJob: any = {
+      data: {
+        jobId: 'job-1',
+        projectId: 'proj-1',
+        ownerId: 'user-1',
+        sourceArtifactId: 'art-1',
+        kind: 'analysis.run'
+      },
+      opts: { attempts: 3 },
+      attemptsMade: 1
+    };
+
+    const result = await processor.process(bullJob);
+    expect(result.status).toBe('completed');
+    expect(dbJob.status).toBe('completed');
+  });
+
   it('permanently marks job failed and executes zero-retention cleanup on final attempt', async () => {
     const dbJob = {
       jobId: 'job-1',
