@@ -25,6 +25,7 @@ export class AnalysisJobModel {
       'analysis.run',
       'findings.normalize',
       'blueprint.generate',
+      'blueprint.enrich',
       'blueprint.validate',
       'export.build'
     ]
@@ -56,6 +57,7 @@ export class AnalysisJobModel {
       'capability_induction',
       'schema_synthesis',
       'doc_rendering',
+      'ai_enrichment',
       'completed'
     ],
     default: 'preflight'

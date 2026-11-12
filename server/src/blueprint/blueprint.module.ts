@@ -5,6 +5,7 @@ import { BlueprintExportModel, BlueprintExportModelSchema } from './schemas/blue
 import { ProgressTrackerModel, ProgressTrackerModelSchema } from './schemas/progress-tracker.schema.js';
 import { SourceArtifact, SourceArtifactModelSchema } from '../sources/schemas/source-artifact.schema.js';
 import { Project, ProjectSchema } from '../projects/schemas/project.schema.js';
+import { AnalysisJobModel, AnalysisJobModelSchema } from '../jobs/schemas/analysis-job.schema.js';
 import { BlueprintService } from './blueprint.service.js';
 import { BlueprintExportService } from './blueprint-export.service.js';
 import { ProgressTrackerService } from './progress-tracker.service.js';
@@ -26,7 +27,8 @@ import { AIModule } from '../ai/ai.module.js';
       { name: BlueprintExportModel.name, schema: BlueprintExportModelSchema },
       { name: ProgressTrackerModel.name, schema: ProgressTrackerModelSchema },
       { name: SourceArtifact.name, schema: SourceArtifactModelSchema },
-      { name: Project.name, schema: ProjectSchema }
+      { name: Project.name, schema: ProjectSchema },
+      { name: AnalysisJobModel.name, schema: AnalysisJobModelSchema }
     ]),
     ProjectsModule,
     AnalysisModule,

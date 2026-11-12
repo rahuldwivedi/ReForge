@@ -12,7 +12,8 @@ export enum InstallerDetectionType {
   NSIS = 'nsis',
   SEVEN_ZIP = 'seven_zip',
   WIX = 'wix',
-  DEBIAN_PACKAGE = 'debian_package'
+  DEBIAN_PACKAGE = 'debian_package',
+  ZIP_ARCHIVE = 'zip_archive'
 }
 
 export interface ExtractedFileItem {
@@ -47,6 +48,7 @@ const DEFAULT_TIMEOUT_MS = 10000; // 10s
 // Signatures
 const SEVEN_ZIP_MAGIC = Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]);
 const AR_MAGIC = Buffer.from('!<arch>\n');
+const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 
 @Injectable()
 export class InstallerUnpackAdapter {
@@ -84,6 +86,11 @@ export class InstallerUnpackAdapter {
     // 5. Debian Package: starts with '!<arch>\n' and contains 'debian-binary'
     if (slice.subarray(0, 8).equals(AR_MAGIC) && sliceStr.includes('debian-binary')) {
       return InstallerDetectionType.DEBIAN_PACKAGE;
+    }
+
+    // 6. Generic ZIP Archive (containing potential binaries or nested payloads)
+    if (slice.subarray(0, 4).equals(ZIP_MAGIC)) {
+      return InstallerDetectionType.ZIP_ARCHIVE;
     }
 
     return null;
@@ -139,9 +146,10 @@ export class InstallerUnpackAdapter {
       } else if (
         installerType === InstallerDetectionType.NSIS ||
         installerType === InstallerDetectionType.SEVEN_ZIP ||
-        installerType === InstallerDetectionType.WIX
+        installerType === InstallerDetectionType.WIX ||
+        installerType === InstallerDetectionType.ZIP_ARCHIVE
       ) {
-        this.logger.log(`Unpacking NSIS/7z/WiX installer with 7z: ${filePath}`);
+        this.logger.log(`Unpacking NSIS/7z/WiX/ZIP package with 7z: ${filePath}`);
         await executeIsolatedWorker({
           command: '7z',
           args: ['x', `-o${scratchDir}`, filePath, '-y'],
@@ -317,6 +325,24 @@ export class InstallerUnpackAdapter {
     if (ext === '.dmg') return 'macos_dmg';
     if (ext === '.json') return 'json_config';
     if (ext === '.xml') return 'xml_config';
+
+    // Magic bytes check for extensionless Linux ELF or PE binaries
+    try {
+      const fd = fs.openSync(filePath, 'r');
+      const magicBuf = Buffer.alloc(4);
+      try {
+        fs.readSync(fd, magicBuf, 0, 4, 0);
+      } finally {
+        fs.closeSync(fd);
+      }
+      if (magicBuf[0] === 0x7f && magicBuf[1] === 0x45 && magicBuf[2] === 0x4c && magicBuf[3] === 0x46) {
+        return 'linux_elf';
+      }
+      if (magicBuf[0] === 0x4d && magicBuf[1] === 0x5a) {
+        return 'windows_pe';
+      }
+    } catch {}
+
     return 'unknown';
   }
 
@@ -339,7 +365,17 @@ export class InstallerUnpackAdapter {
     const asarFile = files.find((f) => f.detectedFormat === 'electron_asar');
     if (asarFile) return asarFile;
 
-    // 2. Prioritize main non-uninstaller executable .exe
+    // 2. Prioritize Linux ELF executable
+    const elfFiles = files.filter((f) => f.detectedFormat === 'linux_elf');
+    const nonExcludedElf = elfFiles.filter((f) => !isExcluded(path.basename(f.relativePath)));
+    if (nonExcludedElf.length > 0) {
+      return nonExcludedElf.sort((a, b) => b.sizeBytes - a.sizeBytes)[0];
+    }
+    if (elfFiles.length > 0) {
+      return elfFiles.sort((a, b) => b.sizeBytes - a.sizeBytes)[0];
+    }
+
+    // 3. Prioritize main non-uninstaller executable .exe
     const exeFiles = files.filter(
       (f) => f.detectedFormat === 'windows_pe' && f.relativePath.toLowerCase().endsWith('.exe')
     );
@@ -367,7 +403,7 @@ export class InstallerUnpackAdapter {
     return files.filter(
       (f) =>
         f.absolutePath !== primaryBinary?.absolutePath &&
-        (f.detectedFormat === 'windows_pe' || f.detectedFormat === 'electron_asar') &&
+        (f.detectedFormat === 'windows_pe' || f.detectedFormat === 'linux_elf' || f.detectedFormat === 'electron_asar') &&
         !f.relativePath.toLowerCase().includes('uninstall') &&
         !f.relativePath.toLowerCase().includes('unins')
     );

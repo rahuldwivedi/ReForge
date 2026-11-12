@@ -8,6 +8,7 @@ import { BlueprintExportModel, BlueprintExportDocument } from './schemas/bluepri
 import { ProgressTrackerModel, ProgressTrackerDocument } from './schemas/progress-tracker.schema.js';
 import { SourceArtifact, SourceArtifactDocument } from '../sources/schemas/source-artifact.schema.js';
 import { Project, ProjectDocument } from '../projects/schemas/project.schema.js';
+import { AnalysisJobModel, AnalysisJobDocument } from '../jobs/schemas/analysis-job.schema.js';
 import { getProjectRoot } from '../jobs/redis-connection.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { AnalysisService } from '../analysis/analysis.service.js';
@@ -44,6 +45,8 @@ export class BlueprintService {
     private readonly exportModel: Model<BlueprintExportDocument>,
     @InjectModel(ProgressTrackerModel.name)
     private readonly progressTrackerModel: Model<ProgressTrackerDocument>,
+    @InjectModel(AnalysisJobModel.name)
+    private readonly jobModel: Model<AnalysisJobDocument>,
     @Inject(ProjectsService)
     private readonly projectsService: ProjectsService,
     @Inject(AnalysisService)
@@ -552,6 +555,16 @@ export class BlueprintService {
     const canonicalBlueprintId = targetDoc.blueprintId;
     const targetRevision = targetDoc.revision;
 
+    // Clean up associated jobs for this blueprint
+    await this.jobModel.deleteMany({
+      projectId,
+      kind: { $in: ['blueprint.generate', 'blueprint.enrich'] },
+      $or: [
+        { 'payload.blueprintId': canonicalBlueprintId },
+        { resultRef: canonicalBlueprintId }
+      ]
+    }).exec();
+
     // b. Find all exports for THIS specific blueprint revision
     const exports = await this.exportModel.find({
       projectId,
@@ -681,7 +694,23 @@ export class BlueprintService {
     };
 
     const { renderAllDocuments } = await import('@reforge/docs-renderer');
-    return renderAllDocuments(blueprint);
+    const docs = await renderAllDocuments(blueprint);
+
+    // If rich AI staged documents exist on this blueprint, overlay them onto rendered docs
+    const stagedDocs = (blueprintDoc as any).aiEnrichment?.stagedDocuments || blueprint.aiEnrichment?.stagedDocuments;
+    if (Array.isArray(stagedDocs) && stagedDocs.length > 0) {
+      for (const staged of stagedDocs) {
+        if (!staged.path || !staged.content) continue;
+        const targetIdx = docs.findIndex((d) => d.path === staged.path);
+        if (targetIdx !== -1) {
+          docs[targetIdx] = { path: staged.path, content: staged.content };
+        } else {
+          docs.push({ path: staged.path, content: staged.content });
+        }
+      }
+    }
+
+    return docs;
   }
 
   async getBlueprintDocument(ownerId: string, projectId: string, blueprintId: string, documentPath: string): Promise<string> {

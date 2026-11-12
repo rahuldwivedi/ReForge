@@ -835,9 +835,11 @@ export function normalizeReaEvidence(
         });
       }
 
-      else if (kind === 'pe-section') {
+      else if (kind === 'pe-section' || kind === 'elf-section') {
+        const isElf = kind === 'elf-section';
         const sectionName = obs.properties?.name || obs.label || 'unknown-section';
         const characteristics: string[] = Array.isArray(obs.properties?.characteristics) ? obs.properties.characteristics : [];
+        const secType = obs.properties?.type || '';
 
         const ev = mkEv({
           filePath,
@@ -852,11 +854,94 @@ export function normalizeReaEvidence(
 
         mkFi({
           category: 'security',
-          title: `PE Section: ${sectionName}`,
-          statement: `PE section "${sectionName}" with characteristics: ${characteristics.join(', ') || 'none'}.`,
+          title: `${isElf ? 'ELF' : 'PE'} Section: ${sectionName}`,
+          statement: isElf
+            ? `ELF section "${sectionName}" of type ${secType || 'PROGBITS'}.`
+            : `PE section "${sectionName}" with characteristics: ${characteristics.join(', ') || 'none'}.`,
           epistemicStatus: 'observed',
           confidence: 1.0,
-          confidenceBasis: 'Observed PE section header',
+          confidenceBasis: isElf ? 'Observed ELF section header' : 'Observed PE section header',
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
+      else if (kind === 'elf-header') {
+        const arch = obs.properties?.architecture || 'x86_64';
+        const endianness = obs.properties?.endianness || 'little';
+        const fileName = obs.properties?.fileName || filePath || 'binary';
+
+        const ev = mkEv({
+          filePath,
+          symbol: String(fileName),
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'config_manifest',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'feature',
+          title: `Application Identity: ${fileName}`,
+          statement: `Identified Linux ELF executable "${fileName}" (${arch}, ${endianness}-endian).`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: 'Observed ELF header verification',
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
+      else if (kind === 'elf-dependency') {
+        const libName = obs.properties?.name || obs.label || 'unknown-library';
+
+        const ev = mkEv({
+          filePath,
+          symbol: String(libName),
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'config_manifest',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'api',
+          title: `Shared Library: ${libName}`,
+          statement: `ELF binary links dynamic shared library "${libName}".`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: 'Observed ELF dynamic NEEDED entry via readelf',
+          evidenceIds: [ev.evidenceId],
+          limitations
+        });
+      }
+
+      else if (kind === 'demangled-symbol') {
+        const symName = obs.properties?.name || obs.label || 'unknown-symbol';
+        const symType = obs.properties?.type || 'function';
+
+        const ev = mkEv({
+          filePath,
+          symbol: String(symName),
+          startOffset: startLine,
+          endOffset: endLine,
+          observationType: 'ast_export',
+          digest: sha256,
+          dataSnippet,
+          limitations
+        });
+
+        mkFi({
+          category: 'feature',
+          title: `Demangled Symbol: ${symName.length > 60 ? symName.slice(0, 57) + '...' : symName}`,
+          statement: `Demangled C++ symbol "${symName}" (type ${symType}) observed in dynamic symbol table.`,
+          epistemicStatus: 'observed',
+          confidence: 1.0,
+          confidenceBasis: 'Observed demangled dynamic symbol via nm',
           evidenceIds: [ev.evidenceId],
           limitations
         });

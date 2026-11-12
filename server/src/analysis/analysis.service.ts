@@ -7,6 +7,7 @@ import { EvidenceRecordModel, EvidenceRecordDocument } from './schemas/evidence-
 import { FindingModel, FindingDocument } from './schemas/finding.schema.js';
 import { AnalysisJobModel, AnalysisJobDocument } from '../jobs/schemas/analysis-job.schema.js';
 import { AnalysisAdapterRegistry } from './adapters/analysis-adapter.registry.js';
+import { AnalysisAdapter } from './adapters/analysis-adapter.interface.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { normalizeReaEvidence } from '@reforge/evidence';

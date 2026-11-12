@@ -17,6 +17,15 @@ import {
   redactSensitiveData
 } from '@reforge/contracts';
 import { triageFindings, verifyBinaryIdentity } from '@reforge/blueprint';
+import { BlueprintContextPackager } from './blueprint-context-packager.js';
+import { STAGED_DOCUMENT_TARGETS, StagedDocumentTarget } from './staged-document-prompts.js';
+
+export interface StagedDocumentResult {
+  path: string;
+  title: string;
+  content: string;
+  generatedByAI: boolean;
+}
 
 export interface ResolvedGapItem {
   gapId: string;
@@ -47,6 +56,11 @@ export interface AIEnrichmentMetadata {
       testCriteria?: string[];
     };
     sourceFindingIds: string[];
+  }>;
+  stagedDocuments?: Array<{
+    path: string;
+    title: string;
+    content: string;
   }>;
 }
 
@@ -928,7 +942,7 @@ CRITICAL EPISTEMIC RULE: All architectural proposals must be classified as "prop
       aiEnrichment.domain = deducedDomain;
       aiEnrichment.capabilities = synthesizedCapabilities.length > 0 ? synthesizedCapabilities : undefined;
 
-      const enrichedBlueprint: any = {
+      const baseEnrichedBlueprint: any = {
         ...blueprint,
         project: {
           ...blueprint.project,
@@ -941,6 +955,28 @@ CRITICAL EPISTEMIC RULE: All architectural proposals must be classified as "prop
         tasks: enrichedTasks,
         decisions: allDecisions,
         resolvedGaps,
+        aiEnrichment
+      };
+
+      // Generate staged documentation and attach to aiEnrichment for persistence & fast retrieval
+      try {
+        const stagedDocs = await this.generateStagedDocumentation(baseEnrichedBlueprint, {
+          enableAI: true,
+          timeoutPerDocMs: 30000
+        });
+        if (stagedDocs && stagedDocs.length > 0) {
+          aiEnrichment.stagedDocuments = stagedDocs.map(d => ({
+            path: d.path,
+            title: d.title,
+            content: d.content
+          }));
+        }
+      } catch (stagedErr: any) {
+        this.logger.warn(`Staged AI documentation batch generation encountered an issue: ${stagedErr?.message || stagedErr}`);
+      }
+
+      const enrichedBlueprint: any = {
+        ...baseEnrichedBlueprint,
         aiEnrichment
       };
 
@@ -964,5 +1000,67 @@ CRITICAL EPISTEMIC RULE: All architectural proposals must be classified as "prop
         aiEnrichment: aiEnrichment as any
       };
     }
+  }
+
+  /**
+   * Subphase 12.6.3: Staged AI Document Generation Pipeline
+   * Authors exhaustive, publication-grade technical specifications document-by-document
+   * sequentially from the empirical binary ground truth context.
+   */
+  async generateStagedDocumentation(
+    blueprint: Blueprint,
+    options?: { enableAI?: boolean; timeoutPerDocMs?: number }
+  ): Promise<StagedDocumentResult[]> {
+    const results: StagedDocumentResult[] = [];
+    const packager = new BlueprintContextPackager();
+    const context = packager.packageContext(blueprint);
+    const timeoutMs = options?.timeoutPerDocMs ?? 30000;
+
+    let rollingSummary = '';
+
+    for (const target of STAGED_DOCUMENT_TARGETS) {
+      if (!options?.enableAI || !this.isAvailable() || !this.provider) {
+        // AI disabled or unavailable, caller will fallback to docs-renderer
+        continue;
+      }
+
+      try {
+        const prompt = target.userPromptTemplate(context, rollingSummary, blueprint.project?.domain);
+        const generationPromise = this.provider.generate({
+          prompt,
+          systemPrompt: target.systemPrompt,
+          maxTokens: 4000,
+          temperature: 0.2,
+          metadata: { docPath: target.path }
+        });
+
+        const response: any = await Promise.race([
+          generationPromise,
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error(`Timeout generating ${target.path}`)), timeoutMs)
+          )
+        ]);
+
+        if (response && response.content) {
+          const content = redactSensitiveData(response.content.trim());
+          results.push({
+            path: target.path,
+            title: target.title,
+            content,
+            generatedByAI: true
+          });
+
+          // Accumulate brief rolling context (first 400 chars of each section) to maintain narrative voice
+          rollingSummary += `\n[${target.title}]: ${content.slice(0, 350)}...\n`;
+          this.logger.log(`Generated staged AI document: ${target.path} (${content.length} chars)`);
+        }
+      } catch (err: any) {
+        const safeErr = redactSensitiveData(err?.message || 'Error generating staged doc');
+        this.logger.warn(`Staged AI document generation skipped for ${target.path}: ${safeErr}`);
+        // Allow loop to continue so other docs can still succeed or fallback gracefully
+      }
+    }
+
+    return results;
   }
 }

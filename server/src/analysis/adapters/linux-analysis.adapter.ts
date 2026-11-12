@@ -9,7 +9,7 @@ import {
   removeJobScratchDir,
   executeIsolatedWorker
 } from './worker-isolation.js';
-import { extractDebFallback } from './static-fallback-extractor.js';
+import { extractDebFallback, extractElfFallback } from './static-fallback-extractor.js';
 
 @Injectable()
 export class LinuxAnalysisAdapter implements AnalysisAdapter {
@@ -51,7 +51,7 @@ export class LinuxAnalysisAdapter implements AnalysisAdapter {
 
   supports(source: { kind: string; detectedType?: string }): boolean {
     const type = source.detectedType || source.kind;
-    return type === 'debian_package';
+    return type === 'debian_package' || type === 'linux_elf';
   }
 
   async analyze(input: {
@@ -78,6 +78,44 @@ export class LinuxAnalysisAdapter implements AnalysisAdapter {
 
     try {
       fs.mkdirSync(this.evidenceRoot, { recursive: true });
+      let rawBundle: any;
+
+      // Check if target is a standalone ELF binary
+      const isElf = (() => {
+        try {
+          const fd = fs.openSync(safePath, 'r');
+          const magicBuf = Buffer.alloc(4);
+          try {
+            fs.readSync(fd, magicBuf, 0, 4, 0);
+          } finally {
+            fs.closeSync(fd);
+          }
+          return magicBuf[0] === 0x7f && magicBuf[1] === 0x45 && magicBuf[2] === 0x4c && magicBuf[3] === 0x46;
+        } catch {
+          return false;
+        }
+      })();
+
+      if (isElf) {
+        this.logger.log(`Executing Linux ELF binary extraction against ${safePath}`);
+        const sha256 = crypto.createHash('sha256').update(fs.readFileSync(safePath)).digest('hex');
+        rawBundle = await extractElfFallback(safePath, sha256, path.basename(safePath));
+        fs.writeFileSync(evidenceOutputFile, JSON.stringify(rawBundle, null, 2), 'utf8');
+
+        const record = rawBundle.records?.[0] || {};
+        return {
+          rawEvidenceFile: evidenceOutputFile,
+          summary: {
+            reaVersion: '6.9.0',
+            recordCount: rawBundle.records?.length || 0,
+            analysisProfile: 'elf-triage',
+            authority: 'linux-binutils',
+            platform: 'linux'
+          },
+          coverage: record.relationship_coverage || {},
+          warnings
+        };
+      }
 
       // Stage artifact with proper .deb extension in scratch
       const stagedDeb = path.join(scratchDir, 'app.deb');
@@ -88,7 +126,6 @@ export class LinuxAnalysisAdapter implements AnalysisAdapter {
       }
 
       const effectiveTarget = fs.existsSync(stagedDeb) ? stagedDeb : safePath;
-      let rawBundle: any;
 
       // Primary: REA inspect-artifact with verified flags
       const args = [

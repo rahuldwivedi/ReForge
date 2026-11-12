@@ -1,5 +1,5 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Job } from 'bullmq';
+import { Processor, WorkerHost, InjectQueue } from '@nestjs/bullmq';
+import { Job, Queue } from 'bullmq';
 import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -28,7 +28,9 @@ export class AnalysisProcessor extends WorkerHost {
     @Inject(AnalysisService)
     private readonly analysisService: AnalysisService,
     @Inject(forwardRef(() => BlueprintService))
-    private readonly blueprintService: BlueprintService
+    private readonly blueprintService: BlueprintService,
+    @InjectQueue('analysis-jobs')
+    private readonly queue: Queue
   ) {
     super();
   }
@@ -136,15 +138,22 @@ export class AnalysisProcessor extends WorkerHost {
         dbJob.logs.push(`[${new Date().toISOString()}] Stage 1: Noise filtering OS primitives`);
         await dbJob.save();
 
-        // Stage 3: Capability Induction
+        // Stage 3: Capability Induction (deterministic only)
         await this.checkCancellation(jobId);
         dbJob.stage = 'capability_induction';
         dbJob.progressPercent = 60;
-        dbJob.currentMilestone = 'Synthesizing application domain capabilities and architecture';
-        dbJob.logs.push(`[${new Date().toISOString()}] Stage 2: Capability induction and blueprint assembly`);
+        dbJob.currentMilestone = 'Synthesizing application domain capabilities and architecture (deterministic)';
+        dbJob.logs.push(`[${new Date().toISOString()}] Stage 2: Capability induction and blueprint assembly (deterministic)`);
         await dbJob.save();
 
-        const result = await this.blueprintService.generateBlueprint(ownerId, projectId, payload);
+        // Generate deterministic blueprint ONLY (no AI enrichment)
+        const result = await this.blueprintService.generateBlueprint(ownerId, projectId, {
+          ...payload,
+          generationOptions: {
+            ...payload.generationOptions,
+            enableAI: false // Force deterministic generation
+          }
+        });
 
         // Stage 4: Schema Synthesis
         await this.checkCancellation(jobId);
@@ -162,21 +171,55 @@ export class AnalysisProcessor extends WorkerHost {
         dbJob.logs.push(`[${new Date().toISOString()}] Stage 4: Architecture documentation rendered`);
         await dbJob.save();
 
-        // Finalize
+        // Finalize - blueprint is ready, AI enrichment will run as separate job
         dbJob.stage = 'completed';
         dbJob.status = 'completed';
         dbJob.progressPercent = 100;
-        dbJob.currentMilestone = `Blueprint generation complete: ${result.blueprint.blueprintId}`;
+        dbJob.currentMilestone = `Blueprint generation complete: ${result.blueprint.blueprintId}. AI enrichment queued separately.`;
         dbJob.resultRef = result.blueprint.blueprintId;
         dbJob.logs.push(`[${new Date().toISOString()}] Blueprint generated successfully: ${result.blueprint.blueprintId}`);
         await dbJob.save();
+
+        // Queue AI enrichment as separate background job if AI is enabled in original request
+        const enableAI = payload.generationOptions?.enableAI === true || (payload.generationOptions?.deterministic === false && ((this.blueprintService as any).aiService?.isAvailable?.() ?? false));
+        if (enableAI) {
+          try {
+            const enrichJobId = `enrich-${result.blueprint.blueprintId}-${Date.now()}`;
+            await this.queue.add('blueprint.enrich', {
+              jobId: enrichJobId,
+              projectId,
+              ownerId,
+              sourceArtifactId,
+              kind: 'blueprint.enrich',
+              correlationId,
+              payload: {
+                blueprintId: result.blueprint.blueprintId,
+                targetStack: payload.targetStack,
+                generationOptions: payload.generationOptions
+              }
+            }, {
+              jobId: enrichJobId,
+              attempts: 3,
+              backoff: { type: 'exponential', delay: 5000 },
+              removeOnComplete: false,
+              removeOnFail: false
+            });
+            dbJob.logs.push(`[${new Date().toISOString()}] AI enrichment job queued for blueprint: ${result.blueprint.blueprintId}`);
+            await dbJob.save();
+          } catch (enrichErr: any) {
+            this.logger.warn(`Failed to queue AI enrichment job: ${enrichErr.message}`);
+          }
+        }
 
         return {
           status: 'completed',
           jobId,
           blueprintId: result.blueprint.blueprintId,
-          quality: result.qualityReport
+          quality: result.qualityReport,
+          aiEnrichmentQueued: enableAI
         };
+      } else if (kind === 'blueprint.enrich') {
+        return await this.runBlueprintEnrichment(bullJob, dbJob);
       } else if (kind === 'analysis.run') {
         return await this.runInvestigation(bullJob, dbJob, artifact);
       } else {
@@ -280,14 +323,15 @@ export class AnalysisProcessor extends WorkerHost {
     let unpackRes: any;
 
     try {
-      // Step 1: Installer Unpacking Triage
+      // Step 1: Installer & Archive Unpacking Triage
       const unpacker = new InstallerUnpackAdapter();
       if (
         artifact.storagePath &&
         fs.existsSync(artifact.storagePath) &&
         (artifact.detectedFormat === 'windows_pe' ||
           artifact.detectedFormat === 'debian_package' ||
-          artifact.detectedFormat === 'macos_dmg')
+          artifact.detectedFormat === 'macos_dmg' ||
+          artifact.detectedFormat === 'zip_archive')
       ) {
         try {
           unpackRes = await unpacker.unpack({
@@ -300,12 +344,12 @@ export class AnalysisProcessor extends WorkerHost {
             targetPath = unpackRes.primaryBinary.absolutePath;
             scratchDirToClean = unpackRes.scratchDir;
             dbJob.logs.push(
-              `[${new Date().toISOString()}] Detected installer package (${unpackRes.installerType}). Unwrapped into ephemeral scratch workspace. Isolated primary binary: ${unpackRes.primaryBinary.relativePath} (${unpackRes.primaryBinary.detectedFormat}).`
+              `[${new Date().toISOString()}] Detected installer/archive package (${unpackRes.installerType}). Unwrapped into ephemeral scratch workspace. Isolated primary binary: ${unpackRes.primaryBinary.relativePath} (${unpackRes.primaryBinary.detectedFormat}).`
             );
             await dbJob.save();
           }
         } catch (unpackErr: any) {
-          this.logger.warn(`Installer unpack attempt completed without unwrapping: ${unpackErr.message}`);
+          this.logger.warn(`Installer/archive unpack attempt completed without unwrapping: ${unpackErr.message}`);
         }
       }
 
@@ -317,9 +361,15 @@ export class AnalysisProcessor extends WorkerHost {
         );
         if (unpackRes.companionBinaries && unpackRes.companionBinaries.length > 0) {
           dbJob.logs.push(
-            `[${new Date().toISOString()}] Identified ${unpackRes.companionBinaries.length} companion native helper binaries: ${unpackRes.companionBinaries.map(c => c.relativePath).join(', ')}.`
+            `[${new Date().toISOString()}] Identified ${unpackRes.companionBinaries.length} companion native helper binaries: ${unpackRes.companionBinaries.map((c: any) => c.relativePath).join(', ')}.`
           );
         }
+        await dbJob.save();
+      } else if (unpackRes?.primaryBinary?.detectedFormat === 'linux_elf') {
+        overrideAdapterId = 'linux-analysis-adapter';
+        dbJob.logs.push(
+          `[${new Date().toISOString()}] Unwrapped application binary is a Linux ELF executable (${unpackRes.primaryBinary.relativePath}). Routing to Linux analysis adapter.`
+        );
         await dbJob.save();
       } else if (
         artifact.detectedFormat === 'windows_pe' ||
@@ -455,6 +505,107 @@ export class AnalysisProcessor extends WorkerHost {
         } catch {}
       }
     }
+  }
+
+  /**
+   * Run AI enrichment for a blueprint as a separate background job.
+   * This allows the main blueprint generation to complete quickly while
+   * AI enrichment runs asynchronously without blocking the worker.
+   */
+  async runBlueprintEnrichment(
+    bullJob: Job<any, any, string>,
+    dbJob: AnalysisJobDocument
+  ): Promise<any> {
+    const { jobId, projectId, ownerId, payload, correlationId } = bullJob.data;
+    const { blueprintId, targetStack, generationOptions } = payload || {};
+
+    return runWithCorrelationId(correlationId || jobId, async () => {
+      this.logger.log(`Running AI enrichment for blueprint ${blueprintId} (job ${jobId})`);
+
+      const freshJob = await this.jobModel.findOne({ jobId, projectId }).exec();
+      if (!freshJob) {
+        throw new Error(`Enrichment job ${jobId} not found in database`);
+      }
+
+      if (freshJob.status === 'canceled') {
+        this.logger.warn(`Enrichment job ${jobId} was canceled before processing started.`);
+        return { canceled: true };
+      }
+
+      freshJob.status = 'running';
+      freshJob.stage = 'ai_enrichment';
+      freshJob.progressPercent = 10;
+      freshJob.currentMilestone = 'Starting AI enrichment of blueprint';
+      freshJob.logs.push(`[${new Date().toISOString()}] AI enrichment job started for blueprint: ${blueprintId}`);
+      await freshJob.save();
+
+      try {
+        // Get the blueprint to enrich
+        const blueprintDoc = await this.blueprintService.getBlueprint(ownerId, projectId, blueprintId);
+
+        freshJob.progressPercent = 30;
+        freshJob.currentMilestone = 'Running AI enrichment (gap resolution, capability induction, architecture docs)';
+        freshJob.logs.push(`[${new Date().toISOString()}] Enriching blueprint with AI provider`);
+        await freshJob.save();
+
+        // Run AI enrichment
+        const enrichedBlueprint = await this.blueprintService.enrichBlueprint(
+          ownerId,
+          projectId,
+          blueprintId,
+          targetStack
+        );
+
+        freshJob.progressPercent = 90;
+        freshJob.currentMilestone = 'Saving enriched blueprint';
+        freshJob.logs.push(`[${new Date().toISOString()}] AI enrichment completed, saving blueprint revision`);
+        await freshJob.save();
+
+        freshJob.stage = 'completed';
+        freshJob.status = 'completed';
+        freshJob.progressPercent = 100;
+        freshJob.currentMilestone = `AI enrichment complete for blueprint: ${blueprintId}`;
+        freshJob.resultRef = blueprintId;
+        freshJob.logs.push(`[${new Date().toISOString()}] AI enrichment finished successfully`);
+        await freshJob.save();
+
+        return {
+          status: 'completed',
+          jobId,
+          blueprintId,
+          enriched: true
+        };
+      } catch (err: any) {
+        if (err.message === 'JOB_CANCELED') {
+          this.logger.warn(`Enrichment job ${jobId} aborted due to cancellation request.`);
+          return { status: 'canceled' };
+        }
+
+        const maxAttempts = bullJob.opts?.attempts ?? 1;
+        const isFinalAttempt = (bullJob.attemptsMade || 0) >= maxAttempts - 1;
+
+        if (isFinalAttempt) {
+          this.logger.error(`Enrichment job ${jobId} execution permanently failed: ${err.message}`, err.stack);
+          freshJob.status = 'failed';
+          freshJob.errorCode = 'ENRICHMENT_FAILED';
+          freshJob.errorSummary = err.message || 'AI enrichment failed';
+          freshJob.logs.push(`[${new Date().toISOString()}] PERMANENT FAILURE: ${err.message}`);
+          await freshJob.save();
+        } else {
+          this.logger.warn(
+            `Enrichment job ${jobId} attempt ${(bullJob.attemptsMade || 0) + 1}/${maxAttempts} failed: ${err.message}. Retrying...`
+          );
+          freshJob.status = 'queued';
+          freshJob.errorCode = 'ATTEMPT_FAILED';
+          freshJob.errorSummary = `Attempt ${(bullJob.attemptsMade || 0) + 1} failed: ${err.message}`;
+          freshJob.logs.push(
+            `[${new Date().toISOString()}] Attempt ${(bullJob.attemptsMade || 0) + 1}/${maxAttempts} failed: ${err.message}. Retrying...`
+          );
+          await freshJob.save();
+        }
+        throw err;
+      }
+    });
   }
 
   private async checkCancellation(jobId: string): Promise<void> {

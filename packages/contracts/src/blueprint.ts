@@ -380,7 +380,14 @@ export const BlueprintSchema = z.object({
     architectureDiagram: z.string().optional(),
     databaseDDL: z.string().optional(),
     firstPromptInstructions: z.string().optional(),
-    resolvedGapsDoc: z.string().optional()
+    resolvedGapsDoc: z.string().optional(),
+    domain: z.string().optional(),
+    capabilities: z.array(z.record(z.unknown())).optional(),
+    stagedDocuments: z.array(z.object({
+      path: z.string(),
+      title: z.string(),
+      content: z.string()
+    })).optional()
   }).optional()
 }).superRefine((data, ctx) => {
   const taskMap = new Map<string, string[]>();

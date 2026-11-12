@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException, Inject, OnModuleInit } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, Inject, Optional, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { BlueprintExportModel, BlueprintExportDocument } from './schemas/blueprint-export.schema.js';
@@ -8,6 +8,7 @@ import { BlueprintService, GenerateBlueprintDto } from './blueprint.service.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { AnalysisService } from '../analysis/analysis.service.js';
 import { SourcesService } from '../sources/sources.service.js';
+import { AIService } from '../ai/ai.service.js';
 import { Blueprint, DevelopmentTask, QualityReport } from '@reforge/contracts';
 import { renderAllDocuments } from '@reforge/docs-renderer';
 import * as crypto from 'node:crypto';
@@ -61,7 +62,9 @@ export class BlueprintExportService implements OnModuleInit {
     @Inject(AnalysisService)
     private readonly analysisService: AnalysisService,
     @Inject(SourcesService)
-    private readonly sourcesService: SourcesService
+    private readonly sourcesService: SourcesService,
+    @Optional() @Inject(AIService)
+    private readonly aiService?: AIService
   ) {
     this.exportsDir = path.resolve(getProjectRoot(), 'storage', 'exports');
     if (!fs.existsSync(this.exportsDir)) {
@@ -191,8 +194,46 @@ private async processExport(
       // Convert blueprint document to Blueprint type
       const blueprint: Blueprint = this.blueprintDocToBlueprint(blueprintDoc);
 
-      // Render all documents
+      // Render all documents via deterministic docs-renderer
       const documents = await renderAllDocuments(blueprint);
+
+      // Subphase 12.6.5: If AI staged docs are cached on the blueprint, overlay them directly.
+      // Otherwise, if AI is available and enabled on this blueprint, generate and overlay them.
+      const cachedStagedDocs = (blueprintDoc as any).aiEnrichment?.stagedDocuments || blueprint.aiEnrichment?.stagedDocuments;
+      if (Array.isArray(cachedStagedDocs) && cachedStagedDocs.length > 0) {
+        for (const staged of cachedStagedDocs) {
+          if (!staged.path || !staged.content) continue;
+          const targetIdx = documents.findIndex((d) => d.path === staged.path);
+          if (targetIdx !== -1) {
+            documents[targetIdx] = { path: staged.path, content: staged.content };
+          } else {
+            documents.push({ path: staged.path, content: staged.content });
+          }
+        }
+      } else {
+        const enableAI = Boolean(
+          this.aiService &&
+          this.aiService.isAvailable() &&
+          blueprint.aiEnrichment?.status !== 'disabled'
+        );
+
+        if (enableAI && this.aiService) {
+          try {
+            const stagedDocs = await this.aiService.generateStagedDocumentation(blueprint, { enableAI: true });
+            for (const staged of stagedDocs) {
+              const targetIdx = documents.findIndex((d) => d.path === staged.path);
+              if (targetIdx !== -1) {
+                documents[targetIdx] = { path: staged.path, content: staged.content };
+              } else {
+                documents.push({ path: staged.path, content: staged.content });
+              }
+            }
+          } catch (aiErr: any) {
+            // Gracefully fallback to deterministic documents
+            console.warn(`[BlueprintExportService] Staged AI doc generation skipped: ${aiErr?.message}`);
+          }
+        }
+      }
 
       // Create export directory
       if (!fs.existsSync(exportPath)) {

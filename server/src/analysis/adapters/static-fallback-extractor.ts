@@ -1080,3 +1080,145 @@ export async function extractAppleFallback(
 
   return buildRawEvidenceBundle(nodes, { path: sourceFilename, format: 'macos_dmg' });
 }
+
+/**
+ * Extracts Linux ELF binary metadata (sections, dynamic library dependencies, symbols, strings)
+ * using binutils (readelf, nm, strings) with pure buffer parsing fallbacks.
+ */
+export async function extractElfFallback(
+  elfPath: string,
+  sha256: string,
+  sourceFilename = 'app.elf'
+): Promise<any> {
+  const nodes: StaticFallbackNode[] = [];
+  const buf = fs.readFileSync(elfPath);
+
+  // Basic ELF Header verification (0x7f, 'E', 'L', 'F')
+  const isElf = buf.length >= 4 && buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46;
+  if (!isElf) {
+    throw new Error(`File is not an ELF binary: ${elfPath}`);
+  }
+
+  const is64 = buf[4] === 2;
+  const isLittle = buf[5] === 1;
+
+  // 1. Root binary node
+  nodes.push(
+    buildFallbackNode({
+      kind: 'elf-header',
+      label: `ELF Executable: ${sourceFilename}`,
+      properties: {
+        architecture: is64 ? 'x86_64' : 'x86',
+        endianness: isLittle ? 'little' : 'big',
+        fileName: path.basename(sourceFilename)
+      },
+      filePath: sourceFilename,
+      sha256
+    })
+  );
+
+  // 2. Sections via readelf -S --wide
+  try {
+    const resSec = spawnSync('readelf', ['-S', '--wide', elfPath], { encoding: 'utf8', timeout: 5000 });
+    if (resSec.status === 0 && resSec.stdout) {
+      for (const line of resSec.stdout.split('\n')) {
+        const parts = line.trim().split(/\s+/);
+        if (parts.length >= 3 && parts[0].startsWith('[') && parts[0].endsWith(']')) {
+          const secName = parts[1];
+          if (secName.startsWith('.')) {
+            nodes.push(
+              buildFallbackNode({
+                kind: 'elf-section',
+                label: `ELF Section: ${secName}`,
+                properties: { name: secName, type: parts[2] || 'PROGBITS' },
+                filePath: sourceFilename,
+                sha256
+              })
+            );
+          }
+        }
+      }
+    }
+  } catch {}
+
+  // 3. Dynamic Shared Libraries via readelf -d
+  try {
+    const resDyn = spawnSync('readelf', ['-d', elfPath], { encoding: 'utf8', timeout: 5000 });
+    if (resDyn.status === 0 && resDyn.stdout) {
+      for (const line of resDyn.stdout.split('\n')) {
+        if (line.includes('(NEEDED)') && line.includes('Shared library:')) {
+          const match = line.match(/Shared library:\s*\[([^\]]+)\]/);
+          if (match) {
+            const libName = match[1];
+            nodes.push(
+              buildFallbackNode({
+                kind: 'elf-dependency',
+                label: `Shared Library: ${libName}`,
+                properties: { name: libName },
+                filePath: sourceFilename,
+                sha256
+              })
+            );
+          }
+        }
+      }
+    }
+  } catch {}
+
+  // 4. Demangled dynamic symbols via nm -D -C
+  try {
+    const resNm = spawnSync('nm', ['-D', '-C', elfPath], { encoding: 'utf8', timeout: 5000 });
+    if (resNm.status === 0 && resNm.stdout) {
+      const symLines = resNm.stdout.split('\n');
+      let count = 0;
+      for (const line of symLines) {
+        if (count >= 50) break;
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('w ') || trimmed.startsWith('U ')) continue;
+        const parts = trimmed.split(' ', 2);
+        if (parts.length === 3) {
+          const symName = parts[2];
+          if (!symName.startsWith('_') && symName.includes('(')) {
+            nodes.push(
+              buildFallbackNode({
+                kind: 'demangled-symbol',
+                label: `Symbol: ${symName}`,
+                properties: { name: symName, type: parts[1] },
+                filePath: sourceFilename,
+                sha256
+              })
+            );
+            count++;
+          }
+        }
+      }
+    }
+  } catch {}
+
+  // 5. Meaningful strings (audio/dsp/device/stream) via strings
+  try {
+    const resStr = spawnSync('strings', [elfPath], { encoding: 'utf8', timeout: 5000 });
+    if (resStr.status === 0 && resStr.stdout) {
+      const keywords = ['audio', 'voice', 'device', 'stream', 'dsp', 'alsa', 'pulse', 'filter'];
+      const stringMatches = resStr.stdout
+        .split('\n')
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 4 && s.length <= 80 && keywords.some((k) => s.toLowerCase().includes(k)))
+        .slice(0, 30);
+
+      for (const strVal of stringMatches) {
+        nodes.push(
+          buildFallbackNode({
+            kind: 'string-literal',
+            label: `String: ${strVal}`,
+            properties: { value: strVal },
+            filePath: sourceFilename,
+            sha256
+          })
+        );
+      }
+    }
+  } catch {}
+
+  return buildRawEvidenceBundle(nodes, { path: sourceFilename, format: 'linux_elf' });
+}
