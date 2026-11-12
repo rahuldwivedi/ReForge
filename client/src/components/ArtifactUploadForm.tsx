@@ -1,5 +1,13 @@
 import { useState } from 'react';
 import { api, type SourceArtifact, type AnalysisJob } from '../services/api.ts';
+import { CustomSelect, type SelectOption } from './CustomSelect.tsx';
+
+const UPLOAD_PURPOSE_OPTIONS: SelectOption[] = [
+  { value: 'authorized_modernization', label: 'Authorized Modernization & Architecture Blueprinting' },
+  { value: 'interoperability', label: 'Interoperability & Integration Analysis' },
+  { value: 'security_audit', label: 'Internal Security & Vulnerability Audit' },
+  { value: 'educational_study', label: 'Authorized Educational / Research Study' }
+];
 
 export interface ArtifactUploadFormProps {
   token: string;
@@ -163,16 +171,11 @@ export function ArtifactUploadForm({ token, projectId, onUploadSuccess, onCancel
 
         <div className="form-group">
           <label>Intended Analysis Purpose</label>
-          <select
-            className="form-control"
+          <CustomSelect
             value={intendedPurpose}
-            onChange={(e) => setIntendedPurpose(e.target.value)}
-          >
-            <option value="authorized_modernization">Authorized Modernization & Architecture Blueprinting</option>
-            <option value="interoperability">Interoperability & Integration Analysis</option>
-            <option value="security_audit">Internal Security & Vulnerability Audit</option>
-            <option value="educational_study">Authorized Educational / Research Study</option>
-          </select>
+            onChange={setIntendedPurpose}
+            options={UPLOAD_PURPOSE_OPTIONS}
+          />
         </div>
 
         <div style={{

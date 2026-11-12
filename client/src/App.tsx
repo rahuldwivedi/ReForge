@@ -7,6 +7,14 @@ import { BlueprintDashboard } from './components/BlueprintDashboard.tsx';
 import { NotificationCenter } from './components/NotificationCenter.tsx';
 import { ConfirmationModal } from './components/ConfirmationModal.tsx';
 import { LandingPage } from './components/LandingPage.tsx';
+import { CustomSelect, type SelectOption } from './components/CustomSelect.tsx';
+
+const INTENDED_PURPOSE_OPTIONS: SelectOption[] = [
+  { value: 'authorized modernization', label: 'Authorized Modernization' },
+  { value: 'interoperability', label: 'Interoperability' },
+  { value: 'security audit', label: 'Security Audit' },
+  { value: 'educational study', label: 'Educational Study' }
+];
 
 export function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem('reforge_token'));
@@ -895,16 +903,11 @@ export function App() {
                 </div>
                 <div className="form-group">
                   <label>Intended Analysis Purpose</label>
-                  <select
-                    className="form-control"
+                  <CustomSelect
                     value={newProjectIntent}
-                    onChange={(e) => setNewProjectIntent(e.target.value)}
-                  >
-                    <option value="authorized modernization">Authorized Modernization</option>
-                    <option value="interoperability">Interoperability</option>
-                    <option value="security audit">Security Audit</option>
-                    <option value="educational study">Educational Study</option>
-                  </select>
+                    onChange={setNewProjectIntent}
+                    options={INTENDED_PURPOSE_OPTIONS}
+                  />
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }}>
                   <button

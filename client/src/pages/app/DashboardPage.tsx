@@ -2,6 +2,14 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useProjects } from '../../context/ProjectContext.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
+import { CustomSelect, type SelectOption } from '../../components/CustomSelect.tsx';
+
+const INTENDED_PURPOSE_OPTIONS: SelectOption[] = [
+  { value: 'authorized modernization', label: 'Authorized Modernization' },
+  { value: 'interoperability', label: 'Interoperability' },
+  { value: 'security audit', label: 'Security Audit' },
+  { value: 'educational study', label: 'Educational Study' }
+];
 
 export const DashboardPage: React.FC = () => {
   const { projects, loading, createProject, setSelectedProject } = useProjects();
@@ -242,16 +250,12 @@ export const DashboardPage: React.FC = () => {
                 <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
                   Intended Analysis Purpose
                 </label>
-                <select
-                  className="form-control"
+                <CustomSelect
+                  id="intended-purpose"
                   value={newProjectIntent}
-                  onChange={(e) => setNewProjectIntent(e.target.value)}
-                >
-                  <option value="authorized modernization">Authorized Modernization</option>
-                  <option value="interoperability">Interoperability</option>
-                  <option value="security audit">Security Audit</option>
-                  <option value="educational study">Educational Study</option>
-                </select>
+                  onChange={setNewProjectIntent}
+                  options={INTENDED_PURPOSE_OPTIONS}
+                />
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
