@@ -46,6 +46,15 @@ describe('AnalysisAdapterRegistry', () => {
     expect(registry.findAdapterForFormat('format-c')).toBeUndefined();
   });
 
+  it('uses the format-specific adapter instead of registration order', () => {
+    const electron = { ...mockAdapter1, id: 'electron-analysis-adapter', supports: vi.fn(() => true) };
+    const source = { ...mockAdapter2, id: 'source-analysis-adapter', supports: vi.fn(() => true) };
+    registry.register(electron);
+    registry.register(source);
+
+    expect(registry.findAdapterForFormat('zip_archive')).toBe(source);
+  });
+
   it('returns all registered adapters', () => {
     registry.register(mockAdapter1);
     registry.register(mockAdapter2);

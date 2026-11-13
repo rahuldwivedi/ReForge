@@ -54,6 +54,26 @@ export class AnalysisAdapterRegistry {
   }
 
   findAdapterForFormat(format: string): AnalysisAdapter | undefined {
+    // Multiple adapters may understand a container format.  Dispatch must be
+    // deterministic and format-specific rather than an accident of provider
+    // registration order.
+    const preferredAdapterByFormat: Record<string, string> = {
+      zip_archive: 'source-analysis-adapter',
+      tar_archive: 'source-analysis-adapter',
+      windows_pe: 'windows-analysis-adapter',
+      debian_package: 'linux-analysis-adapter',
+      linux_elf: 'linux-analysis-adapter',
+      macos_dmg: 'apple-analysis-adapter',
+      macos_app_bundle: 'apple-analysis-adapter'
+    };
+    const preferredId = preferredAdapterByFormat[format];
+    if (preferredId) {
+      const preferred = this.adapters.get(preferredId);
+      if (preferred?.supports({ kind: format, detectedType: format })) {
+        return preferred;
+      }
+    }
+
     for (const adapter of this.adapters.values()) {
       if (adapter.supports({ kind: format, detectedType: format })) {
         return adapter;

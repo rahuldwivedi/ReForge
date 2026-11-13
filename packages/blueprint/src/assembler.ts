@@ -105,7 +105,9 @@ function classifyProjectDomain(
   }
   
   if (artifactKind === 'java_jar') {
-    return 'desktop_utility';
+    // A JAR is a packaging format, not evidence of a desktop utility.  Keep
+    // it generic until reviewed findings establish a domain.
+    return 'generic';
   }
 
   if (artifactKind === 'electron_asar') {

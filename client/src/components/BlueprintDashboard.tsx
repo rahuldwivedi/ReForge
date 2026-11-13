@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { api, BlueprintSummary, BlueprintDetail, BlueprintValidation, GenerateBlueprintDto, BlueprintExport, ProgressTracker, ProgressTask, Capabilities } from '../services/api';
+import { api, BlueprintSummary, BlueprintDetail, BlueprintValidation, GenerateBlueprintDto, BlueprintExport, ProgressTracker, ProgressTask } from '../services/api';
 import { MarkdownViewer } from './MarkdownViewer';
 import { ConfirmationModal } from './ConfirmationModal';
 
@@ -87,8 +87,9 @@ function getProposedStack(format: string): { frontend: string; backend: string; 
 const GenerationEngineSelector: React.FC<{
   name: string;
   enableAI: boolean;
+  consent: { externalLlmEnabled: boolean; consentGrantedAt: string; allowedProviders: string[]; redactionRulesAcknowledged: boolean };
   onChange: (opts: { enableAI: boolean; deterministic: boolean; aiProvider: string | null; consent?: any }) => void;
-}> = ({ name, enableAI, onChange }) => (
+}> = ({ name, enableAI, consent, onChange }) => (
   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
     <label style={{
       display: 'flex',
@@ -110,7 +111,7 @@ const GenerationEngineSelector: React.FC<{
           enableAI: true,
           deterministic: false,
           aiProvider: 'external',
-          consent: getAIConsent()
+          consent
         })}
       />
       <div>
@@ -175,12 +176,13 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [enrichingRetry, setEnrichingRetry] = useState(false);
-  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
+  const [aiConsentAcknowledged, setAiConsentAcknowledged] = useState(false);
+  const [aiConsentValidationAttempted, setAiConsentValidationAttempted] = useState(false);
   const getAIConsent = () => ({
-    externalLlmEnabled: true,
+    externalLlmEnabled: aiConsentAcknowledged,
     consentGrantedAt: new Date().toISOString(),
     allowedProviders: ['openai-compatible'],
-    redactionRulesAcknowledged: true,
+    redactionRulesAcknowledged: aiConsentAcknowledged,
   });
   const [generateForm, setGenerateForm] = useState<GenerateBlueprintDto>({
     sourceArtifactId: '',
@@ -197,6 +199,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
       }
     }
   });
+  const requiresAIConsent = generateForm.generationOptions?.enableAI === true && !aiConsentAcknowledged;
   const [sourceArtifacts, setSourceArtifacts] = useState<Array<{ _id: string; originalFilename: string; detectedFormat: string }>>([]);
   const [findings, setFindings] = useState<Array<{ findingId: string; title: string; reviewStatus: string }>>([]);
   const [showGenerateModal, setShowGenerateModal] = useState(initialShowGenerateModal ?? false);
@@ -219,27 +222,17 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
 
   useEffect(() => {
     api.getCapabilities()
-      .then(caps => {
-        setCapabilities(caps);
-        if (caps.aiProvider?.available) {
-          setGenerateForm(prev => ({
-            ...prev,
-            generationOptions: {
-              enableAI: true,
-              deterministic: false,
-              aiProvider: 'external',
-              consent: getAIConsent()
-            }
-          }));
-        } else {
-          setGenerateForm(prev => ({
-            ...prev,
-            generationOptions: {
-              enableAI: false,
-              deterministic: true
-            }
-          }));
-        }
+      .then(() => {
+        // Availability is not consent.  AI remains opt-in for each session.
+        setGenerateForm(prev => ({
+          ...prev,
+          generationOptions: {
+            enableAI: false,
+            deterministic: true,
+            aiProvider: null,
+            consent: { ...prev.generationOptions?.consent, externalLlmEnabled: false, redactionRulesAcknowledged: false }
+          }
+        }));
       })
       .catch(() => {});
   }, []);
@@ -453,9 +446,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
           setGenerating(false);
           setActiveJobId(null);
           handleCloseModal();
-          const defaultGenOptions = capabilities?.aiProvider?.available
-            ? { enableAI: true, deterministic: false, aiProvider: 'external' as const, consent: getAIConsent() }
-            : { enableAI: false, deterministic: true };
+          const defaultGenOptions = { enableAI: false, deterministic: true, aiProvider: null };
           setGenerateForm({ sourceArtifactId: '', reviewedFindingIds: [], generationOptions: defaultGenOptions });
           const bpList = await loadBlueprints();
           if (job.resultRef) {
@@ -508,21 +499,35 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (requiresAIConsent) {
+      setAiConsentValidationAttempted(true);
+      return;
+    }
     setGenerating(true);
     setError(null);
     setJobProgress(5);
     setJobStage('preflight');
     setJobMilestone('Initiating blueprint generation job...');
     try {
-      const res = await api.generateBlueprint(token, projectId, generateForm);
+      // The radio selection captures the consent state at selection time.  Use
+      // the current acknowledgement at submission time so checking the notice
+      // immediately before Generate cannot submit a stale false consent.
+      const requestDto: GenerateBlueprintDto = generateForm.generationOptions?.enableAI
+        ? {
+            ...generateForm,
+            generationOptions: {
+              ...generateForm.generationOptions,
+              consent: getAIConsent()
+            }
+          }
+        : generateForm;
+      const res = await api.generateBlueprint(token, projectId, requestDto);
       if (res.jobId) {
         startJobPolling(res.jobId);
       } else {
         setGenerating(false);
         handleCloseModal();
-        const defaultGenOptions = capabilities?.aiProvider?.available
-          ? { enableAI: true, deterministic: false, aiProvider: 'external' as const, consent: getAIConsent() }
-          : { enableAI: false, deterministic: true };
+        const defaultGenOptions = { enableAI: false, deterministic: true, aiProvider: null };
         setGenerateForm({ sourceArtifactId: '', reviewedFindingIds: [], generationOptions: defaultGenOptions });
         await loadBlueprints();
       }
@@ -1112,8 +1117,28 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                   <GenerationEngineSelector
                     name="genEngine1"
                     enableAI={generateForm.generationOptions?.enableAI === true}
-                    onChange={opts => setGenerateForm({ ...generateForm, generationOptions: opts })}
+                    consent={getAIConsent()}
+                    onChange={opts => { setAiConsentValidationAttempted(false); setGenerateForm({ ...generateForm, generationOptions: opts }); }}
                   />
+                  {generateForm.generationOptions?.enableAI && (
+                    <>
+                      <label style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        <input
+                          type="checkbox"
+                          checked={aiConsentAcknowledged}
+                          aria-invalid={requiresAIConsent && aiConsentValidationAttempted}
+                          aria-describedby="ai-consent-guidance"
+                          onChange={e => { setAiConsentAcknowledged(e.target.checked); setAiConsentValidationAttempted(false); setError(null); }}
+                        />
+                        I understand selected reverse-engineering context may be sent to the configured external LLM, and redaction is applied before transmission.
+                      </label>
+                      {requiresAIConsent && aiConsentValidationAttempted && (
+                        <div id="ai-consent-guidance" role="alert" style={{ marginTop: '0.625rem', padding: '0.625rem 0.75rem', borderRadius: '6px', fontSize: '0.75rem', color: '#fca5a5', backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.45)' }}>
+                          Please acknowledge the external LLM data-sharing and redaction terms before generating an AI-enriched blueprint.
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
                 {generating && (
                   <div style={{
@@ -2255,8 +2280,28 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                 <GenerationEngineSelector
                   name="genEngine2"
                   enableAI={generateForm.generationOptions?.enableAI === true}
-                  onChange={opts => setGenerateForm({ ...generateForm, generationOptions: opts })}
+                  consent={getAIConsent()}
+                  onChange={opts => { setAiConsentValidationAttempted(false); setGenerateForm({ ...generateForm, generationOptions: opts }); }}
                 />
+                {generateForm.generationOptions?.enableAI && (
+                  <>
+                    <label style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                      <input
+                        type="checkbox"
+                        checked={aiConsentAcknowledged}
+                        aria-invalid={requiresAIConsent && aiConsentValidationAttempted}
+                        aria-describedby="ai-consent-guidance-secondary"
+                        onChange={e => { setAiConsentAcknowledged(e.target.checked); setAiConsentValidationAttempted(false); setError(null); }}
+                      />
+                      I understand selected reverse-engineering context may be sent to the configured external LLM, and redaction is applied before transmission.
+                    </label>
+                    {requiresAIConsent && aiConsentValidationAttempted && (
+                      <div id="ai-consent-guidance-secondary" role="alert" style={{ marginTop: '0.625rem', padding: '0.625rem 0.75rem', borderRadius: '6px', fontSize: '0.75rem', color: '#fca5a5', backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.45)' }}>
+                        Please acknowledge the external LLM data-sharing and redaction terms before generating an AI-enriched blueprint.
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
               {generating && (
                 <div style={{

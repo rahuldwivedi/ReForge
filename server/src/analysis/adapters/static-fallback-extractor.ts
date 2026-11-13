@@ -49,7 +49,11 @@ export function buildFallbackNode(opts: {
         properties: opts.properties,
         limitations,
         evidence: {
-          state: opts.state || 'observed',
+          // Archive names and headers can be read directly, but the semantic
+          // node we derive from them (for example, a REST endpoint inferred
+          // from a class name) is not byte-code-level proof.  Callers that
+          // have direct provenance must opt in to `observed` explicitly.
+          state: opts.state || 'inferred',
           location: {
             value: {
               source: opts.filePath || 'manifest',

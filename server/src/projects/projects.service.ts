@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { Connection, Model, Types } from 'mongoose';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getProjectRoot } from '../jobs/redis-connection.js';
@@ -47,7 +47,8 @@ export class ProjectsService {
     @Optional() @InjectModel(AnalysisJobModel.name) private jobModel?: Model<AnalysisJobDocument>,
     @Optional() @InjectModel(BlueprintModel.name) private blueprintModel?: Model<BlueprintDocument>,
     @Optional() @InjectModel(BlueprintExportModel.name) private exportModel?: Model<BlueprintExportDocument>,
-    @Optional() @InjectModel(ProgressTrackerModel.name) private trackerModel?: Model<ProgressTrackerDocument>
+    @Optional() @InjectModel(ProgressTrackerModel.name) private trackerModel?: Model<ProgressTrackerDocument>,
+    @Optional() @InjectConnection() private readonly connection?: Connection
   ) {}
 
   private slugify(name: string): string {
@@ -60,6 +61,9 @@ export class ProjectsService {
   }
 
   async create(ownerId: string, dto: CreateProjectDto): Promise<ProjectDocument> {
+    if (!dto || typeof dto.name !== 'string' || typeof dto.intendedUse !== 'string') {
+      throw new BadRequestException('name and intendedUse must be non-empty strings');
+    }
     const slug = this.slugify(dto.name);
     if (!slug) {
       throw new ConflictException('Invalid project name: unable to generate slug');
@@ -205,7 +209,12 @@ export class ProjectsService {
     const idStr = project._id.toString();
     const targetProjectIds = [idStr, projectId];
 
-    // Clean up physical files (artifacts, evidence JSON, exports) before deleting DB records (DATA-04)
+    // Resolve file targets before the transaction, but never remove them until
+    // the database cascade has committed.  This prevents a transient database
+    // failure from irreversibly orphaning a user's uploaded artifact.
+    const artifactPaths: string[] = [];
+    const evidencePaths: string[] = [];
+    let exportsToClean: any[] = [];
     try {
       if (this.artifactModel && typeof this.artifactModel.find === 'function') {
         const artifacts = await this.artifactModel.find({ projectId: { $in: targetProjectIds } }).exec();
@@ -217,7 +226,7 @@ export class ProjectsService {
               status: { $ne: 'deleted' }
             }).exec();
             if (otherRefs === 0) {
-              try { fs.unlinkSync(art.storagePath); } catch {}
+              artifactPaths.push(art.storagePath);
             }
           }
         }
@@ -229,31 +238,55 @@ export class ProjectsService {
           for (const candidate of [`${j.jobId}.json`, `${j.jobId}-companion.json`]) {
             const evPath = path.join(evidenceDir, candidate);
             if (fs.existsSync(evPath)) {
-              try { fs.unlinkSync(evPath); } catch {}
+              evidencePaths.push(evPath);
             }
           }
         }
       }
       if (this.exportModel && typeof this.exportModel.find === 'function') {
-        const exports = await this.exportModel.find({ projectId: { $in: targetProjectIds } }).exec();
-        const exportsDir = path.resolve(getProjectRoot(), 'storage', 'exports');
-        cleanupExportFiles(exports, exportsDir);
+        exportsToClean = await this.exportModel.find({ projectId: { $in: targetProjectIds } }).exec();
       }
     } catch {
-      // Best-effort file cleanup; proceed with DB cascade
+      // File metadata is best-effort; the database cascade below remains the
+      // source of truth and is atomic where transactions are available.
     }
 
-    // Cascade delete all associated DB resources first, then project document
-    await Promise.all([
-      this.artifactModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
-      this.findingModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
-      this.evidenceModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
-      this.jobModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
-      this.blueprintModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
-      this.exportModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
-      this.trackerModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.()
-    ]);
+    const cascade = async (session?: any) => {
+      const runDelete = (model: any, filter: any) => {
+        if (!model) return undefined;
+        const query = model.deleteMany(filter);
+        if (!query) return undefined;
+        return session ? query.session(session).exec() : query.exec();
+      };
+      await Promise.all([
+        runDelete(this.artifactModel, { projectId: { $in: targetProjectIds } }),
+        runDelete(this.findingModel, { projectId: { $in: targetProjectIds } }),
+        runDelete(this.evidenceModel, { projectId: { $in: targetProjectIds } }),
+        runDelete(this.jobModel, { projectId: { $in: targetProjectIds } }),
+        runDelete(this.blueprintModel, { projectId: { $in: targetProjectIds } }),
+        runDelete(this.exportModel, { projectId: { $in: targetProjectIds } }),
+        runDelete(this.trackerModel, { projectId: { $in: targetProjectIds } })
+      ]);
+      const projectDelete = this.projectModel.deleteOne({ _id: project._id, ownerId: new Types.ObjectId(ownerId) });
+      await (session ? projectDelete.session(session).exec() : projectDelete.exec());
+    };
 
-    await this.projectModel.deleteOne({ _id: project._id, ownerId: new Types.ObjectId(ownerId) }).exec();
+    if (this.connection) {
+      const session = await this.connection.startSession();
+      try {
+        await session.withTransaction(() => cascade(session));
+      } finally {
+        await session.endSession();
+      }
+    } else {
+      await cascade();
+    }
+
+    for (const filePath of [...artifactPaths, ...evidencePaths]) {
+      try { fs.unlinkSync(filePath); } catch {}
+    }
+    if (exportsToClean.length > 0) {
+      cleanupExportFiles(exportsToClean, path.resolve(getProjectRoot(), 'storage', 'exports'));
+    }
   }
 }

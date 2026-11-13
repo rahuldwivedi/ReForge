@@ -15,6 +15,7 @@ import { StructuredLogger } from './observability/structured-logger.service.js';
 import { CorrelationIdMiddleware } from './observability/correlation-id.middleware.js';
 import { HealthService } from './health/health.service.js';
 import { MongooseExceptionFilter } from './common/mongoose-exception.filter.js';
+import { ObjectIdParamPipe } from './common/object-id.pipe.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
@@ -26,6 +27,7 @@ async function bootstrap() {
   app.use(new CorrelationIdMiddleware().use);
 
   app.useGlobalFilters(new MongooseExceptionFilter());
+  app.useGlobalPipes(new ObjectIdParamPipe());
   app.setGlobalPrefix('api/v1');
   app.enableCors({
     origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
