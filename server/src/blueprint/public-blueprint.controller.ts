@@ -227,9 +227,11 @@ export class PublicBlueprintController {
       return res.download(existingExport.storagePath, filename);
     }
 
-    // 2. Generate blueprint ZIP package dynamically on-the-fly
+    // 2. Generate blueprint ZIP package dynamically in an isolated per-request temp dir (REL-01)
     const docs = await this.renderBlueprintDocs(blueprintDoc);
-    const tempZipPath = path.join(this.exportsDir, `public-${projIdStr}-${blueprintDoc.blueprintId}.zip`);
+    const os = await import('node:os');
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reforge-pub-'));
+    const tempZipPath = path.join(tempDir, `${blueprintDoc.blueprintId}.zip`);
 
     const writer = new ZipWriter();
     const output = fs.createWriteStream(tempZipPath);
@@ -273,11 +275,15 @@ export class PublicBlueprintController {
       await writer.finalize();
       await pipelinePromise;
 
-      return res.download(tempZipPath, filename);
+      return res.download(tempZipPath, filename, () => {
+        if (fs.existsSync(tempDir)) {
+          fs.rmSync(tempDir, { recursive: true, force: true });
+        }
+      });
     } catch (err) {
       await writer.finalize().catch(() => {});
-      if (fs.existsSync(tempZipPath)) {
-        fs.unlinkSync(tempZipPath);
+      if (fs.existsSync(tempDir)) {
+        fs.rmSync(tempDir, { recursive: true, force: true });
       }
       throw err;
     }

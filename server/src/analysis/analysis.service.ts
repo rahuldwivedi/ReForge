@@ -15,6 +15,8 @@ import { getProjectRoot } from '../jobs/redis-connection.js';
 
 @Injectable()
 export class AnalysisService {
+  private preflightCache: { data: Map<string, any>; expiresAt: number } | null = null;
+
   constructor(
     @InjectModel(EvidenceRecordModel.name)
     private readonly evidenceModel: Model<EvidenceRecordDocument>,
@@ -36,7 +38,12 @@ export class AnalysisService {
     sourceArtifactId: string,
     jobId: string,
     signal?: AbortSignal,
-    options?: { overrideAdapterId?: string; overrideSafePath?: string }
+    options?: {
+      overrideAdapterId?: string;
+      overrideSafePath?: string;
+      idNamespace?: string;
+      replaceArtifactRecords?: boolean;
+    }
   ) {
     const artifact = await this.sourcesService.findById(ownerId, projectId, sourceArtifactId);
     const safePath = options?.overrideSafePath || this.sourcesService.getStoragePath(artifact);
@@ -64,35 +71,50 @@ export class AnalysisService {
     // Parse raw evidence bundle
     const rawBundle = JSON.parse(fs.readFileSync(analysisResult.rawEvidenceFile, 'utf8'));
 
-    // Normalize evidence and findings
-    const normalized = normalizeReaEvidence(rawBundle, sourceArtifactId);
+    // Normalize evidence and findings with artifact/pass namespacing
+    const normalized = normalizeReaEvidence(
+      rawBundle,
+      sourceArtifactId,
+      artifact.detectedFormat,
+      options?.idNamespace || 'primary'
+    );
+
+    // Replace previous records for this artifact on primary runs so stale findings and old review decisions do not carry over
+    if (options?.replaceArtifactRecords !== false) {
+      await this.evidenceModel.deleteMany({ projectId, sourceArtifactId });
+      await this.findingModel.deleteMany({ projectId, sourceArtifactId });
+    }
 
     // Save evidence records
-    for (const ev of normalized.evidenceRecords) {
-      await this.evidenceModel.updateOne(
-        { projectId, evidenceId: ev.evidenceId },
-        {
-          $set: {
-            ...ev,
-            projectId
+    if (normalized.evidenceRecords.length > 0) {
+      await this.evidenceModel.bulkWrite(
+        normalized.evidenceRecords.map(ev => ({
+          updateOne: {
+            filter: { projectId, evidenceId: ev.evidenceId },
+            update: { $set: { ...ev, projectId } },
+            upsert: true
           }
-        },
-        { upsert: true }
+        }))
       );
     }
 
-    // Save findings
-    for (const f of normalized.findings) {
-      await this.findingModel.updateOne(
-        { projectId, findingId: f.findingId },
-        {
-          $set: {
-            ...f,
-            projectId,
-            sourceArtifactId
+    // Save findings (resetting reviewStatus to 'pending' on new/updated findings)
+    if (normalized.findings.length > 0) {
+      await this.findingModel.bulkWrite(
+        normalized.findings.map(f => ({
+          updateOne: {
+            filter: { projectId, findingId: f.findingId },
+            update: {
+              $set: {
+                ...f,
+                projectId,
+                sourceArtifactId,
+                reviewStatus: 'pending'
+              }
+            },
+            upsert: true
           }
-        },
-        { upsert: true }
+        }))
       );
     }
 
@@ -128,8 +150,15 @@ export class AnalysisService {
       evidenceCount: evidence.length
     };
 
-    // Run preflight checks on all registered adapters
-    const preflightResults = await this.adapterRegistry.runPreflightChecks();
+    // Run preflight checks on all registered adapters (cached 60s to avoid per-request process spawns)
+    const now = Date.now();
+    let preflightResults: Map<string, any>;
+    if (this.preflightCache && this.preflightCache.expiresAt > now) {
+      preflightResults = this.preflightCache.data;
+    } else {
+      preflightResults = await this.adapterRegistry.runPreflightChecks();
+      this.preflightCache = { data: preflightResults, expiresAt: now + 60_000 };
+    }
     const allResults = Array.from(preflightResults.values());
     const overallReady = allResults.length > 0 && allResults.some((r) => r.ready);
     const primaryResult = preflightResults.get('electron-analysis-adapter') || allResults[0] || {
@@ -166,10 +195,11 @@ export class AnalysisService {
     if (filters?.epistemicStatus) query.epistemicStatus = filters.epistemicStatus;
     if (filters?.reviewStatus) query.reviewStatus = filters.reviewStatus;
     if (filters?.search) {
+      const safeSearch = filters.search.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       query.$or = [
-        { title: { $regex: filters.search, $options: 'i' } },
-        { statement: { $regex: filters.search, $options: 'i' } },
-        { findingId: { $regex: filters.search, $options: 'i' } }
+        { title: { $regex: safeSearch, $options: 'i' } },
+        { statement: { $regex: safeSearch, $options: 'i' } },
+        { findingId: { $regex: safeSearch, $options: 'i' } }
       ];
     }
 

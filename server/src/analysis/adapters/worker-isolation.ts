@@ -149,7 +149,8 @@ export async function executeIsolatedWorker(
 
     if (isContainerMode) {
       const containerBinary = options.command || 'rea';
-      // In containerized mode, enforce unprivileged root, drop caps, no network
+      const storageRoot = process.env.REFORGE_STORAGE_ROOT || path.resolve(process.cwd(), 'storage');
+      // In containerized mode, enforce unprivileged user, drop caps, no network, resource limits, and explicit volume mount
       spawnCmd = 'docker';
       spawnArgs = [
         'run',
@@ -158,7 +159,12 @@ export async function executeIsolatedWorker(
         '--cap-drop=ALL',
         '--security-opt=no-new-privileges',
         '--read-only',
-        '--tmpfs', '/tmp:rw,noexec,nosuid,size=100m',
+        '--user', '65534:65534',
+        '--memory', '1g',
+        '--cpus', '1',
+        '--pids-limit', '64',
+        '--tmpfs', '/tmp:rw,noexec,nosuid,size=256m',
+        '-v', `${storageRoot}:${storageRoot}:rw`,
         'reforge-worker:latest',
         containerBinary,
         ...args

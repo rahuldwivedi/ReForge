@@ -407,15 +407,25 @@ describe('Route Guards, Layouts & SaaS Pages', () => {
       });
 
       expect(container.textContent).toContain('Reset Password');
-      expect(container.textContent).toContain('Send Recovery Instructions');
+      expect(container.textContent).toContain('Send Verification Code');
 
-      // Submit form
-      const form = container.querySelector('form')!;
-      await act(async () => {
-        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-      });
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ message: 'If an account exists for this email, a 6-digit verification code has been sent.' })
+      } as any);
 
-      expect(container.textContent).toContain('Check your inbox');
+      try {
+        const form = container.querySelector('form')!;
+        await act(async () => {
+          form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+
+        expect(container.textContent).toContain('6-Digit Verification Code');
+        expect(container.textContent).toContain('Verify Code & Reset Password');
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
     });
 
     it('ArtifactUploadForm renders auto-analysis checkbox checked by default and ephemeral guarantee', async () => {

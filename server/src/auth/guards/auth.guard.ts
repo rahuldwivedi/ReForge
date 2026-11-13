@@ -5,7 +5,7 @@ import { AuthService } from '../auth.service.js';
 export class AuthGuard implements CanActivate {
   constructor(@Inject(AuthService) private authService: AuthService) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
     const authHeader = request.headers['authorization'];
     if (!authHeader) {
@@ -18,9 +18,13 @@ export class AuthGuard implements CanActivate {
     }
 
     const payload = this.authService.verifyToken(token);
+    if (typeof (this.authService as any).ensureUserActive === 'function') {
+      await (this.authService as any).ensureUserActive(payload.sub);
+    }
     request.user = {
       id: payload.sub,
-      email: payload.email
+      email: payload.email,
+      ...(payload.name ? { name: payload.name } : {})
     };
 
     return true;

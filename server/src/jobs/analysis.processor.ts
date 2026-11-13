@@ -185,6 +185,25 @@ export class AnalysisProcessor extends WorkerHost {
         if (enableAI) {
           try {
             const enrichJobId = `enrich-${result.blueprint.blueprintId}-${Date.now()}`;
+            const enrichPayload = {
+              blueprintId: result.blueprint.blueprintId,
+              targetStack: payload.targetStack,
+              generationOptions: payload.generationOptions
+            };
+            await this.jobModel.create({
+              jobId: enrichJobId,
+              projectId,
+              ownerId,
+              sourceArtifactId,
+              kind: 'blueprint.enrich',
+              status: 'queued',
+              idempotencyKey: enrichJobId,
+              progressPercent: 0,
+              stage: 'queued',
+              currentMilestone: 'Queued AI enrichment',
+              logs: [`[${new Date().toISOString()}] Enqueued AI enrichment for blueprint ${result.blueprint.blueprintId}`],
+              payload: enrichPayload
+            });
             await this.queue.add('blueprint.enrich', {
               jobId: enrichJobId,
               projectId,
@@ -192,11 +211,7 @@ export class AnalysisProcessor extends WorkerHost {
               sourceArtifactId,
               kind: 'blueprint.enrich',
               correlationId,
-              payload: {
-                blueprintId: result.blueprint.blueprintId,
-                targetStack: payload.targetStack,
-                generationOptions: payload.generationOptions
-              }
+              payload: enrichPayload
             }, {
               jobId: enrichJobId,
               attempts: 3,
@@ -251,37 +266,7 @@ export class AnalysisProcessor extends WorkerHost {
       const isFinalAttempt = (bullJob.attemptsMade || 0) >= maxAttempts - 1;
 
       if (isFinalAttempt) {
-        // Phase 11: Terminal failure cleanup to prevent disk leaks on corrupt/rejected binaries
-        try {
-          if (sourceArtifactId && projectId) {
-            const failedArtifact = await this.artifactModel.findOne({ _id: sourceArtifactId, projectId }).exec();
-            if (failedArtifact && failedArtifact.storagePath && fs.existsSync(failedArtifact.storagePath)) {
-              const otherRefs = await this.artifactModel.countDocuments({
-                _id: { $ne: failedArtifact._id },
-                storagePath: failedArtifact.storagePath,
-                storageState: 'stored'
-              }).exec();
-              if (otherRefs === 0) {
-                fs.unlinkSync(failedArtifact.storagePath);
-              }
-              await this.artifactModel.updateOne(
-                { _id: failedArtifact._id },
-                {
-                  $set: {
-                    storageState: 'purged',
-                    purgedAt: new Date()
-                  },
-                  $unset: {
-                    storagePath: 1
-                  }
-                }
-              );
-            }
-          }
-        } catch (cleanupErr: any) {
-          this.logger.warn(`Failed terminal zero-retention cleanup for artifact ${sourceArtifactId}: ${cleanupErr.message}`);
-        }
-
+        // Preserve uploaded binary on failure so the user can retry or re-analyze (DATA-05)
         this.logger.error(`Job ${jobId} execution permanently failed: ${err.message}`, err.stack);
         dbJob.status = 'failed';
         dbJob.errorCode = 'EXECUTION_FAILED';
@@ -400,17 +385,29 @@ export class AnalysisProcessor extends WorkerHost {
       dbJob.logs.push(`[${new Date().toISOString()}] Spawning analysis on ${targetPath}`);
       await dbJob.save();
 
-      const analysisRes = await this.analysisService.executeAnalysis(
-        ownerId,
-        projectId,
-        sourceArtifactId,
-        jobId,
-        undefined,
-        {
-          overrideAdapterId,
-          overrideSafePath: targetPath
-        }
-      );
+      const abortController = new AbortController();
+      const cancelPoll = setInterval(() => {
+        this.checkCancellation(jobId).catch(() => {
+          abortController.abort();
+        });
+      }, 2000);
+
+      let analysisRes;
+      try {
+        analysisRes = await this.analysisService.executeAnalysis(
+          ownerId,
+          projectId,
+          sourceArtifactId,
+          jobId,
+          abortController.signal,
+          {
+            overrideAdapterId,
+            overrideSafePath: targetPath
+          }
+        );
+      } finally {
+        clearInterval(cancelPoll);
+      }
 
       // Step 3b: If companion native binaries were isolated from installer, run triage to ingest native symbols
       if (unpackRes?.companionBinaries && unpackRes.companionBinaries.length > 0) {
@@ -423,11 +420,13 @@ export class AnalysisProcessor extends WorkerHost {
             ownerId,
             projectId,
             sourceArtifactId,
-            jobId,
+            `${jobId}-companion`,
             undefined,
             {
               overrideAdapterId: 'rizin-analysis-adapter',
-              overrideSafePath: companion.absolutePath
+              overrideSafePath: companion.absolutePath,
+              idNamespace: 'companion',
+              replaceArtifactRecords: false
             }
           );
         } catch (companionErr: any) {
@@ -479,14 +478,39 @@ export class AnalysisProcessor extends WorkerHost {
 
       dbJob.logs.push(`[${new Date().toISOString()}] Zero-retention policy: raw binary purged from storage.`);
 
-      // Step 6: Finalize Job
-      dbJob.progressPercent = 100;
-      dbJob.status = 'completed';
-      dbJob.stage = 'review';
-      dbJob.currentMilestone = `Investigation complete: Ready for review (${analysisRes.summary.observedCount} observed, ${analysisRes.summary.inferredCount} inferred, ${analysisRes.summary.unknownCount} unknown)`;
-      dbJob.resultRef = `evidence://${jobId}`;
-      dbJob.logs.push(`[${new Date().toISOString()}] Analysis finished with status: completed`);
-      await dbJob.save();
+      // Step 6: Finalize Job atomically (never overwrite concurrent cancellation)
+      await this.checkCancellation(jobId);
+      const completedMilestone = `Investigation complete: Ready for review (${analysisRes.summary.observedCount} observed, ${analysisRes.summary.inferredCount} inferred, ${analysisRes.summary.unknownCount} unknown)`;
+      const completedResultRef = `evidence://${jobId}`;
+      if (typeof this.jobModel.findOneAndUpdate === 'function') {
+        const finalized = await this.jobModel.findOneAndUpdate(
+          { jobId, projectId, status: { $ne: 'canceled' } },
+          {
+            $set: {
+              progressPercent: 100,
+              status: 'completed',
+              stage: 'review',
+              currentMilestone: completedMilestone,
+              resultRef: completedResultRef
+            },
+            $push: {
+              logs: `[${new Date().toISOString()}] Analysis finished with status: completed`
+            }
+          },
+          { new: true }
+        ).exec();
+        if (!finalized) {
+          throw new Error('JOB_CANCELED');
+        }
+      } else {
+        dbJob.progressPercent = 100;
+        dbJob.status = 'completed';
+        dbJob.stage = 'review';
+        dbJob.currentMilestone = completedMilestone;
+        dbJob.resultRef = completedResultRef;
+        dbJob.logs.push(`[${new Date().toISOString()}] Analysis finished with status: completed`);
+        await dbJob.save();
+      }
 
       return {
         status: 'completed',

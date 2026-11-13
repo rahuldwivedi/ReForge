@@ -76,11 +76,10 @@ function classifyProjectDomain(
   const nameDesc = `${projectName} ${projectDescription}`.toLowerCase();
   const artifactKind = sourceArtifact?.kind || '';
 
-  const gameKeywords = ['game', '2d', 'cs', 'shooter', 'arcade', 'play', 'gaming'];
   const gameImports = ['opengl', 'dinput', 'ddraw', 'sound', 'sdl', 'directx'];
   
   const isMobileTarget = frontend === 'android' || frontend === 'ios' || backend === 'android' || backend === 'ios';
-  const hasGameKeywords = gameKeywords.some(kw => nameDesc.includes(kw));
+  const hasGameKeywords = /\b(game|2d|shooter|arcade|gaming)\b/i.test(nameDesc);
   const hasGameImports = findings.some(f => 
     gameImports.some(imp => f.statement.toLowerCase().includes(imp) || f.title.toLowerCase().includes(imp))
   );
@@ -1979,11 +1978,9 @@ export function classifyUniversalDomain(
     return 'cli_tool';
   }
 
-  // 4. Desktop Utility / System Tool / Personal Enhancement Tool
+  // 4. Explicit Audio / Voice / DSP Desktop Utility
   if (
-    domain === 'desktop_utility' ||
-    /\b(desktop[-_ ]utility|voice[-_ ]changer|sound[-_ ]changer|audio[-_ ]effect|dsp[-_ ]tool)\b/i.test(combined) ||
-    (/\b(utility|changer|converter|enhancement)\b/i.test(combined) && !isMediaPipeline && !isCliTool)
+    /\b(voice[-_ ]changer|sound[-_ ]changer|audio[-_ ]effect|dsp[-_ ]tool)\b/i.test(combined)
   ) {
     return 'desktop_utility';
   }
@@ -2019,6 +2016,14 @@ export function classifyUniversalDomain(
     return 'productivity';
   }
 
+  // 8b. Generic Desktop Utility fallback (only after auth, package_manager, commerce, productivity)
+  if (
+    domain === 'desktop_utility' ||
+    /\b(desktop[-_ ]utility|utility|changer|converter|enhancement)\b/i.test(combined)
+  ) {
+    return 'desktop_utility';
+  }
+
   return 'generic';
 }
 
@@ -2046,7 +2051,11 @@ function deriveDatabaseDesign(
 
   const universalDomain = classifyUniversalDomain(domain, projectName, projectDescription, features);
 
-  if (universalDomain === 'desktop_utility') {
+  const isAudioDspUtility = /\b(audio|voice|sound|pitch|formant|dsp|miniaudio|alsa|pulseaudio|vst)\b/i.test(
+    `${projectName} ${projectDescription || ''} ${features.map(f => `${f.title} ${f.description}`).join(' ')}`
+  );
+
+  if (universalDomain === 'desktop_utility' && isAudioDspUtility) {
     entities.push({
       entityId: generateId('ENT', seq++),
       name: 'UserPreferences',

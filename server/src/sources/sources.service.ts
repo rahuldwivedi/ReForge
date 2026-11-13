@@ -1,6 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException, ForbiddenException, Inject, Optional, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
@@ -126,6 +126,9 @@ export class SourcesService {
 
   async findById(ownerId: string, projectId: string, artifactId: string): Promise<SourceArtifactDocument> {
     await this.projectsService.findById(ownerId, projectId);
+    if (!Types.ObjectId.isValid(artifactId)) {
+      throw new BadRequestException('Invalid artifact ID format');
+    }
     const artifact = await this.artifactModel.findOne({ _id: artifactId, projectId, ownerId }).exec();
     if (!artifact) {
       throw new NotFoundException('Artifact not found or access denied');

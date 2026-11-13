@@ -483,7 +483,7 @@ For each gap/unknown:
 CRITICAL EPISTEMIC REQUIREMENT: All recommendations must be strictly categorized as "proposed" modern solutions. Never mutate or contradict observed reverse-engineered facts.`;
 
         const response = await this.provider.generate({
-          prompt,
+          prompt: redactSensitiveData(prompt),
           systemPrompt: 'You are an enterprise software migration architect. Provide factual, proposed modern recommendations with zero secret leakage.',
           maxTokens: 2048,
           temperature: 0.2,
@@ -614,7 +614,7 @@ Respond in JSON format:
 }`;
 
         const stackResponse = await this.provider.generate({
-          prompt: stackPrompt,
+          prompt: redactSensitiveData(stackPrompt),
           systemPrompt: 'You are an expert software architect recommending optimal modernization technology stacks. Respond only with valid JSON.',
           maxTokens: 1024,
           temperature: 0.2,
@@ -733,7 +733,7 @@ Respond strictly in valid JSON:
 }`;
 
           const capResponse = await this.provider.generate({
-            prompt: capabilityPrompt,
+            prompt: redactSensitiveData(capabilityPrompt),
             systemPrompt: 'You are an expert software architect clustering reverse-engineered application signals into high-level business capabilities with dual human/agent specifications. Respond strictly with valid JSON.',
             maxTokens: 2048,
             temperature: 0.2,
@@ -867,7 +867,7 @@ CRITICAL EPISTEMIC RULE: All architectural proposals must be classified as "prop
 
       // Wrap the generation in a timeout promise
       const generationPromise = this.provider.generate({
-        prompt: deepPrompt,
+        prompt: redactSensitiveData(deepPrompt),
         systemPrompt: 'You are an enterprise software modernization architect. Produce publication-grade, deeply detailed architectural documentation.',
         maxTokens: 2500,
         temperature: 0.2,
@@ -1013,7 +1013,7 @@ CRITICAL EPISTEMIC RULE: All architectural proposals must be classified as "prop
   ): Promise<StagedDocumentResult[]> {
     const results: StagedDocumentResult[] = [];
     const packager = new BlueprintContextPackager();
-    const context = packager.packageContext(blueprint);
+    const context = redactSensitiveData(packager.packageContext(blueprint));
     const timeoutMs = options?.timeoutPerDocMs ?? 30000;
 
     let rollingSummary = '';
@@ -1025,7 +1025,7 @@ CRITICAL EPISTEMIC RULE: All architectural proposals must be classified as "prop
       }
 
       try {
-        const prompt = target.userPromptTemplate(context, rollingSummary, blueprint.project?.domain);
+        const prompt = redactSensitiveData(target.userPromptTemplate(context, rollingSummary, blueprint.project?.domain));
         const generationPromise = this.provider.generate({
           prompt,
           systemPrompt: target.systemPrompt,

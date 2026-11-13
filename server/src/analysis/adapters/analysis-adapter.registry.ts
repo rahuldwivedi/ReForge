@@ -29,11 +29,11 @@ export class AnalysisAdapterRegistry {
     if (electronAdapter) this.register(electronAdapter);
     if (androidAdapter) this.register(androidAdapter);
     if (javaAdapter) this.register(javaAdapter);
-    if (rizinAdapter) this.register(rizinAdapter);
-    if (dotnetAdapter) this.register(dotnetAdapter);
     if (windowsAdapter) this.register(windowsAdapter);
     if (linuxAdapter) this.register(linuxAdapter);
     if (appleAdapter) this.register(appleAdapter);
+    if (rizinAdapter) this.register(rizinAdapter);
+    if (dotnetAdapter) this.register(dotnetAdapter);
     if (sourceAdapter) this.register(sourceAdapter);
   }
 

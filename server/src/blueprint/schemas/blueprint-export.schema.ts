@@ -26,6 +26,9 @@ export class BlueprintExportModel {
   @Prop({ type: Number })
   fileSizeBytes?: number;
 
+  @Prop({ type: String })
+  zipChecksum?: string;
+
   @Prop({ type: MongooseSchema.Types.Mixed })
   manifest?: {
     exportId: string;

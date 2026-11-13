@@ -211,10 +211,11 @@ private async processExport(
           }
         }
       } else {
+        // Only invoke external LLM during export if the blueprint explicitly opted into AI enrichment
         const enableAI = Boolean(
           this.aiService &&
           this.aiService.isAvailable() &&
-          blueprint.aiEnrichment?.status !== 'disabled'
+          (blueprint.aiEnrichment?.status === 'success' || blueprint.generation?.deterministic === false)
         );
 
         if (enableAI && this.aiService) {
@@ -305,6 +306,7 @@ private async processExport(
       exportDoc.status = 'completed';
       exportDoc.storagePath = zipPath;
       exportDoc.fileSizeBytes = zipBuffer.length;
+      exportDoc.zipChecksum = zipChecksum;
       exportDoc.manifest = manifest;
       exportDoc.completedAt = new Date();
       const docExists = await this.exportModel.exists({ _id: exportDoc._id });

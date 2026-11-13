@@ -161,6 +161,10 @@ export class ArchiveInspector {
       return { valid: false, format: 'zip_archive', error: `Archive contains too many entries (${totalEntries} > ${this.MAX_ENTRIES})`, entryCount: totalEntries, totalUncompressedSize: 0 };
     }
 
+    if (centralDirSize > fileSize || centralDirOffset + centralDirSize > fileSize) {
+      return { valid: false, format: 'zip_archive', error: 'Corrupt ZIP archive: central directory bounds exceed file size', entryCount: totalEntries, totalUncompressedSize: 0 };
+    }
+
     // Read Central Directory
     const cdBuf = Buffer.alloc(centralDirSize);
     fs.readSync(fd, cdBuf, 0, centralDirSize, centralDirOffset);
@@ -180,6 +184,9 @@ export class ArchiveInspector {
 
       const compSize = cdBuf.readUInt32LE(offset + 20);
       const uncompSize = cdBuf.readUInt32LE(offset + 24);
+      if (compSize > fileSize) {
+        return { valid: false, format: 'zip_archive', error: 'Corrupt ZIP archive: compressed entry exceeds file size', entryCount: i, totalUncompressedSize: totalUncompressed };
+      }
       const nameLen = cdBuf.readUInt16LE(offset + 28);
       const extraLen = cdBuf.readUInt16LE(offset + 30);
       const commentLen = cdBuf.readUInt16LE(offset + 32);
@@ -433,8 +440,25 @@ private static inspectPe(fd: number, fileSize: number, headerBuf: Buffer): Archi
   }
 
   private static inspectDmg(fd: number, fileSize: number): ArchiveInspectionResult {
-    // DMG format detection - could be UDIF (compressed) or NDIF
-    // For now, basic validation
+    // Check UDIF 'koly' trailer at fileSize - 512, or bzip2/zlib/APFS/HFS+ signatures
+    if (fileSize >= 512) {
+      const trailer = Buffer.alloc(4);
+      fs.readSync(fd, trailer, 0, 4, fileSize - 512);
+      if (trailer.toString('ascii') === 'koly') {
+        return { valid: true, format: 'macos_dmg', entryCount: 1, totalUncompressedSize: fileSize };
+      }
+    }
+    const hdr = Buffer.alloc(Math.min(fileSize, 2048));
+    fs.readSync(fd, hdr, 0, hdr.length, 0);
+    const hasMagic =
+      (hdr.length >= 3 && hdr[0] === 0x42 && hdr[1] === 0x5a && hdr[2] === 0x68) || // BZh (bzip2)
+      (hdr.length >= 2 && hdr[0] === 0x78 && (hdr[1] === 0x9c || hdr[1] === 0x01 || hdr[1] === 0xda)) || // zlib
+      hdr.includes(Buffer.from('koly')) ||
+      hdr.includes(Buffer.from('NXSB')) || // APFS
+      hdr.includes(Buffer.from('H+')); // HFS+
+    if (!hasMagic) {
+      return { valid: false, format: 'macos_dmg', error: 'Invalid DMG image: missing UDIF koly trailer or filesystem magic', entryCount: 0, totalUncompressedSize: 0 };
+    }
     return { valid: true, format: 'macos_dmg', entryCount: 1, totalUncompressedSize: fileSize };
   }
 

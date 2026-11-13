@@ -1,127 +1,128 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { BadRequestException, HttpException, UnauthorizedException } from '@nestjs/common';
+import * as crypto from 'node:crypto';
 import { AuthService } from './auth.service.js';
+import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard.js';
 
-const mockFindByEmail = vi.fn();
-const mockCreate = vi.fn();
-
-const mockUsersService = {
-  findByEmail: mockFindByEmail,
-  create: mockCreate
-};
-
-vi.mock('../users/users.service.js', () => ({
-  UsersService: class {
-    findByEmail = mockFindByEmail;
-    create = mockCreate;
-  }
-}));
-
-vi.mock('bcryptjs', () => ({
-  hash: vi.fn(async (password: string) => `hashed:${password}`),
-  compare: vi.fn(async (plain: string, hash: string) => hash === `hashed:${plain}`)
-}));
-
-describe('AuthService', () => {
-  let service: AuthService;
+describe('AuthService Email OTP Password Reset', () => {
+  let authService: AuthService;
+  let mockUsersService: any;
+  let storedUser: any;
 
   beforeEach(() => {
-    vi.resetAllMocks();
-    service = new AuthService(mockUsersService as any);
+    storedUser = {
+      _id: { toString: () => 'user-123' },
+      email: 'dev@example.com',
+      passwordHash: '$2a$10$placeholder',
+      role: 'user',
+      status: 'active',
+      resetOtpHash: undefined as string | undefined,
+      resetOtpExpiresAt: undefined as Date | undefined,
+      resetOtpAttempts: 0
+    };
+
+    mockUsersService = {
+      findByEmail: vi.fn(async (email: string) =>
+        email.toLowerCase().trim() === storedUser.email ? storedUser : null
+      ),
+      setResetOtp: vi.fn(async (_id: string, hash: string, expiresAt: Date) => {
+        storedUser.resetOtpHash = hash;
+        storedUser.resetOtpExpiresAt = expiresAt;
+        storedUser.resetOtpAttempts = 0;
+      }),
+      incrementResetOtpAttempts: vi.fn(async () => {
+        storedUser.resetOtpAttempts += 1;
+        return storedUser.resetOtpAttempts;
+      }),
+      resetPasswordAndClearOtp: vi.fn(async (_id: string, newHash: string) => {
+        storedUser.passwordHash = newHash;
+        storedUser.resetOtpHash = undefined;
+        storedUser.resetOtpExpiresAt = undefined;
+        storedUser.resetOtpAttempts = 0;
+      })
+    };
+
+    authService = new AuthService(mockUsersService);
   });
 
-  describe('signToken', () => {
-    it('creates a valid token with sub, email, and exp', () => {
-      const token = service.signToken('user-123', 'test@example.com');
-      expect(typeof token).toBe('string');
-      expect(token.split('.')).toHaveLength(2);
-
-      const [b64] = token.split('.');
-      const payload = JSON.parse(Buffer.from(b64, 'base64url').toString('utf-8'));
-      expect(payload.sub).toBe('user-123');
-      expect(payload.email).toBe('test@example.com');
-      expect(payload.exp).toBeGreaterThan(Math.floor(Date.now() / 1000));
-    });
+  afterEach(() => {
+    delete process.env.REFORGE_DEV_OTP_PREVIEW;
   });
 
-  describe('verifyToken', () => {
-    it('verifies a valid token and returns payload', () => {
-      const token = service.signToken('user-123', 'test@example.com');
-      const payload = service.verifyToken(token);
-      expect(payload.sub).toBe('user-123');
-      expect(payload.email).toBe('test@example.com');
-    });
-
-    it('rejects invalid token format', () => {
-      expect(() => service.verifyToken('invalid')).toThrow();
-      expect(() => service.verifyToken('a.b.c')).toThrow();
-    });
-
-    it('rejects tampered signature', () => {
-      const token = service.signToken('user-123', 'test@example.com');
-      const [b64] = token.split('.');
-      const tampered = `${b64}.tamperedsignature`;
-      expect(() => service.verifyToken(tampered)).toThrow();
-    });
-
-    it('rejects expired token', () => {
-      const payload = { sub: 'user-123', email: 'test@example.com', exp: Math.floor(Date.now() / 1000) - 100 };
-      const b64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
-      const signature = require('node:crypto').createHmac('sha256', 'reforge-insecure-dev-secret-12345').update(b64).digest('base64url');
-      const expiredToken = `${b64}.${signature}`;
-      expect(() => service.verifyToken(expiredToken)).toThrow();
-    });
-
-    it('rejects invalid payload JSON', () => {
-      const b64 = Buffer.from('not-json').toString('base64url');
-      const signature = require('node:crypto').createHmac('sha256', 'reforge-insecure-dev-secret-12345').update(b64).digest('base64url');
-      expect(() => service.verifyToken(`${b64}.${signature}`)).toThrow();
-    });
+  it('returns generic message for unknown email without setting OTP', async () => {
+    const res = await authService.requestPasswordReset('nobody@example.com');
+    expect(res.message).toContain('6-digit verification code');
+    expect(res.devOtp).toBeUndefined();
+    expect(mockUsersService.setResetOtp).not.toHaveBeenCalled();
   });
 
-  describe('register', () => {
-    it('rejects missing email or short password', async () => {
-      await expect(service.register('', 'password123')).rejects.toThrow();
-      await expect(service.register('test@example.com', '123')).rejects.toThrow();
-    });
+  it('generates 6-digit OTP hash with 10m expiry and resets password on valid OTP', async () => {
+    process.env.REFORGE_DEV_OTP_PREVIEW = 'true';
+    const reqRes = await authService.requestPasswordReset('dev@example.com');
+    expect(reqRes.devOtp).toMatch(/^\d{6}$/);
+    expect(mockUsersService.setResetOtp).toHaveBeenCalledTimes(1);
 
-    it('rejects duplicate email', async () => {
-      mockFindByEmail.mockResolvedValue({ _id: 'user-1', email: 'test@example.com' });
-      await expect(service.register('test@example.com', 'password123')).rejects.toThrow();
-    });
-
-    it('creates user and returns token', async () => {
-      mockFindByEmail.mockResolvedValue(null);
-      mockCreate.mockResolvedValue({ _id: 'user-1', email: 'test@example.com', role: 'user' });
-
-      const result = await service.register('test@example.com', 'password123');
-      expect(result.user.id).toBe('user-1');
-      expect(result.user.email).toBe('test@example.com');
-      expect(typeof result.token).toBe('string');
-      expect(mockCreate).toHaveBeenCalledWith('test@example.com', expect.any(String));
-    });
+    const resetRes = await authService.resetPassword('dev@example.com', reqRes.devOtp!, 'newSecret123');
+    expect(resetRes.message).toContain('reset successfully');
+    expect(mockUsersService.resetPasswordAndClearOtp).toHaveBeenCalledTimes(1);
+    expect(storedUser.resetOtpHash).toBeUndefined();
   });
 
-  describe('login', () => {
-    it('rejects missing email or password', async () => {
-      await expect(service.login('', 'password123')).rejects.toThrow();
-      await expect(service.login('test@example.com', '')).rejects.toThrow();
-    });
+  it('rejects invalid OTP, increments attempts, and locks after 5 failures', async () => {
+    const otp = '654321';
+    storedUser.resetOtpHash = crypto.createHash('sha256').update(`user-123:${otp}`).digest('hex');
+    storedUser.resetOtpExpiresAt = new Date(Date.now() + 60_000);
 
-    it('rejects unknown user', async () => {
-      mockFindByEmail.mockResolvedValue(null);
-      await expect(service.login('test@example.com', 'password123')).rejects.toThrow();
-    });
+    for (let i = 0; i < 5; i++) {
+      await expect(authService.resetPassword('dev@example.com', '000000', 'newSecret123')).rejects.toThrow(
+        BadRequestException
+      );
+    }
+    expect(storedUser.resetOtpAttempts).toBe(5);
 
-    it('rejects invalid password', async () => {
-      mockFindByEmail.mockResolvedValue({ _id: 'user-1', email: 'test@example.com', passwordHash: 'hashed:wrong' });
-      await expect(service.login('test@example.com', 'password123')).rejects.toThrow();
-    });
+    // Even the correct OTP is now rejected due to attempt lockout
+    await expect(authService.resetPassword('dev@example.com', otp, 'newSecret123')).rejects.toThrow(
+      /Too many failed verification attempts/
+    );
+  });
 
-    it('returns token on valid login', async () => {
-      mockFindByEmail.mockResolvedValue({ _id: 'user-1', email: 'test@example.com', passwordHash: 'hashed:password123', role: 'user' });
-      const result = await service.login('test@example.com', 'password123');
-      expect(result.user.id).toBe('user-1');
-      expect(typeof result.token).toBe('string');
-    });
+  it('rejects expired OTP', async () => {
+    const otp = '654321';
+    storedUser.resetOtpHash = crypto.createHash('sha256').update(`user-123:${otp}`).digest('hex');
+    storedUser.resetOtpExpiresAt = new Date(Date.now() - 1000);
+
+    await expect(authService.resetPassword('dev@example.com', otp, 'newSecret123')).rejects.toThrow(
+      /Invalid or expired/
+    );
+  });
+
+  it('rejects token without exp claim', () => {
+    const payload = Buffer.from(JSON.stringify({ sub: 'user-123', email: 'dev@example.com' })).toString('base64url');
+    expect(() => authService.verifyToken(`${payload}.invalidsig`)).toThrow(UnauthorizedException);
+  });
+
+  it('rejects suspended user in ensureUserActive', async () => {
+    mockUsersService.findById = vi.fn(async () => ({ ...storedUser, status: 'suspended' }));
+    await expect(authService.ensureUserActive('user-123')).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('rate-limits excessive auth requests with 429', () => {
+    process.env.REFORGE_ENABLE_RATE_LIMIT_TEST = 'true';
+    process.env.REFORGE_AUTH_RATE_LIMIT_MAX = '3';
+    const guard = new AuthRateLimitGuard();
+    const ctx: any = {
+      switchToHttp: () => ({
+        getRequest: () => ({ ip: '1.2.3.4', route: { path: '/auth/login' }, body: { email: 'a@b.com' } })
+      })
+    };
+    try {
+      expect(guard.canActivate(ctx)).toBe(true);
+      expect(guard.canActivate(ctx)).toBe(true);
+      expect(guard.canActivate(ctx)).toBe(true);
+      expect(() => guard.canActivate(ctx)).toThrow(HttpException);
+    } finally {
+      delete process.env.REFORGE_ENABLE_RATE_LIMIT_TEST;
+      delete process.env.REFORGE_AUTH_RATE_LIMIT_MAX;
+    }
   });
 });

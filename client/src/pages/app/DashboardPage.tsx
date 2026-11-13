@@ -54,7 +54,7 @@ export const DashboardPage: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '1.875rem', fontWeight: 800, letterSpacing: '-0.025em', marginBottom: '0.25rem' }}>
-            Welcome back, {user?.email?.split('@')[0] || 'Developer'} 👋
+            Welcome back, {user?.name || user?.email?.split('@')[0] || 'Developer'} 👋
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
             Manage your reverse-engineering workspaces, inspect findings, and synthesize development blueprints.

@@ -224,4 +224,18 @@ for (const ev of polyRes.evidenceRecords) {
 }
 console.log('✓ Test 7: Polyglot source evidence normalization verified (CLI commands, options, pipelines, dependencies, integrations)');
 
-console.log('ALL @reforge/evidence TESTS PASSED SUCCESSFULLY (7/7).');
+// Test 8: Disjoint IDs across different sourceArtifactIds and idNamespaces (DATA-01)
+const runA = normalizeReaEvidence(rawBundle, 'art-A', undefined, 'primary');
+const runB = normalizeReaEvidence(rawBundle, 'art-B', undefined, 'primary');
+const runACompanion = normalizeReaEvidence(rawBundle, 'art-A', undefined, 'companion');
+const idsA = new Set(runA.findings.map(f => f.findingId));
+const idsB = new Set(runB.findings.map(f => f.findingId));
+const idsAComp = new Set(runACompanion.findings.map(f => f.findingId));
+assert.ok([...idsA].every(id => !idsB.has(id)), 'Different artifacts must produce disjoint finding IDs');
+assert.ok([...idsA].every(id => !idsAComp.has(id)), 'Companion pass must produce disjoint finding IDs');
+const evIdsA = new Set(runA.evidenceRecords.map(e => e.evidenceId));
+const evIdsB = new Set(runB.evidenceRecords.map(e => e.evidenceId));
+assert.ok([...evIdsA].every(id => !evIdsB.has(id)), 'Different artifacts must produce disjoint evidence IDs');
+console.log('✓ Test 8: Artifact- and pass-namespaced IDs prevent cross-artifact collisions');
+
+console.log('ALL @reforge/evidence TESTS PASSED SUCCESSFULLY (8/8).');

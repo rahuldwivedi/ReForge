@@ -1,6 +1,9 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { getProjectRoot } from '../jobs/redis-connection.js';
 import { Project, ProjectDocument } from './schemas/project.schema.js';
 import { SourceArtifact, SourceArtifactDocument } from '../sources/schemas/source-artifact.schema.js';
 import { FindingModel, FindingDocument } from '../analysis/schemas/finding.schema.js';
@@ -229,10 +232,57 @@ export class ProjectsService {
     const idStr = project._id.toString();
     const targetProjectIds = [idStr, projectId];
 
-    // Permanently remove project document
-    await this.projectModel.deleteOne({ _id: project._id, ownerId: new Types.ObjectId(ownerId) }).exec();
+    // Clean up physical files (artifacts, evidence JSON, exports) before deleting DB records (DATA-04)
+    try {
+      if (this.artifactModel && typeof this.artifactModel.find === 'function') {
+        const artifacts = await this.artifactModel.find({ projectId: { $in: targetProjectIds } }).exec();
+        for (const art of artifacts) {
+          if (art.storagePath && fs.existsSync(art.storagePath)) {
+            const otherRefs = await this.artifactModel.countDocuments({
+              projectId: { $nin: targetProjectIds },
+              storagePath: art.storagePath,
+              status: { $ne: 'deleted' }
+            }).exec();
+            if (otherRefs === 0) {
+              try { fs.unlinkSync(art.storagePath); } catch {}
+            }
+          }
+        }
+      }
+      if (this.jobModel && typeof this.jobModel.find === 'function') {
+        const jobs = await this.jobModel.find({ projectId: { $in: targetProjectIds } }).exec();
+        const evidenceDir = path.resolve(getProjectRoot(), 'storage', 'evidence');
+        for (const j of jobs) {
+          for (const candidate of [`${j.jobId}.json`, `${j.jobId}-companion.json`]) {
+            const evPath = path.join(evidenceDir, candidate);
+            if (fs.existsSync(evPath)) {
+              try { fs.unlinkSync(evPath); } catch {}
+            }
+          }
+        }
+      }
+      if (this.exportModel && typeof this.exportModel.find === 'function') {
+        const exports = await this.exportModel.find({ projectId: { $in: targetProjectIds } }).exec();
+        const exportsDir = path.resolve(getProjectRoot(), 'storage', 'exports');
+        for (const exp of exports) {
+          if (exp.storagePath && fs.existsSync(exp.storagePath)) {
+            try { fs.unlinkSync(exp.storagePath); } catch {}
+          }
+          const zipPath = path.join(exportsDir, `${exp.exportId}.zip`);
+          if (fs.existsSync(zipPath)) {
+            try { fs.unlinkSync(zipPath); } catch {}
+          }
+          const folderPath = path.join(exportsDir, exp.exportId);
+          if (fs.existsSync(folderPath)) {
+            try { fs.rmSync(folderPath, { recursive: true, force: true }); } catch {}
+          }
+        }
+      }
+    } catch {
+      // Best-effort file cleanup; proceed with DB cascade
+    }
 
-    // Cascade delete all associated resources
+    // Cascade delete all associated DB resources first, then project document
     await Promise.all([
       this.artifactModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
       this.findingModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
@@ -242,5 +292,7 @@ export class ProjectsService {
       this.exportModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.(),
       this.trackerModel?.deleteMany({ projectId: { $in: targetProjectIds } })?.exec?.()
     ]);
+
+    await this.projectModel.deleteOne({ _id: project._id, ownerId: new Types.ObjectId(ownerId) }).exec();
   }
 }

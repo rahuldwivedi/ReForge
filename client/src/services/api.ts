@@ -71,6 +71,7 @@ export interface PublicBlueprintDetail {
 export interface User {
   id: string;
   email: string;
+  name?: string;
   role: string;
 }
 
@@ -406,11 +407,11 @@ async function extractErrorMessage(res: Response, fallback: string): Promise<str
 }
 
 export const api = {
-  async register(email: string, password: string): Promise<{ user: User; token: string }> {
+  async register(email: string, password: string, name?: string): Promise<{ user: User; token: string }> {
     const res = await fetch(`${API_BASE}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({ email, password, ...(name ? { name } : {}) })
     });
     if (!res.ok) {
       const err = await extractErrorMessage(res, 'Registration failed');
@@ -427,6 +428,32 @@ export const api = {
     });
     if (!res.ok) {
       const err = await extractErrorMessage(res, 'Login failed');
+      throw new Error(err);
+    }
+    return res.json();
+  },
+
+  async requestPasswordReset(email: string): Promise<{ message: string; devOtp?: string }> {
+    const res = await fetch(`${API_BASE}/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to request password reset');
+      throw new Error(err);
+    }
+    return res.json();
+  },
+
+  async resetPassword(email: string, otp: string, newPassword: string): Promise<{ message: string }> {
+    const res = await fetch(`${API_BASE}/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, otp, newPassword })
+    });
+    if (!res.ok) {
+      const err = await extractErrorMessage(res, 'Failed to reset password');
       throw new Error(err);
     }
     return res.json();

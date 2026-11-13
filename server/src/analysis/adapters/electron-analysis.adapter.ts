@@ -5,6 +5,7 @@ import * as zlib from 'node:zlib';
 import { AnalysisAdapter, AnalysisPreflightResult, AnalysisResult, AnalysisOptions } from './analysis-adapter.interface.js';
 import { getProjectRoot } from '../../jobs/redis-connection.js';
 import { ArchiveInspector } from '../../sources/archive-inspector.js';
+import { HardenedZipReader } from '../../sources/zip-reader.js';
 import {
   createJobScratchDir,
   removeJobScratchDir,
@@ -125,6 +126,9 @@ export class ElectronAnalysisAdapter implements AnalysisAdapter {
       try {
         execResult = await this.execCommand(args, timeoutMs, signal);
       } catch (err: any) {
+        if (err?.message === 'JOB_CANCELED' || /timed out/i.test(err?.message || '')) {
+          throw err;
+        }
         // If REA failed on source repository without JS files, fallback to static analysis
         if (fs.existsSync(targetForRea)) {
           this.logger.warn(`REA execution failed (${err.message}). Falling back to SourceAnalysisAdapter.`);
@@ -194,90 +198,7 @@ export class ElectronAnalysisAdapter implements AnalysisAdapter {
   }
 
   private safeExtractZip(zipPath: string, destDir: string): void {
-    const fd = fs.openSync(zipPath, 'r');
-    try {
-      const stats = fs.statSync(zipPath);
-      const fileSize = stats.size;
-
-      // Find EOCD
-      const searchLen = Math.min(fileSize, 65557);
-      const eocdBuf = Buffer.alloc(searchLen);
-      fs.readSync(fd, eocdBuf, 0, searchLen, fileSize - searchLen);
-
-      let eocdOffset = -1;
-      for (let i = searchLen - 22; i >= 0; i--) {
-        if (eocdBuf.readUInt32LE(i) === 0x06054b50) {
-          eocdOffset = fileSize - searchLen + i;
-          break;
-        }
-      }
-
-      if (eocdOffset === -1) {
-        throw new Error('Invalid ZIP file: Missing EOCD');
-      }
-
-      const eocdData = Buffer.alloc(22);
-      fs.readSync(fd, eocdData, 0, 22, eocdOffset);
-      const totalEntries = eocdData.readUInt16LE(10);
-      const centralDirSize = eocdData.readUInt32LE(12);
-      const centralDirOffset = eocdData.readUInt32LE(16);
-
-      const cdBuf = Buffer.alloc(centralDirSize);
-      fs.readSync(fd, cdBuf, 0, centralDirSize, centralDirOffset);
-
-      let offset = 0;
-      for (let i = 0; i < totalEntries; i++) {
-        if (offset + 46 > centralDirSize) break;
-        if (cdBuf.readUInt32LE(offset) !== 0x02014b50) break;
-
-        const method = cdBuf.readUInt16LE(offset + 10);
-        const compSize = cdBuf.readUInt32LE(offset + 20);
-        const uncompSize = cdBuf.readUInt32LE(offset + 24);
-        const nameLen = cdBuf.readUInt16LE(offset + 28);
-        const extraLen = cdBuf.readUInt16LE(offset + 30);
-        const commentLen = cdBuf.readUInt16LE(offset + 32);
-        const localHeaderOffset = cdBuf.readUInt32LE(offset + 42);
-
-        const fileName = cdBuf.toString('utf8', offset + 46, offset + 46 + nameLen);
-
-        // Security check
-        if (ArchiveInspector.isMaliciousPath(fileName)) {
-          throw new Error(`Security violation during extraction: Path traversal entry "${fileName}"`);
-        }
-
-        // Read local header to get to compressed data
-        const localHeader = Buffer.alloc(30);
-        fs.readSync(fd, localHeader, 0, 30, localHeaderOffset);
-        const localNameLen = localHeader.readUInt16LE(26);
-        const localExtraLen = localHeader.readUInt16LE(28);
-
-        const dataOffset = localHeaderOffset + 30 + localNameLen + localExtraLen;
-        const compressedData = Buffer.alloc(compSize);
-        fs.readSync(fd, compressedData, 0, compSize, dataOffset);
-
-        let uncompressedData: Buffer;
-        if (method === 0) {
-          uncompressedData = compressedData;
-        } else if (method === 8) {
-          uncompressedData = zlib.inflateRawSync(compressedData);
-        } else {
-          // Unsupported compression
-          uncompressedData = Buffer.alloc(0);
-        }
-
-        const targetFile = path.join(destDir, fileName);
-        if (fileName.endsWith('/')) {
-          fs.mkdirSync(targetFile, { recursive: true });
-        } else {
-          fs.mkdirSync(path.dirname(targetFile), { recursive: true });
-          fs.writeFileSync(targetFile, uncompressedData);
-        }
-
-        offset += 46 + nameLen + extraLen + commentLen;
-      }
-    } finally {
-      fs.closeSync(fd);
-    }
+    HardenedZipReader.extractToDirectory(zipPath, destDir);
   }
 
   private execCommand(

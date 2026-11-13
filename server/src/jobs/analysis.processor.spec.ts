@@ -205,16 +205,10 @@ describe('AnalysisProcessor Retry Recovery & Failure State Management', () => {
 
     await expect(processor.process(bullJob)).rejects.toThrow('Fatal unrecoverable error');
 
-    // Terminal failure
+    // Terminal failure preserves binary for retry/re-analysis (DATA-05)
     expect(dbJob.status).toBe('failed');
     expect(dbJob.errorCode).toBe('EXECUTION_FAILED');
-    // Zero-retention cleanup performed
-    expect(fs.unlinkSync).toHaveBeenCalledWith('/tmp/art.zip');
-    expect(mockArtifactModel.updateOne).toHaveBeenCalledWith(
-      { _id: 'art-1' },
-      expect.objectContaining({
-        $set: expect.objectContaining({ storageState: 'purged' })
-      })
-    );
+    expect(fs.unlinkSync).not.toHaveBeenCalled();
+    expect(mockArtifactModel.updateOne).not.toHaveBeenCalled();
   });
 });

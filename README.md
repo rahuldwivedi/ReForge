@@ -5,13 +5,10 @@
 # ReForge ⚡
 
 <p align="center">
-  <a href="#"><img src="https://img.shields.io/badge/build-passing-brightgreen.svg" alt="Build Status" /></a>
-  <a href="#"><img src="https://img.shields.io/badge/tests-260%2B%20passed%20%7C%200%20failed-brightgreen.svg" alt="Tests" /></a>
   <a href="#"><img src="https://img.shields.io/badge/node.js-%3E%3D22.23.4-blue.svg" alt="Node.js" /></a>
   <a href="#"><img src="https://img.shields.io/badge/REA%20CLI-v6.9.0-blueviolet.svg" alt="REA CLI" /></a>
   <a href="#"><img src="https://img.shields.io/badge/stack-React%2019%20%2B%20NestJS%20%2B%20MongoDB%20%2B%20BullMQ-orange.svg" alt="Stack" /></a>
   <a href="#"><img src="https://img.shields.io/badge/formats-JS%20%7C%20APK%20%7C%20JAR%20%7C%20EXE%20%7C%20DEB%20%7C%20DMG-cyan.svg" alt="Formats" /></a>
-  <a href="#"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License" /></a>
 </p>
 
 > **AI-Powered Reverse-Engineering Documentation and Modernization Blueprint Platform.**
@@ -141,7 +138,6 @@ ReForge/
 ├── fixtures/                   # Synthetic authorized application samples for testing
 ├── scripts/                    # Maintenance scripts (e.g., sync-indexes.ts)
 ├── AGENTS.md                   # Agent execution contract and engineering rules
-├── MEMORY.md                   # Active verified engineering memory
 └── package.json                # Root workspace configuration
 ```
 
@@ -152,7 +148,8 @@ ReForge/
 ### Prerequisites
 - **Node.js:** `>=22.23.4` (verified with Node `v22.23.5`).
 - **pnpm:** `v11.6.0+`.
-- **Redis:** Redis Server installed (`/usr/bin/redis-server`).
+- **MongoDB:** MongoDB `7.0+` (local or Docker via `docker compose up -d mongodb`).
+- **Redis:** Redis `7.0+` (local or Docker via `docker compose up -d redis`).
 - **REA CLI:** `rea@6.9.0` (`npm install -g rea@6.9.0`).
 
 ### 1. Installation
@@ -230,20 +227,20 @@ pnpm -r run test
 
 - **Static Analysis Only:** ReForge never executes submitted applications dynamically. All uploaded artifacts are treated strictly as untrusted data.
 - **Multi-Format Archive Safety:** Pure-TypeScript `ArchiveInspector` validates ZIP central directories, ASAR header trees, PE headers, and `ar` archives before extraction.
-- **Worker Isolation:** Process-level resource limits (memory, execution timeouts, output buffers) are strictly enforced with unprivileged ephemeral execution boundaries.
+- **Worker Isolation:** Default host execution enforces scrubbed environments, execution timeouts, bounded stdout/stderr buffers, and POSIX process-group cleanup. For full container-level memory, CPU, PID, and network isolation, run the decoupled worker (`server/dist/worker.main.js` / `Dockerfile.worker`) with `REFORGE_CONTAINER_RUNNER=true`.
 - **Lawful-Use Requirement:** Submissions require explicit user confirmation of lawful reverse-engineering purpose (`authorized_modernization`, `interoperability`, `security_audit`, or `educational_study`) and intellectual property disclaimers.
 
 ---
 
 ## 📚 Documentation Index
 
-- [System Architecture](file:///home/rails/Work/Github-Repos/ReForge/docs/ARCHITECTURE.md)
-- [REST API Specification](file:///home/rails/Work/Github-Repos/ReForge/docs/API.md)
-- [Security & Threat Model](file:///home/rails/Work/Github-Repos/ReForge/docs/SECURITY.md)
-- [Performance Baselines & Limits](file:///home/rails/Work/Github-Repos/ReForge/docs/PERFORMANCE.md)
-- [Phase 7 Multi-Format Expansion Spec](file:///home/rails/Work/Github-Repos/ReForge/docs/PHASE-7-MULTI-FORMAT-APPLICATION-INTAKE.md)
-- [Development & Contributing Guide](file:///home/rails/Work/Github-Repos/ReForge/docs/DEVELOPMENT.md)
-- [Architectural Decision Records (ADRs)](file:///home/rails/Work/Github-Repos/ReForge/docs/adr/)
+- [System Architecture](./docs/ARCHITECTURE.md)
+- [REST API Specification](./docs/API.md)
+- [Security & Threat Model](./docs/SECURITY.md)
+- [Performance Baselines & Limits](./docs/PERFORMANCE.md)
+- [Phase 7 Multi-Format Expansion Spec](./docs/PHASE-7-MULTI-FORMAT-APPLICATION-INTAKE.md)
+- [Development & Contributing Guide](./docs/DEVELOPMENT.md)
+- [Architectural Decision Records (ADRs)](./docs/adr/)
 
 ---
 

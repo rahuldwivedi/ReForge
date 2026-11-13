@@ -109,14 +109,52 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         .then((res) => setBlueprintCount(res.blueprints.length))
         .catch(() => setBlueprintCount(0));
 
-      const pollInterval = hasActiveJobs ? 1000 : 3000;
+      // Subscribe to SSE stream for the active job when running/queued
+      const activeJob = jobs.find((j) => j.status === 'running' || j.status === 'queued');
+      const abortController = new AbortController();
+
+      if (activeJob && typeof fetch === 'function') {
+        const apiBase = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3000/api/v1';
+        fetch(`${apiBase}/projects/${selectedProject._id}/jobs/${activeJob.jobId}/events`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: abortController.signal
+        })
+          .then(async (res) => {
+            if (!res.ok || !res.body) return;
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              const frames = buffer.split('\n\n');
+              buffer = frames.pop() || '';
+              for (const frame of frames) {
+                const line = frame.split('\n').find((l) => l.startsWith('data: '));
+                if (!line) continue;
+                try {
+                  const updatedJob = JSON.parse(line.slice(6));
+                  setJobs((prev) => prev.map((j) => (j.jobId === updatedJob.jobId ? updatedJob : j)));
+                } catch {}
+              }
+            }
+            reloadJobs(selectedProject._id);
+          })
+          .catch(() => {});
+      }
+
+      const pollInterval = hasActiveJobs ? 5000 : 8000;
       const interval = setInterval(() => {
         reloadJobs(selectedProject._id);
         api.listBlueprints(token, selectedProject._id)
           .then((res) => setBlueprintCount(res.blueprints.length))
           .catch(() => setBlueprintCount(0));
       }, pollInterval);
-      return () => clearInterval(interval);
+      return () => {
+        abortController.abort();
+        clearInterval(interval);
+      };
     } else {
       setArtifacts([]);
       setJobs([]);

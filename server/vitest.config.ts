@@ -8,8 +8,8 @@ export default defineConfig({
     testTimeout: 60000,
     hookTimeout: 60000,
     env: {
-      NODE_BIN: '/home/rails/.nvm/versions/node/v22.23.5/bin/node',
-      REA_BIN: '/home/rails/.nvm/versions/node/v22.23.5/lib/node_modules/rea-agents/scripts/rea.mjs'
+      ...(process.env.NODE_BIN ? { NODE_BIN: process.env.NODE_BIN } : {}),
+      ...(process.env.REA_BIN ? { REA_BIN: process.env.REA_BIN } : {})
     }
   }
 });

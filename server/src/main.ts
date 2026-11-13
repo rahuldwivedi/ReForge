@@ -17,6 +17,7 @@ import { Request, Response, NextFunction } from 'express';
 import { StructuredLogger } from './observability/structured-logger.service.js';
 import { CorrelationIdMiddleware } from './observability/correlation-id.middleware.js';
 import { HealthService } from './health/health.service.js';
+import { MongooseExceptionFilter } from './common/mongoose-exception.filter.js';
 
 // Global interceptor to remove x-powered-by header after response is sent
 class RemovePoweredByInterceptor implements NestInterceptor {
@@ -40,6 +41,7 @@ async function bootstrap() {
   // Correlation ID middleware
   app.use(new CorrelationIdMiddleware().use);
 
+  app.useGlobalFilters(new MongooseExceptionFilter());
   app.setGlobalPrefix('api/v1');
   app.enableCors({
     origin: process.env.CORS_ORIGIN || 'http://localhost:5173',

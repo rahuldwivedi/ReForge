@@ -65,36 +65,20 @@ export class BlueprintService {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    try {
-      const result = await this.purgeOrphanBlueprints();
-      if (result.deletedBlueprints > 0) {
-        console.log(`Cleaned up ${result.deletedBlueprints} orphan blueprint(s) and ${result.deletedExports} orphan export(s) on startup`);
-      }
-    } catch (err: any) {
-      console.warn('Failed to purge orphan blueprints on startup:', err.message);
-    }
+    // Orphan blueprint cleanup must be invoked explicitly via DELETE .../blueprints/orphans, never destructively on boot
   }
 
-  private aiProviderManager: AIProviderManager | null = null;
-
-  private async initializeAIProvider(consent?: Partial<ModelConsent>): Promise<void> {
-    const isExternal = consent?.externalLlmEnabled === true;
-    const consentPayload: Record<string, any> = {
-      externalLlmEnabled: isExternal,
-      ...consent,
-    };
-    if (isExternal) {
-      consentPayload.consentGrantedAt = consent?.consentGrantedAt || new Date().toISOString();
-      consentPayload.allowedProviders = (consent?.allowedProviders && consent.allowedProviders.length > 0)
-        ? consent.allowedProviders
-        : ['openai-compatible', 'mock'];
-      consentPayload.redactionRulesAcknowledged = consent?.redactionRulesAcknowledged ?? true;
+  private async validateExplicitAIConsent(consent?: Partial<ModelConsent>): Promise<void> {
+    if (!consent?.externalLlmEnabled || !consent?.redactionRulesAcknowledged) {
+      throw new BadRequestException(
+        'Explicit external LLM consent (externalLlmEnabled, redactionRulesAcknowledged) is required'
+      );
     }
-
-    const consentSchema = ModelConsentSchema.parse(consentPayload);
-    
-    this.aiProviderManager = createProviderManager({ consent: consentSchema });
-    await this.aiProviderManager.initialize('mock');
+    const consentSchema = ModelConsentSchema.parse(consent);
+    const manager = createProviderManager({ consent: consentSchema });
+    if (!manager.getConsent().externalLlmEnabled) {
+      throw new BadRequestException('AI generation requires explicit consent with valid configuration');
+    }
   }
 
   async validateIntake(
@@ -125,11 +109,14 @@ export class BlueprintService {
 
     // Validate AI provider configuration
     const aiProvider = dto.generationOptions?.aiProvider;
-    const enableAI = dto.generationOptions?.enableAI === true || (dto.generationOptions?.deterministic === false && (this.aiService?.isAvailable() ?? false));
+    const enableAI = dto.generationOptions?.enableAI === true;
 
     // Reject external AI provider if not explicitly enabled with valid consent
     if (aiProvider === 'external' && !enableAI) {
       throw new BadRequestException('External AI provider requires enableAI: true and valid consent');
+    }
+    if (enableAI) {
+      await this.validateExplicitAIConsent(dto.generationOptions?.consent);
     }
   }
 
@@ -162,14 +149,8 @@ export class BlueprintService {
 
     // Validate AI provider configuration
     const aiProvider = dto.generationOptions?.aiProvider;
-    const enableAI = dto.generationOptions?.enableAI === true || (dto.generationOptions?.deterministic === false && (this.aiService?.isAvailable() ?? false));
-    const aiConsent = dto.generationOptions?.consent || (enableAI ? {
-      externalLlmEnabled: true,
-      consentGrantedAt: new Date().toISOString(),
-      allowedProviders: ['openai-compatible', 'mock'],
-      redactionRulesAcknowledged: true,
-      acknowledgedConsent: true
-    } : undefined);
+    const enableAI = dto.generationOptions?.enableAI === true;
+    const aiConsent = dto.generationOptions?.consent;
 
     // Reject external AI provider if not explicitly enabled with valid consent
     if (aiProvider === 'external' && !enableAI) {
@@ -177,10 +158,7 @@ export class BlueprintService {
     }
 
     if (enableAI) {
-      await this.initializeAIProvider(aiConsent);
-      if (!this.aiProviderManager || !this.aiProviderManager.getConsent().externalLlmEnabled) {
-        throw new BadRequestException('AI generation requires explicit consent with valid configuration');
-      }
+      await this.validateExplicitAIConsent(aiConsent);
     }
 
     // Convert Mongoose documents to Blueprint types
@@ -361,7 +339,6 @@ export class BlueprintService {
 
   async listBlueprints(ownerId: string, projectId: string): Promise<BlueprintDocument[]> {
     await this.projectsService.findById(ownerId, projectId);
-    await this.purgeOrphanBlueprints(ownerId, projectId);
     return this.blueprintModel
       .find({ projectId })
       .sort({ revision: -1 })
@@ -452,7 +429,8 @@ export class BlueprintService {
             }
           }
         } catch {
-          isOrphan = true;
+          // Fail closed: transient DB errors must preserve blueprints rather than deleting them
+          isOrphan = false;
         }
 
         if (isOrphan) {

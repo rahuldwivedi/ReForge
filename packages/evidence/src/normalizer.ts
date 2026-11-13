@@ -67,7 +67,8 @@ interface MakeFindingOptions {
 export function normalizeReaEvidence(
   rawBundle: any,
   sourceArtifactId: string,
-  _detectedFormat?: string
+  _detectedFormat?: string,
+  idNamespace = 'primary'
 ): NormalizationResult {
   const evidenceRecords: EvidenceRecord[] = [];
   const findings: Finding[] = [];
@@ -76,9 +77,11 @@ export function normalizeReaEvidence(
   let evidenceSeq = 1;
   let findingSeq = 1;
 
-  // Guarantee valid evidenceId format (EV-XXXX) and findingId format (F-XXXX)
-  const nextEv = () => `EV-${String(evidenceSeq++).padStart(4, '0')}`;
-  const nextFi = () => `F-${String(findingSeq++).padStart(4, '0')}`;
+  // Derive a deterministic numeric namespace per artifact + pass so IDs never collide across artifacts or passes
+  const nsHash = crypto.createHash('sha256').update(`${sourceArtifactId}:${idNamespace}`).digest('hex');
+  const nsPrefix = BigInt('0x' + nsHash.slice(0, 10)).toString(10);
+  const nextEv = () => `EV-${nsPrefix}${String(evidenceSeq++).padStart(4, '0')}`;
+  const nextFi = () => `F-${nsPrefix}${String(findingSeq++).padStart(4, '0')}`;
 
   function mkEv(opts: MakeEvidenceOptions): EvidenceRecord {
     const evId = nextEv();

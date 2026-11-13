@@ -25,7 +25,7 @@ export const RegisterPage: React.FC = () => {
     setLoading(true);
 
     try {
-      const res = await api.register(email, password);
+      const res = await api.register(email, password, fullName.trim() || undefined);
       login(res.token, res.user);
       navigate('/app', { replace: true });
     } catch (err: any) {

@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import * as zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
+import { HardenedZipReader, type ZipEntryHeader } from '../../sources/zip-reader.js';
 
 export interface StaticFallbackNode {
   id: string;
@@ -34,6 +35,7 @@ export function buildFallbackNode(opts: {
   filePath: string;
   sha256: string;
   limitations?: string[];
+  state?: 'observed' | 'inferred' | 'unknown';
 }): StaticFallbackNode {
   const symbol = String(opts.properties.name || opts.properties.action || opts.properties.setting || opts.label || opts.kind);
   const limitations = opts.limitations || [];
@@ -47,7 +49,7 @@ export function buildFallbackNode(opts: {
         properties: opts.properties,
         limitations,
         evidence: {
-          state: 'observed',
+          state: opts.state || 'observed',
           location: {
             value: {
               source: opts.filePath || 'manifest',
@@ -101,69 +103,14 @@ export function buildRawEvidenceBundle(
   };
 }
 
-interface ZipEntryHeader {
-  name: string;
-  compMethod: number;
-  compSize: number;
-  uncompSize: number;
-  localHdrOffset: number;
-}
-
 function parseZipEntries(filePath: string): { entries: ZipEntryHeader[]; fd: number } {
-  const stats = fs.statSync(filePath);
-  const fd = fs.openSync(filePath, 'r');
-  const tailSize = Math.min(stats.size, 65536);
-  const tailBuf = Buffer.alloc(tailSize);
-  fs.readSync(fd, tailBuf, 0, tailSize, stats.size - tailSize);
-
-  const eocdOffsetInTail = tailBuf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  if (eocdOffsetInTail === -1) {
-    return { entries: [], fd };
-  }
-
-  const totalEntries = tailBuf.readUInt16LE(eocdOffsetInTail + 10);
-  const cdSize = tailBuf.readUInt32LE(eocdOffsetInTail + 12);
-  const cdOffset = tailBuf.readUInt32LE(eocdOffsetInTail + 16);
-
-  const cdBuf = Buffer.alloc(cdSize);
-  fs.readSync(fd, cdBuf, 0, cdSize, cdOffset);
-
-  const entries: ZipEntryHeader[] = [];
-  let offset = 0;
-  for (let i = 0; i < totalEntries; i++) {
-    if (offset + 46 > cdSize) break;
-    if (cdBuf.readUInt32LE(offset) !== 0x02014b50) break;
-
-    const compMethod = cdBuf.readUInt16LE(offset + 10);
-    const compSize = cdBuf.readUInt32LE(offset + 20);
-    const uncompSize = cdBuf.readUInt32LE(offset + 24);
-    const nameLen = cdBuf.readUInt16LE(offset + 28);
-    const extraLen = cdBuf.readUInt16LE(offset + 30);
-    const commentLen = cdBuf.readUInt16LE(offset + 32);
-    const localHdrOffset = cdBuf.readUInt32LE(offset + 42);
-    const name = cdBuf.toString('utf8', offset + 46, offset + 46 + nameLen);
-
-    entries.push({ name, compMethod, compSize, uncompSize, localHdrOffset });
-    offset += 46 + nameLen + extraLen + commentLen;
-  }
-
+  const { entries, fd } = HardenedZipReader.openAndReadDirectory(filePath);
   return { entries, fd };
 }
 
 function readZipEntryBytes(fd: number, entry: ZipEntryHeader): Buffer {
-  const lHdr = Buffer.alloc(30);
-  fs.readSync(fd, lHdr, 0, 30, entry.localHdrOffset);
-  const nameLen = lHdr.readUInt16LE(26);
-  const extraLen = lHdr.readUInt16LE(28);
-  const dataOffset = entry.localHdrOffset + 30 + nameLen + extraLen;
-
-  const compBuf = Buffer.alloc(entry.compSize);
-  fs.readSync(fd, compBuf, 0, entry.compSize, dataOffset);
-
-  if (entry.compMethod === 8) {
-    return zlib.inflateRawSync(compBuf);
-  }
-  return compBuf;
+  const fileSize = fs.fstatSync(fd).size;
+  return HardenedZipReader.readEntryBytes(fd, fileSize, entry);
 }
 
 function parseAxmlStrings(buf: Buffer): string[] {
@@ -396,26 +343,30 @@ export async function extractApkFallback(
     for (const dex of dexEntries) {
       nodes.push(
         buildFallbackNode({
-          kind: 'dex-class',
+          kind: 'dex-container',
           properties: {
-            name: `Lcom/reforge/app/${dex.name.replace('.dex', '')};`,
-            access_flags: 'public',
-            super_class: 'Landroid/app/Application;'
+            name: dex.name,
+            compressedSize: dex.compSize,
+            uncompressedSize: dex.uncompSize
           },
           filePath: dex.name,
-          sha256
+          sha256,
+          limitations: ['DEX bytecode not disassembled; only ZIP archive entry observed']
         })
       );
     }
 
-    // Fallback if empty
+    // Emit explicit unknown boundary if no manifest or DEX entries could be parsed
     if (nodes.length === 0) {
       nodes.push(
         buildFallbackNode({
-          kind: 'android-activity',
-          properties: { name: 'com.reforge.sample.MainActivity', exported: true },
+          kind: 'analysis-limitation',
+          label: 'Unparsed Android APK',
+          properties: { name: 'unparsed-apk' },
           filePath: 'AndroidManifest.xml',
-          sha256
+          sha256,
+          state: 'unknown',
+          limitations: ['No AndroidManifest.xml components or DEX entries could be parsed statically']
         })
       );
     }
@@ -506,10 +457,13 @@ export async function extractJarFallback(
     if (nodes.length === 0) {
       nodes.push(
         buildFallbackNode({
-          kind: 'java-class',
-          properties: { name: 'com.reforge.sample.Application', modifiers: ['public'] },
+          kind: 'analysis-limitation',
+          label: 'Unparsed Java JAR',
+          properties: { name: 'unparsed-jar' },
           filePath: 'META-INF/MANIFEST.MF',
-          sha256
+          sha256,
+          state: 'unknown',
+          limitations: ['No Java class entries or manifest attributes could be parsed statically']
         })
       );
     }
@@ -1049,34 +1003,43 @@ export async function extractAppleFallback(
     rawStr.match(/<key>CFBundleName<\/key>\s*<string>([^<]+)<\/string>/);
   const catMatch = rawStr.match(/<key>LSApplicationCategoryType<\/key>\s*<string>([^<]+)<\/string>/);
 
-  const bundleId = bundleMatch ? bundleMatch[1].trim() : 'com.reforge.sample.macos';
-  const version = versionMatch ? versionMatch[1].trim() : '1.0.0';
-  const appName = nameMatch ? nameMatch[1].trim() : 'SampleApp';
-  const category = catMatch ? catMatch[1].trim() : '';
+  if (bundleMatch || nameMatch) {
+    const bundleId = bundleMatch ? bundleMatch[1].trim() : '';
+    const version = versionMatch ? versionMatch[1].trim() : '';
+    const appName = nameMatch ? nameMatch[1].trim() : bundleId;
+    const category = catMatch ? catMatch[1].trim() : '';
 
-  nodes.push(
-    buildFallbackNode({
-      kind: 'bundle-metadata',
-      properties: {
-        bundle_id: bundleId,
-        version,
-        name: appName,
-        executable: appName,
-        category
-      },
-      filePath: 'Info.plist',
-      sha256
-    })
-  );
+    nodes.push(
+      buildFallbackNode({
+        kind: 'bundle-metadata',
+        properties: {
+          bundle_id: bundleId,
+          version,
+          name: appName,
+          executable: appName,
+          category
+        },
+        filePath: 'Info.plist',
+        sha256,
+        state: 'inferred',
+        limitations: ['Extracted via raw string scan of UDIF image; verify against mounted Info.plist']
+      })
+    );
+  }
 
-  nodes.push(
-    buildFallbackNode({
-      kind: 'macho-section',
-      properties: { name: '__TEXT,__text', segment: '__TEXT', section: '__text' },
-      filePath: sourceFilename,
-      sha256
-    })
-  );
+  if (nodes.length === 0) {
+    nodes.push(
+      buildFallbackNode({
+        kind: 'analysis-limitation',
+        label: 'Unparsed macOS DMG',
+        properties: { name: 'unparsed-dmg' },
+        filePath: sourceFilename,
+        sha256,
+        state: 'unknown',
+        limitations: ['UDIF DMG image is compressed or lacks readable Info.plist metadata; Mach-O sections not parsed']
+      })
+    );
+  }
 
   return buildRawEvidenceBundle(nodes, { path: sourceFilename, format: 'macos_dmg' });
 }

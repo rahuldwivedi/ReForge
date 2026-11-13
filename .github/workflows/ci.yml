@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.6.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r run build
+      - run: pnpm --filter @reforge/contracts test
+      - run: pnpm --filter @reforge/core test
+      - run: pnpm --filter @reforge/docs-renderer test
+      - run: pnpm --filter @reforge/blueprint test
+      - run: pnpm --filter @reforge/ai-provider test
+      - run: pnpm --filter @reforge/client test
+      - run: pnpm --filter @reforge/server exec vitest run src/

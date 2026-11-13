@@ -72,7 +72,15 @@ export class JobsService {
       ]
     });
 
-    await jobDoc.save();
+    try {
+      await jobDoc.save();
+    } catch (err: any) {
+      if (err?.code === 11000) {
+        const dup = await this.jobModel.findOne({ projectId, idempotencyKey }).exec();
+        if (dup) return dup;
+      }
+      throw err;
+    }
 
     // 5. Enqueue into BullMQ
     try {
@@ -130,10 +138,31 @@ export class JobsService {
       throw new BadRequestException(`Cannot cancel job in '${job.status}' status`);
     }
 
-    job.status = 'canceled';
-    job.currentMilestone = 'Job canceled by user request';
-    job.logs.push(`[${new Date().toISOString()}] Job canceled by user`);
-    await job.save();
+    let canceledJob = job;
+    if (typeof this.jobModel.findOneAndUpdate === 'function') {
+      const updated = await this.jobModel.findOneAndUpdate(
+        { projectId, ownerId, jobId, status: { $in: ['queued', 'running'] } },
+        {
+          $set: {
+            status: 'canceled',
+            currentMilestone: 'Job canceled by user request'
+          },
+          $push: {
+            logs: `[${new Date().toISOString()}] Job canceled by user`
+          }
+        },
+        { new: true }
+      ).exec();
+      if (!updated) {
+        throw new BadRequestException('Job already finished or canceled');
+      }
+      canceledJob = updated;
+    } else {
+      job.status = 'canceled';
+      job.currentMilestone = 'Job canceled by user request';
+      job.logs.push(`[${new Date().toISOString()}] Job canceled by user`);
+      await job.save();
+    }
 
     // Discard from BullMQ if still waiting
     try {
@@ -145,7 +174,7 @@ export class JobsService {
       // Ignore queue removal error if worker already picked it up
     }
 
-    return job;
+    return canceledJob;
   }
 
   async getQueueMetrics(): Promise<{ waiting: number; active: number; completed: number; failed: number; delayed: number }> {

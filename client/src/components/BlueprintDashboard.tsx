@@ -104,25 +104,24 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const [enrichingRetry, setEnrichingRetry] = useState(false);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const getAIConsent = () => ({
-    externalLlmEnabled: true,
-    acknowledgedConsent: true,
-    consentGrantedAt: new Date().toISOString(),
-    allowedProviders: ['openai-compatible', 'mock'],
-    redactionRulesAcknowledged: true,
+    externalLlmEnabled: false,
+    acknowledgedConsent: false,
+    consentGrantedAt: undefined,
+    allowedProviders: ['openai-compatible'],
+    redactionRulesAcknowledged: false,
   });
   const [generateForm, setGenerateForm] = useState<GenerateBlueprintDto>({
     sourceArtifactId: '',
     reviewedFindingIds: [],
     generationOptions: {
-      enableAI: true,
-      deterministic: false,
-      aiProvider: 'external',
+      enableAI: false,
+      deterministic: true,
+      aiProvider: 'deterministic',
       consent: {
-        externalLlmEnabled: true,
-        acknowledgedConsent: true,
-        consentGrantedAt: new Date().toISOString(),
-        allowedProviders: ['openai-compatible', 'mock'],
-        redactionRulesAcknowledged: true,
+        externalLlmEnabled: false,
+        acknowledgedConsent: false,
+        allowedProviders: ['openai-compatible'],
+        redactionRulesAcknowledged: false,
       }
     }
   });

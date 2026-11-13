@@ -1,0 +1,49 @@
+services:
+  mongodb:
+    image: mongo:7
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - reforge_mongo:/data/db
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6380:6379"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: production
+      REFORGE_ROLE: api
+      MONGODB_URI: mongodb://mongodb:27017/reforge
+      REDIS_URL: redis://redis:6379
+      SESSION_SECRET: ${SESSION_SECRET}
+    depends_on:
+      - mongodb
+      - redis
+    volumes:
+      - reforge_storage:/app/storage
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    environment:
+      NODE_ENV: production
+      REFORGE_ROLE: worker
+      MONGODB_URI: mongodb://mongodb:27017/reforge
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      - mongodb
+      - redis
+    volumes:
+      - reforge_storage:/app/storage
+
+volumes:
+  reforge_mongo:
+  reforge_storage:

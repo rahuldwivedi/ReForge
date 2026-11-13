@@ -389,8 +389,8 @@ export class InstallerUnpackAdapter {
       return exeFiles.sort((a, b) => b.sizeBytes - a.sizeBytes)[0];
     }
 
-    // Default to largest binary
-    return files.slice().sort((a, b) => b.sizeBytes - a.sizeBytes)[0];
+    // Do not fall back to arbitrary non-executable largest files (FUNC-05)
+    return undefined;
   }
 
   /**

@@ -12,6 +12,12 @@ import { AuthModule } from '../auth/auth.module.js';
 import { AnalysisModule } from '../analysis/analysis.module.js';
 import { BlueprintModule } from '../blueprint/blueprint.module.js';
 
+const role = process.env.REFORGE_ROLE || 'both';
+const jobProviders: any[] = [JobsService];
+if (role !== 'api') {
+  jobProviders.push(AnalysisProcessor);
+}
+
 @Module({
   imports: [
     MongooseModule.forFeature([
@@ -27,8 +33,8 @@ import { BlueprintModule } from '../blueprint/blueprint.module.js';
     AnalysisModule,
     forwardRef(() => BlueprintModule)
   ],
-  controllers: [JobsController],
-  providers: [JobsService, AnalysisProcessor],
+  controllers: role === 'worker' ? [] : [JobsController],
+  providers: jobProviders,
   exports: [JobsService]
 })
 export class JobsModule {}
