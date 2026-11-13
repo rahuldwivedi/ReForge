@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   Body,
+  Query,
   UseGuards,
   Req,
   Res,
@@ -12,7 +13,9 @@ import {
 } from '@nestjs/common';
 import { Response } from 'express';
 import { AuthGuard } from '../auth/guards/auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/auth-request.interface.js';
 import { JobsService } from './jobs.service.js';
+import { parsePagination } from '../common/pagination.js';
 
 @Controller('projects/:projectId/jobs')
 @UseGuards(AuthGuard)
@@ -26,17 +29,18 @@ export class JobsController {
   async create(
     @Param('projectId') projectId: string,
     @Body() body: { sourceArtifactId: string; kind?: string; idempotencyKey?: string; correlationId?: string },
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     if (!body || !body.sourceArtifactId) {
       throw new BadRequestException('sourceArtifactId is required');
     }
 
-    const correlationId =
+    const rawCorr =
       body.correlationId ||
-      req.correlationId ||
+      (req as any).correlationId ||
       req.headers['x-request-id'] ||
       req.headers['x-correlation-id'];
+    const correlationId = (Array.isArray(rawCorr) ? rawCorr[0] : rawCorr)?.slice(0, 128).replace(/[\r\n]/g, '');
 
     const job = await this.jobsService.createJob(req.user.id, projectId, {
       ...body,
@@ -46,8 +50,13 @@ export class JobsController {
   }
 
   @Get()
-  async list(@Param('projectId') projectId: string, @Req() req: any) {
-    const jobs = await this.jobsService.listJobs(req.user.id, projectId);
+  async list(
+    @Param('projectId') projectId: string,
+    @Query('limit') limitRaw: string,
+    @Query('skip') skipRaw: string,
+    @Req() req: AuthenticatedRequest
+  ) {
+    const jobs = await this.jobsService.listJobs(req.user.id, projectId, parsePagination(limitRaw, skipRaw));
     return { jobs };
   }
 
@@ -55,7 +64,7 @@ export class JobsController {
   async getOne(
     @Param('projectId') projectId: string,
     @Param('jobId') jobId: string,
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     const job = await this.jobsService.getJob(req.user.id, projectId, jobId);
     return { job };
@@ -65,7 +74,7 @@ export class JobsController {
   async cancel(
     @Param('projectId') projectId: string,
     @Param('jobId') jobId: string,
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     const job = await this.jobsService.cancelJob(req.user.id, projectId, jobId);
     return { job, message: 'Job canceled successfully' };
@@ -75,7 +84,7 @@ export class JobsController {
   async events(
     @Param('projectId') projectId: string,
     @Param('jobId') jobId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Res() res: Response
   ) {
     const ownerId = req.user.id;

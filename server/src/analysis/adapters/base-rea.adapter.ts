@@ -1,0 +1,189 @@
+import { Logger } from '@nestjs/common';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as crypto from 'node:crypto';
+import { AnalysisAdapter } from './analysis-adapter.interface.js';
+import { getProjectRoot } from '../../jobs/redis-connection.js';
+import {
+  createJobScratchDir,
+  removeJobScratchDir,
+  executeIsolatedWorker
+} from './worker-isolation.js';
+
+export async function computeFileSha256Stream(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+    stream.on('error', reject);
+  });
+}
+
+export abstract class BaseReaAdapter implements AnalysisAdapter {
+  abstract readonly id: string;
+  abstract readonly name: string;
+  protected abstract readonly logger: Logger;
+
+  protected readonly scratchRoot: string;
+  protected readonly evidenceRoot: string;
+
+  constructor() {
+    const root = getProjectRoot();
+    this.scratchRoot = path.resolve(root, 'storage', 'scratch');
+    this.evidenceRoot = path.resolve(root, 'storage', 'evidence');
+    fs.mkdirSync(this.scratchRoot, { recursive: true });
+    fs.mkdirSync(this.evidenceRoot, { recursive: true });
+  }
+
+  abstract supports(source: { kind: string; detectedType?: string }): boolean;
+
+  abstract analyze(input: {
+    safePath: string;
+    jobId: string;
+    profile?: string;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+  }): Promise<{
+    rawEvidenceFile: string;
+    summary?: Record<string, unknown>;
+    coverage: Record<string, unknown>;
+    warnings: string[];
+  }>;
+
+  async preflight(): Promise<{ ready: boolean; diagnostics: string[]; version: string }> {
+    const diagnostics: string[] = [];
+    let version = 'unknown';
+
+    try {
+      const res = await this.execCommand(['--version'], 5000);
+      const match = res.stdout.trim().match(/(\d+\.\d+\.\d+)/);
+      if (match) {
+        version = match[1];
+        diagnostics.push(`Detected REA binary version: ${version}`);
+      } else {
+        diagnostics.push(`Unexpected REA version output: ${res.stdout.trim()}`);
+      }
+    } catch (err: any) {
+      diagnostics.push(`REA CLI check failed: ${err.message}`);
+    }
+
+    const ready = version === '6.9.0' || version.startsWith('6.');
+    return { ready, diagnostics, version };
+  }
+
+  protected async runReaWithFallback(opts: {
+    safePath: string;
+    jobId: string;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    stagedFilename: string;
+    reaSubcommand: string;
+    platform: string;
+    fallbackLabel: string;
+    fallbackExtractor: (effectiveTarget: string, sha256: string, originalName: string) => Promise<any>;
+  }): Promise<{
+    rawEvidenceFile: string;
+    summary?: Record<string, unknown>;
+    coverage: Record<string, unknown>;
+    warnings: string[];
+  }> {
+    const {
+      safePath,
+      jobId,
+      signal,
+      timeoutMs = 300000,
+      stagedFilename,
+      reaSubcommand,
+      platform,
+      fallbackLabel,
+      fallbackExtractor
+    } = opts;
+    const warnings: string[] = [];
+
+    if (!fs.existsSync(safePath)) {
+      throw new Error(`Target path does not exist: ${safePath}`);
+    }
+
+    const scratchDir = createJobScratchDir(this.scratchRoot, jobId);
+    const evidenceOutputFile = path.join(this.evidenceRoot, `${jobId}.json`);
+
+    try {
+      fs.mkdirSync(this.evidenceRoot, { recursive: true });
+      const stagedPath = path.join(scratchDir, stagedFilename);
+      try {
+        fs.copyFileSync(safePath, stagedPath);
+      } catch (err: any) {
+        this.logger.warn(`Failed to stage ${stagedFilename} to scratch directory: ${err.message}`);
+      }
+
+      const effectiveTarget = fs.existsSync(stagedPath) ? stagedPath : safePath;
+      let rawBundle: any;
+
+      const args = [
+        reaSubcommand,
+        effectiveTarget,
+        '--detail',
+        'summary',
+        '--evidence_output',
+        evidenceOutputFile,
+        '--format',
+        'json'
+      ];
+
+      try {
+        const execResult = await this.execCommand(args, timeoutMs, signal);
+        if (!fs.existsSync(evidenceOutputFile)) {
+          throw new Error(
+            `REA ${platform} analysis completed (exit code ${execResult.exitCode}) but output file was not created`
+          );
+        }
+        const fileContent = await fs.promises.readFile(evidenceOutputFile, 'utf8');
+        rawBundle = JSON.parse(fileContent);
+      } catch (err: any) {
+        if (err?.message === 'JOB_CANCELED' || /timed out/i.test(err?.message || '')) {
+          throw err;
+        }
+        this.logger.warn(
+          `REA ${platform} analysis unavailable or failed (${err.message}); falling back to static ${fallbackLabel} extraction`
+        );
+        warnings.push(`Static ${fallbackLabel} extraction fallback active (external decompiler unavailable)`);
+
+        const sha256 = await computeFileSha256Stream(safePath);
+        rawBundle = await fallbackExtractor(effectiveTarget, sha256, path.basename(safePath));
+        await fs.promises.writeFile(evidenceOutputFile, JSON.stringify(rawBundle, null, 2), 'utf8');
+      }
+
+      const record = rawBundle.records?.[0] || {};
+      const coverage = record.relationship_coverage || {};
+      const summary = {
+        reaVersion: '6.9.0',
+        recordCount: rawBundle.records?.length || 0,
+        analysisProfile: record.analysis_profile || 'default',
+        authority: record.authority || 'rea',
+        platform
+      };
+
+      if (record.limitations && Array.isArray(record.limitations)) {
+        warnings.push(...record.limitations);
+      }
+
+      return {
+        rawEvidenceFile: evidenceOutputFile,
+        summary,
+        coverage,
+        warnings
+      };
+    } finally {
+      removeJobScratchDir(scratchDir);
+    }
+  }
+
+  protected async execCommand(
+    args: string[],
+    timeoutMs: number,
+    signal?: AbortSignal
+  ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+    return executeIsolatedWorker({ args, timeoutMs, signal });
+  }
+}

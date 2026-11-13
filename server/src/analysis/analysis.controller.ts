@@ -12,7 +12,9 @@ import {
 } from '@nestjs/common';
 import { Response } from 'express';
 import { AuthGuard } from '../auth/guards/auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/auth-request.interface.js';
 import { AnalysisService } from './analysis.service.js';
+import { parsePagination } from '../common/pagination.js';
 
 @Controller('projects/:projectId')
 @UseGuards(AuthGuard)
@@ -23,8 +25,12 @@ export class AnalysisController {
   ) {}
 
   @Get('investigation')
-  async getSummary(@Param('projectId') projectId: string, @Req() req: any) {
-    return await this.analysisService.getInvestigationSummary(req.user.id, projectId);
+  async getSummary(
+    @Param('projectId') projectId: string,
+    @Query('sourceArtifactId') sourceArtifactId: string,
+    @Req() req: AuthenticatedRequest
+  ) {
+    return await this.analysisService.getInvestigationSummary(req.user.id, projectId, sourceArtifactId);
   }
 
   @Get('findings')
@@ -34,13 +40,20 @@ export class AnalysisController {
     @Query('epistemicStatus') epistemicStatus: string,
     @Query('reviewStatus') reviewStatus: string,
     @Query('search') search: string,
-    @Req() req: any
+    @Query('sourceArtifactId') sourceArtifactId: string,
+    @Query('limit') limitRaw: string,
+    @Query('skip') skipRaw: string,
+    @Req() req: AuthenticatedRequest
   ) {
+    const { limit, skip } = parsePagination(limitRaw, skipRaw);
     const findings = await this.analysisService.listFindings(req.user.id, projectId, {
       category,
       epistemicStatus,
       reviewStatus,
-      search
+      search,
+      sourceArtifactId,
+      limit,
+      skip
     });
     return { findings };
   }
@@ -49,7 +62,7 @@ export class AnalysisController {
   async getFinding(
     @Param('projectId') projectId: string,
     @Param('findingId') findingId: string,
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     return await this.analysisService.getFinding(req.user.id, projectId, findingId);
   }
@@ -59,7 +72,7 @@ export class AnalysisController {
     @Param('projectId') projectId: string,
     @Param('findingId') findingId: string,
     @Body() body: { reviewStatus?: string; userCorrection?: string },
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     const finding = await this.analysisService.reviewFinding(
       req.user.id,
@@ -71,7 +84,7 @@ export class AnalysisController {
   }
 
   @Get('evidence')
-  async listEvidence(@Param('projectId') projectId: string, @Req() req: any) {
+  async listEvidence(@Param('projectId') projectId: string, @Req() req: AuthenticatedRequest) {
     const evidence = await this.analysisService.listEvidence(req.user.id, projectId);
     return { evidence };
   }
@@ -80,7 +93,7 @@ export class AnalysisController {
   async getEvidence(
     @Param('projectId') projectId: string,
     @Param('evidenceId') evidenceId: string,
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     const evidence = await this.analysisService.getEvidence(req.user.id, projectId, evidenceId);
     return { evidence };
@@ -90,7 +103,7 @@ export class AnalysisController {
   async downloadRawEvidence(
     @Param('projectId') projectId: string,
     @Param('jobId') jobId: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Res() res: Response
   ) {
     // Verify user owns project and job

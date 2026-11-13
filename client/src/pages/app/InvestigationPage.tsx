@@ -102,6 +102,7 @@ export const InvestigationPage: React.FC = () => {
         jobs={jobs}
         onGenerateBlueprint={handleGenerateBlueprint}
         blueprintCount={blueprintCount}
+        artifacts={artifacts}
       />
     </div>
   );

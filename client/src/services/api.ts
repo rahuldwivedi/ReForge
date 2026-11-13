@@ -668,8 +668,15 @@ export const api = {
     return res.json();
   },
 
-  async getInvestigationSummary(token: string, projectId: string): Promise<InvestigationSummary> {
-    const res = await fetch(`${API_BASE}/projects/${projectId}/investigation`, {
+  async getInvestigationSummary(
+    token: string,
+    projectId: string,
+    sourceArtifactId?: string
+  ): Promise<InvestigationSummary> {
+    const params = new URLSearchParams();
+    if (sourceArtifactId) params.append('sourceArtifactId', sourceArtifactId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await fetch(`${API_BASE}/projects/${projectId}/investigation${qs}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
     if (!res.ok) {
@@ -682,9 +689,10 @@ export const api = {
   async listFindings(
     token: string,
     projectId: string,
-    filters?: { category?: string; epistemicStatus?: string; search?: string; reviewStatus?: string }
+    filters?: { category?: string; epistemicStatus?: string; search?: string; reviewStatus?: string; sourceArtifactId?: string }
   ): Promise<{ findings: Finding[] }> {
     const params = new URLSearchParams();
+    if (filters?.sourceArtifactId) params.append('sourceArtifactId', filters.sourceArtifactId);
     if (filters?.category) params.append('category', filters.category);
     if (filters?.epistemicStatus) params.append('epistemicStatus', filters.epistemicStatus);
     if (filters?.reviewStatus) params.append('reviewStatus', filters.reviewStatus);

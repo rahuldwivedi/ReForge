@@ -17,6 +17,8 @@ import {
 import { BlueprintService, GenerateBlueprintDto } from './blueprint.service.js';
 import { JobsService } from '../jobs/jobs.service.js';
 import { AuthGuard } from '../auth/guards/auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/auth-request.interface.js';
+import { parsePagination } from '../common/pagination.js';
 
 @Controller('projects/:projectId/blueprints')
 @UseGuards(AuthGuard)
@@ -32,7 +34,7 @@ export class BlueprintController {
   async generateBlueprint(
     @Param('projectId') projectId: string,
     @Body() body: GenerateBlueprintDto,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Res({ passthrough: true }) res: any,
     @Query('async') isAsyncQuery?: string
   ) {
@@ -70,7 +72,7 @@ export class BlueprintController {
     @Param('projectId') projectId: string,
     @Param('blueprintId') blueprintId: string,
     @Body() body: { targetStack?: { frontend?: string; backend?: string; database?: string } },
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     const result = await this.blueprintService.enrichBlueprint(req.user.id, projectId, blueprintId, body.targetStack);
     return {
@@ -83,9 +85,11 @@ export class BlueprintController {
   @Get()
   async listBlueprints(
     @Param('projectId') projectId: string,
-    @Req() req: any
+    @Query('limit') limitRaw: string,
+    @Query('skip') skipRaw: string,
+    @Req() req: AuthenticatedRequest
   ) {
-    const blueprints = await this.blueprintService.listBlueprints(req.user.id, projectId);
+    const blueprints = await this.blueprintService.listBlueprints(req.user.id, projectId, parsePagination(limitRaw, skipRaw));
     return {
       blueprints: blueprints.map(b => ({
         id: b._id.toString(),
@@ -104,7 +108,7 @@ export class BlueprintController {
   async getBlueprint(
     @Param('projectId') projectId: string,
     @Param('blueprintId') blueprintId: string,
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     const blueprint = await this.blueprintService.getBlueprint(req.user.id, projectId, blueprintId);
     return {
@@ -145,7 +149,7 @@ export class BlueprintController {
   async listBlueprintDocuments(
     @Param('projectId') projectId: string,
     @Param('blueprintId') blueprintId: string,
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     const docs = await this.blueprintService.getBlueprintDocuments(req.user.id, projectId, blueprintId);
     return {
@@ -157,11 +161,10 @@ export class BlueprintController {
   async getBlueprintDocument(
     @Param('projectId') projectId: string,
     @Param('blueprintId') blueprintId: string,
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
-    const rawPath = Array.isArray(req.params.path)
-      ? req.params.path.join('/')
-      : (req.params.path || req.params[0] || req.params.documentPath || '');
+    const rawVal = req.params.path || req.params[0] || req.params.documentPath || '';
+    const rawPath = Array.isArray(rawVal) ? rawVal.join('/') : rawVal;
     const content = await this.blueprintService.getBlueprintDocument(req.user.id, projectId, blueprintId, rawPath);
     return { content };
   }
@@ -170,7 +173,7 @@ export class BlueprintController {
   async validateBlueprint(
     @Param('projectId') projectId: string,
     @Param('blueprintId') blueprintId: string,
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     const validation = await this.blueprintService.validateBlueprint(req.user.id, projectId, blueprintId);
     return validation;
@@ -179,7 +182,7 @@ export class BlueprintController {
   @Delete('orphans')
   async purgeOrphanBlueprints(
     @Param('projectId') projectId: string,
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     const result = await this.blueprintService.purgeOrphanBlueprints(req.user.id, projectId);
     return { success: true, message: 'Orphan blueprints purged successfully', ...result };
@@ -190,7 +193,7 @@ export class BlueprintController {
     @Param('projectId') projectId: string,
     @Param('blueprintId') blueprintId: string,
     @Query('revision') revisionQuery: string,
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     const revision = revisionQuery ? parseInt(revisionQuery, 10) : undefined;
     await this.blueprintService.deleteBlueprint(req.user.id, projectId, blueprintId, revision);
@@ -202,7 +205,7 @@ export class BlueprintController {
     @Param('projectId') projectId: string,
     @Param('blueprintId') blueprintId: string,
     @Body() body: { name?: string; description?: string; targetStack?: { frontend?: string; backend?: string; database?: string }; intendedUse?: string },
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     const result = await this.blueprintService.updateBlueprintProject(req.user.id, projectId, blueprintId, body);
     return {

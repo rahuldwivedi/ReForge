@@ -119,9 +119,16 @@ export class SourcesService {
     }
   }
 
-  async findByProject(ownerId: string, projectId: string): Promise<SourceArtifactDocument[]> {
+  async findByProject(
+    ownerId: string,
+    projectId: string,
+    pagination?: { limit?: number; skip?: number }
+  ): Promise<SourceArtifactDocument[]> {
     await this.projectsService.findById(ownerId, projectId);
-    return this.artifactModel.find({ projectId, ownerId, status: { $ne: 'deleted' } }).sort({ createdAt: -1 }).exec();
+    const q = this.artifactModel.find({ projectId, ownerId, status: { $ne: 'deleted' } }).sort({ createdAt: -1 });
+    if (pagination?.skip !== undefined) q.skip(pagination.skip);
+    if (pagination?.limit !== undefined) q.limit(pagination.limit);
+    return q.exec();
   }
 
   async findById(ownerId: string, projectId: string, artifactId: string): Promise<SourceArtifactDocument> {

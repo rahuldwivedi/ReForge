@@ -1,3 +1,4 @@
+import React, { Suspense, lazy } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 import { PublicLayout } from '../layouts/PublicLayout.tsx';
 import { AuthLayout } from '../layouts/AuthLayout.tsx';
@@ -9,23 +10,43 @@ import { GuestRoute } from './guards/GuestRoute.tsx';
 import { HomePage } from '../pages/public/HomePage.tsx';
 import { FeaturesPage } from '../pages/public/FeaturesPage.tsx';
 import { FormatsPage } from '../pages/public/FormatsPage.tsx';
-import { ShowcasePage } from '../pages/public/ShowcasePage.tsx';
+const ShowcasePage = lazy(() =>
+  import('../pages/public/ShowcasePage.tsx').then((m) => ({ default: m.ShowcasePage }))
+);
 
 // Auth Pages
 import { LoginPage } from '../pages/auth/LoginPage.tsx';
 import { RegisterPage } from '../pages/auth/RegisterPage.tsx';
 import { ForgotPasswordPage } from '../pages/auth/ForgotPasswordPage.tsx';
 
-// App Pages
-import { DashboardPage } from '../pages/app/DashboardPage.tsx';
-import { ProjectsPage } from '../pages/app/ProjectsPage.tsx';
-import { ProjectWorkspacePage } from '../pages/app/ProjectWorkspacePage.tsx';
-import { InvestigationPage } from '../pages/app/InvestigationPage.tsx';
-import { BlueprintPage } from '../pages/app/BlueprintPage.tsx';
-import { SettingsPage } from '../pages/app/SettingsPage.tsx';
+// Lazy-loaded App Pages (route-level code splitting)
+const DashboardPage = lazy(() =>
+  import('../pages/app/DashboardPage.tsx').then((m) => ({ default: m.DashboardPage }))
+);
+const ProjectsPage = lazy(() =>
+  import('../pages/app/ProjectsPage.tsx').then((m) => ({ default: m.ProjectsPage }))
+);
+const ProjectWorkspacePage = lazy(() =>
+  import('../pages/app/ProjectWorkspacePage.tsx').then((m) => ({ default: m.ProjectWorkspacePage }))
+);
+const InvestigationPage = lazy(() =>
+  import('../pages/app/InvestigationPage.tsx').then((m) => ({ default: m.InvestigationPage }))
+);
+const BlueprintPage = lazy(() =>
+  import('../pages/app/BlueprintPage.tsx').then((m) => ({ default: m.BlueprintPage }))
+);
+const SettingsPage = lazy(() =>
+  import('../pages/app/SettingsPage.tsx').then((m) => ({ default: m.SettingsPage }))
+);
 
 // Not Found
 import { NotFoundPage } from '../pages/NotFoundPage.tsx';
+
+const withSuspense = (el: React.ReactNode) => (
+  <Suspense fallback={<div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>Loading...</div>}>
+    {el}
+  </Suspense>
+);
 
 export const router = createBrowserRouter([
   // Public Marketing Routes
@@ -36,7 +57,7 @@ export const router = createBrowserRouter([
       { index: true, element: <HomePage /> },
       { path: 'features', element: <FeaturesPage /> },
       { path: 'formats', element: <FormatsPage /> },
-      { path: 'showcase', element: <ShowcasePage /> },
+      { path: 'showcase', element: withSuspense(<ShowcasePage />) },
     ]
   },
 
@@ -63,12 +84,12 @@ export const router = createBrowserRouter([
         path: 'app',
         element: <AppLayout />,
         children: [
-          { index: true, element: <DashboardPage /> },
-          { path: 'projects', element: <ProjectsPage /> },
-          { path: 'projects/:projectId', element: <ProjectWorkspacePage /> },
-          { path: 'projects/:projectId/investigation', element: <InvestigationPage /> },
-          { path: 'projects/:projectId/blueprint', element: <BlueprintPage /> },
-          { path: 'settings', element: <SettingsPage /> },
+          { index: true, element: withSuspense(<DashboardPage />) },
+          { path: 'projects', element: withSuspense(<ProjectsPage />) },
+          { path: 'projects/:projectId', element: withSuspense(<ProjectWorkspacePage />) },
+          { path: 'projects/:projectId/investigation', element: withSuspense(<InvestigationPage />) },
+          { path: 'projects/:projectId/blueprint', element: withSuspense(<BlueprintPage />) },
+          { path: 'settings', element: withSuspense(<SettingsPage />) },
         ]
       }
     ]

@@ -4,6 +4,8 @@ import { Model, Types } from 'mongoose';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BlueprintModel, BlueprintDocument } from './schemas/blueprint.schema.js';
+import { toBlueprint } from './blueprint.mapper.js';
+import { cleanupExportFiles } from './export-storage.helper.js';
 import { BlueprintExportModel, BlueprintExportDocument } from './schemas/blueprint-export.schema.js';
 import { ProgressTrackerModel, ProgressTrackerDocument } from './schemas/progress-tracker.schema.js';
 import { SourceArtifact, SourceArtifactDocument } from '../sources/schemas/source-artifact.schema.js';
@@ -289,6 +291,16 @@ export class BlueprintService {
 
         revision = (latestBlueprint?.revision || 0) + 1;
 
+        // Trim bulky 50KB evidence snippets on the blueprint document to avoid MongoDB's 16MB limit (DATA-06);
+        // full snippets remain in evidence_records and are referenced via evidenceRefs.
+        const compactEvidence = (blueprint.evidence || []).map((ev: any) => ({
+          ...ev,
+          dataSnippet:
+            typeof ev.dataSnippet === 'string' && ev.dataSnippet.length > 256
+              ? ev.dataSnippet.slice(0, 253) + '...'
+              : ev.dataSnippet
+        }));
+
         blueprintDoc = new this.blueprintModel({
           projectId,
           revision,
@@ -298,7 +310,9 @@ export class BlueprintService {
           projectMeta: blueprint.project,
           source: blueprint.source,
           findings: blueprint.findings,
-          evidence: blueprint.evidence,
+          evidence: compactEvidence,
+          findingRefs: (blueprint.findings || []).map((f: any) => f.findingId),
+          evidenceRefs: (blueprint.evidence || []).map((e: any) => e.evidenceId),
           features: blueprint.features,
           requirements: blueprint.requirements,
           screenSpecs: blueprint.screenSpecs,
@@ -337,12 +351,18 @@ export class BlueprintService {
     throw new Error('Failed to save blueprint after retries');
   }
 
-  async listBlueprints(ownerId: string, projectId: string): Promise<BlueprintDocument[]> {
+  async listBlueprints(
+    ownerId: string,
+    projectId: string,
+    pagination?: { limit?: number; skip?: number }
+  ): Promise<BlueprintDocument[]> {
     await this.projectsService.findById(ownerId, projectId);
-    return this.blueprintModel
+    const q = this.blueprintModel
       .find({ projectId })
-      .sort({ revision: -1 })
-      .exec();
+      .sort({ revision: -1 });
+    if (pagination?.skip !== undefined) q.skip(pagination.skip);
+    if (pagination?.limit !== undefined) q.limit(pagination.limit);
+    return q.exec();
   }
 
   async purgeOrphanBlueprints(ownerId?: string, projectId?: string): Promise<{ deletedBlueprints: number; deletedExports: number }> {
@@ -375,20 +395,7 @@ export class BlueprintService {
             blueprintId: { $in: targetIds }
           }).exec();
 
-          for (const exp of exports) {
-            if (exp.storagePath && fs.existsSync(exp.storagePath)) {
-              try { fs.unlinkSync(exp.storagePath); } catch {}
-            }
-            const zipPath = path.join(exportsDir, `${exp.exportId}.zip`);
-            if (fs.existsSync(zipPath)) {
-              try { fs.unlinkSync(zipPath); } catch {}
-            }
-            const folderPath = path.join(exportsDir, exp.exportId);
-            if (fs.existsSync(folderPath)) {
-              try { fs.rmSync(folderPath, { recursive: true, force: true }); } catch {}
-            }
-            deletedExports++;
-          }
+          deletedExports += cleanupExportFiles(exports, exportsDir);
 
           await this.exportModel.deleteMany({ projectId, blueprintId: { $in: targetIds } }).exec();
           await this.progressTrackerModel.deleteMany({ projectId, blueprintId: { $in: targetIds } }).exec();
@@ -440,20 +447,7 @@ export class BlueprintService {
             blueprintId: { $in: targetIds }
           }).exec();
 
-          for (const exp of exports) {
-            if (exp.storagePath && fs.existsSync(exp.storagePath)) {
-              try { fs.unlinkSync(exp.storagePath); } catch {}
-            }
-            const zipPath = path.join(exportsDir, `${exp.exportId}.zip`);
-            if (fs.existsSync(zipPath)) {
-              try { fs.unlinkSync(zipPath); } catch {}
-            }
-            const folderPath = path.join(exportsDir, exp.exportId);
-            if (fs.existsSync(folderPath)) {
-              try { fs.rmSync(folderPath, { recursive: true, force: true }); } catch {}
-            }
-            deletedExports++;
-          }
+          deletedExports += cleanupExportFiles(exports, exportsDir);
 
           await this.exportModel.deleteMany({ projectId: bpProjectId, blueprintId: { $in: targetIds } }).exec();
           await this.progressTrackerModel.deleteMany({ projectId: bpProjectId, blueprintId: { $in: targetIds } }).exec();
@@ -543,57 +537,30 @@ export class BlueprintService {
       ]
     }).exec();
 
-    // b. Find all exports for THIS specific blueprint revision
-    const exports = await this.exportModel.find({
+    const deleteAllRevisions = !isMongoId && (revision === undefined || isNaN(revision));
+
+    // b. Find all exports for this blueprint (all revisions or specific revision)
+    const exportFilter: Record<string, any> = {
       projectId,
       blueprintId: canonicalBlueprintId,
-      blueprintRevision: targetRevision
-    }).exec();
+      ...(deleteAllRevisions ? {} : { blueprintRevision: targetRevision })
+    };
+    const exports = await this.exportModel.find(exportFilter).exec();
 
-    // c. For each export, physically remove its .zip file and folder from storage/exports/ using fs.unlinkSync / fs.rmSync if they exist on disk
+    // c. For each export, physically remove its .zip file and folder from storage/exports/
     const exportsDir = path.resolve(getProjectRoot(), 'storage', 'exports');
-    for (const exp of exports) {
-      if (exp.storagePath && fs.existsSync(exp.storagePath)) {
-        try {
-          fs.unlinkSync(exp.storagePath);
-        } catch (err: any) {
-          console.warn(`Failed to unlink storagePath ${exp.storagePath}:`, err.message);
-        }
-      }
-      const zipPath = path.join(exportsDir, `${exp.exportId}.zip`);
-      if (fs.existsSync(zipPath)) {
-        try {
-          fs.unlinkSync(zipPath);
-        } catch (err: any) {
-          console.warn(`Failed to unlink zip ${zipPath}:`, err.message);
-        }
-      }
-      const folderPath = path.join(exportsDir, exp.exportId);
-      if (fs.existsSync(folderPath)) {
-        try {
-          fs.rmSync(folderPath, { recursive: true, force: true });
-        } catch (err: any) {
-          console.warn(`Failed to remove export folder ${folderPath}:`, err.message);
-        }
-      }
-    }
+    cleanupExportFiles(exports, exportsDir);
 
-    // d. Delete export records for this specific blueprint revision
-    await this.exportModel.deleteMany({
-      projectId,
-      blueprintId: canonicalBlueprintId,
-      blueprintRevision: targetRevision
-    }).exec();
+    // d. Delete export records
+    await this.exportModel.deleteMany(exportFilter).exec();
 
-    // e. Delete progress tracker records for this specific blueprint revision
-    await this.progressTrackerModel.deleteMany({
-      projectId,
-      blueprintId: canonicalBlueprintId,
-      blueprintRevision: targetRevision
-    }).exec();
+    // e. Delete progress tracker records
+    await this.progressTrackerModel.deleteMany(exportFilter).exec();
 
-    // f. Delete ONLY the target blueprint document by its unique _id
-    const result = await this.blueprintModel.deleteOne({ _id: targetDoc._id }).exec();
+    // f. Delete either all revisions of blueprintId or the specific revision/document
+    const result = deleteAllRevisions
+      ? await this.blueprintModel.deleteMany({ projectId, blueprintId: canonicalBlueprintId }).exec()
+      : await this.blueprintModel.deleteOne({ _id: targetDoc._id }).exec();
 
     if (result.deletedCount === 0) {
       throw new NotFoundException('Blueprint not found');
@@ -604,33 +571,7 @@ export class BlueprintService {
     const blueprintDoc = await this.getBlueprint(ownerId, projectId, blueprintId);
 
     // Convert Mongoose document to Blueprint type
-    const blueprint: Blueprint = {
-      schemaVersion: blueprintDoc.schemaVersion,
-      blueprintId: blueprintDoc.blueprintId,
-      project: blueprintDoc.projectMeta,
-      source: blueprintDoc.source,
-      findings: blueprintDoc.findings,
-      evidence: blueprintDoc.evidence,
-      features: blueprintDoc.features,
-      requirements: blueprintDoc.requirements,
-      screenSpecs: blueprintDoc.screenSpecs,
-      userWorkflows: blueprintDoc.userWorkflows,
-      architecture: blueprintDoc.architecture,
-      databaseDesign: blueprintDoc.databaseDesign,
-      apiContracts: blueprintDoc.apiContracts,
-      businessRules: blueprintDoc.businessRules,
-      phases: blueprintDoc.phases,
-      tasks: blueprintDoc.tasks,
-      testSpecifications: blueprintDoc.testSpecifications,
-      decisions: blueprintDoc.decisions,
-      blockers: blueprintDoc.blockers,
-      unknowns: blueprintDoc.unknowns,
-      gaps: blueprintDoc.gaps,
-      resolvedGaps: (blueprintDoc as any).resolvedGaps || [],
-      aiEnrichment: (blueprintDoc as any).aiEnrichment,
-      quality: blueprintDoc.quality as QualityReport,
-      generation: blueprintDoc.generation
-    };
+    const blueprint = toBlueprint(blueprintDoc);
 
     const validation = validateBlueprint(blueprint);
     return {
@@ -642,34 +583,7 @@ export class BlueprintService {
 
   async getBlueprintDocuments(ownerId: string, projectId: string, blueprintId: string): Promise<{ path: string; content: string }[]> {
     const blueprintDoc = await this.getBlueprint(ownerId, projectId, blueprintId);
-
-    const blueprint: Blueprint = {
-      schemaVersion: blueprintDoc.schemaVersion,
-      blueprintId: blueprintDoc.blueprintId,
-      project: blueprintDoc.projectMeta,
-      source: blueprintDoc.source,
-      findings: blueprintDoc.findings,
-      evidence: blueprintDoc.evidence,
-      features: blueprintDoc.features,
-      requirements: blueprintDoc.requirements,
-      screenSpecs: blueprintDoc.screenSpecs,
-      userWorkflows: blueprintDoc.userWorkflows,
-      architecture: blueprintDoc.architecture,
-      databaseDesign: blueprintDoc.databaseDesign,
-      apiContracts: blueprintDoc.apiContracts,
-      businessRules: blueprintDoc.businessRules,
-      phases: blueprintDoc.phases,
-      tasks: blueprintDoc.tasks,
-      testSpecifications: blueprintDoc.testSpecifications,
-      decisions: blueprintDoc.decisions,
-      blockers: blueprintDoc.blockers,
-      unknowns: blueprintDoc.unknowns,
-      gaps: blueprintDoc.gaps,
-      resolvedGaps: (blueprintDoc as any).resolvedGaps || [],
-      aiEnrichment: (blueprintDoc as any).aiEnrichment,
-      quality: blueprintDoc.quality as QualityReport,
-      generation: blueprintDoc.generation
-    };
+    const blueprint = toBlueprint(blueprintDoc);
 
     const { renderAllDocuments } = await import('@reforge/docs-renderer');
     const docs = await renderAllDocuments(blueprint);
@@ -716,33 +630,7 @@ export class BlueprintService {
     const blueprintDoc = await this.getBlueprint(ownerId, projectId, blueprintId);
 
     // Convert Mongoose document to Blueprint type
-    const blueprint: any = {
-      schemaVersion: blueprintDoc.schemaVersion,
-      blueprintId: blueprintDoc.blueprintId,
-      project: blueprintDoc.projectMeta,
-      source: blueprintDoc.source,
-      findings: blueprintDoc.findings,
-      evidence: blueprintDoc.evidence,
-      features: blueprintDoc.features,
-      requirements: blueprintDoc.requirements,
-      screenSpecs: blueprintDoc.screenSpecs,
-      userWorkflows: blueprintDoc.userWorkflows,
-      architecture: blueprintDoc.architecture,
-      databaseDesign: blueprintDoc.databaseDesign,
-      apiContracts: blueprintDoc.apiContracts,
-      businessRules: blueprintDoc.businessRules,
-      phases: blueprintDoc.phases,
-      tasks: blueprintDoc.tasks,
-      testSpecifications: blueprintDoc.testSpecifications,
-      decisions: blueprintDoc.decisions,
-      blockers: blueprintDoc.blockers,
-      unknowns: blueprintDoc.unknowns,
-      gaps: blueprintDoc.gaps,
-      quality: blueprintDoc.quality,
-      generation: blueprintDoc.generation,
-      resolvedGaps: (blueprintDoc as any).resolvedGaps || [],
-      aiEnrichment: (blueprintDoc as any).aiEnrichment
-    };
+    const blueprint: any = toBlueprint(blueprintDoc);
 
     // Enrich with AI
     const enriched = await this.aiService?.enrichBlueprint(blueprint, targetStack, { enableAI: true });

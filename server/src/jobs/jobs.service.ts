@@ -126,9 +126,16 @@ export class JobsService {
     return job;
   }
 
-  async listJobs(ownerId: string, projectId: string): Promise<AnalysisJobDocument[]> {
+  async listJobs(
+    ownerId: string,
+    projectId: string,
+    pagination?: { limit?: number; skip?: number }
+  ): Promise<AnalysisJobDocument[]> {
     await this.projectsService.findById(ownerId, projectId);
-    return this.jobModel.find({ projectId, ownerId }).sort({ createdAt: -1 }).exec();
+    const q = this.jobModel.find({ projectId, ownerId }).sort({ createdAt: -1 });
+    if (pagination?.skip !== undefined) q.skip(pagination.skip);
+    if (pagination?.limit !== undefined) q.limit(pagination.limit);
+    return q.exec();
   }
 
   async cancelJob(ownerId: string, projectId: string, jobId: string): Promise<AnalysisJobDocument> {

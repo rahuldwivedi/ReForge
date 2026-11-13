@@ -13,6 +13,7 @@ import { BlueprintModule } from './blueprint/blueprint.module.js';
 import { AIModule } from './ai/ai.module.js';
 import { ObservabilityModule } from './observability/observability.module.js';
 import { getRedisConnectionConfig } from './jobs/redis-connection.js';
+import { OpenApiController } from './common/openapi.controller.js';
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/reforge';
 
@@ -35,6 +36,7 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/reforg
     BlueprintModule,
     AIModule,
     ObservabilityModule
-  ]
+  ],
+  controllers: [OpenApiController]
 })
 export class AppModule {}

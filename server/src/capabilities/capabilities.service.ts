@@ -19,6 +19,7 @@ export class CapabilitiesService {
   ) {}
 
   private cachedReaVersion: string | null = null;
+  private cachedDockerAvailable: { value: boolean; expiresAt: number } | null = null;
 
   async getCapabilities(): Promise<CapabilitiesResponse> {
     const reaVersion = await this.detectReaVersion();
@@ -161,12 +162,22 @@ export class CapabilitiesService {
   }
 
   private async checkDockerAvailability(): Promise<boolean> {
+    const now = Date.now();
+    if (this.cachedDockerAvailable && this.cachedDockerAvailable.expiresAt > now) {
+      return this.cachedDockerAvailable.value;
+    }
     try {
       const socketPath = '/var/run/docker.sock';
-      if (!fs.existsSync(socketPath)) return false;
+      if (!fs.existsSync(socketPath)) {
+        this.cachedDockerAvailable = { value: false, expiresAt: now + 60_000 };
+        return false;
+      }
       const { stdout } = await execFileAsync('docker', ['info'], { timeout: 2000 });
-      return stdout.includes('Server:');
+      const available = stdout.includes('Server:');
+      this.cachedDockerAvailable = { value: available, expiresAt: now + 60_000 };
+      return available;
     } catch {
+      this.cachedDockerAvailable = { value: false, expiresAt: now + 60_000 };
       return false;
     }
   }

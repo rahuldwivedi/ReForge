@@ -1,7 +1,9 @@
-import { Injectable, UnauthorizedException, ConflictException, BadRequestException, Inject } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException, ConflictException, BadRequestException, Inject } from '@nestjs/common';
 import { UsersService } from '../users/users.service.js';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'node:crypto';
+
+const authLogger = new Logger('AuthService');
 
 function resolveSessionSecret(): string {
   const configured = process.env.SESSION_SECRET?.trim();
@@ -12,9 +14,9 @@ function resolveSessionSecret(): string {
     throw new Error('SESSION_SECRET must be set to at least 32 characters in production');
   }
   if (configured) {
-    console.warn('[AuthService] SESSION_SECRET is shorter than 32 characters; using ephemeral random secret for this process.');
+    authLogger.warn('SESSION_SECRET is shorter than 32 characters; using ephemeral random secret for this process.');
   } else {
-    console.warn('[AuthService] SESSION_SECRET is not set; using ephemeral random secret for this process.');
+    authLogger.warn('SESSION_SECRET is not set; using ephemeral random secret for this process.');
   }
   return crypto.randomBytes(32).toString('hex');
 }

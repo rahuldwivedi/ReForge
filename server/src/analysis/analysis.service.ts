@@ -127,28 +127,78 @@ export class AnalysisService {
     };
   }
 
-  async getInvestigationSummary(ownerId: string, projectId: string) {
+  async getInvestigationSummary(
+    ownerId: string,
+    projectId: string,
+    sourceArtifactId?: string
+  ) {
     await this.projectsService.findById(ownerId, projectId);
 
-    const findings = await this.findingModel.find({ projectId }).exec();
-    const evidence = await this.evidenceModel.find({ projectId }).exec();
-
     const counts = {
-      totalFindings: findings.length,
-      observed: findings.filter((f) => f.epistemicStatus === 'observed').length,
-      inferred: findings.filter((f) => f.epistemicStatus === 'inferred').length,
-      proposed: findings.filter((f) => f.epistemicStatus === 'proposed').length,
-      unknown: findings.filter((f) => f.epistemicStatus === 'unknown').length,
+      totalFindings: 0,
+      observed: 0,
+      inferred: 0,
+      proposed: 0,
+      unknown: 0,
       byCategory: {
+        feature: 0,
+        api: 0,
+        screen: 0,
+        data_entity: 0,
+        workflow: 0,
+        security: 0
+      },
+      evidenceCount: 0
+    };
+
+    const matchFilter: any = { projectId };
+    if (sourceArtifactId) matchFilter.sourceArtifactId = sourceArtifactId;
+
+    if (typeof this.findingModel.aggregate === 'function' && typeof this.evidenceModel.countDocuments === 'function') {
+      const [grouped, evidenceCount] = await Promise.all([
+        this.findingModel.aggregate([
+          { $match: matchFilter },
+          {
+            $group: {
+              _id: { epistemicStatus: '$epistemicStatus', category: '$category' },
+              count: { $sum: 1 }
+            }
+          }
+        ]).exec(),
+        this.evidenceModel.countDocuments(matchFilter).exec()
+      ]);
+
+      counts.evidenceCount = evidenceCount;
+      for (const row of grouped) {
+        const c = row.count || 0;
+        counts.totalFindings += c;
+        const ep = row._id?.epistemicStatus as 'observed' | 'inferred' | 'proposed' | 'unknown' | undefined;
+        if (ep && ep in counts) {
+          (counts as any)[ep] += c;
+        }
+        const cat = row._id?.category as keyof typeof counts.byCategory | undefined;
+        if (cat && cat in counts.byCategory) {
+          counts.byCategory[cat] += c;
+        }
+      }
+    } else {
+      const findings = await this.findingModel.find({ projectId }).exec();
+      const evidence = await this.evidenceModel.find({ projectId }).exec();
+      counts.totalFindings = findings.length;
+      counts.observed = findings.filter((f) => f.epistemicStatus === 'observed').length;
+      counts.inferred = findings.filter((f) => f.epistemicStatus === 'inferred').length;
+      counts.proposed = findings.filter((f) => f.epistemicStatus === 'proposed').length;
+      counts.unknown = findings.filter((f) => f.epistemicStatus === 'unknown').length;
+      counts.byCategory = {
         feature: findings.filter((f) => f.category === 'feature').length,
         api: findings.filter((f) => f.category === 'api').length,
         screen: findings.filter((f) => f.category === 'screen').length,
         data_entity: findings.filter((f) => f.category === 'data_entity').length,
         workflow: findings.filter((f) => f.category === 'workflow').length,
         security: findings.filter((f) => f.category === 'security').length
-      },
-      evidenceCount: evidence.length
-    };
+      };
+      counts.evidenceCount = evidence.length;
+    }
 
     // Run preflight checks on all registered adapters (cached 60s to avoid per-request process spawns)
     const now = Date.now();
@@ -186,11 +236,12 @@ export class AnalysisService {
   async listFindings(
     ownerId: string,
     projectId: string,
-    filters?: { category?: string; epistemicStatus?: string; search?: string; reviewStatus?: string }
+    filters?: { category?: string; epistemicStatus?: string; search?: string; reviewStatus?: string; sourceArtifactId?: string; limit?: number; skip?: number }
   ) {
     await this.projectsService.findById(ownerId, projectId);
 
     const query: any = { projectId };
+    if (filters?.sourceArtifactId) query.sourceArtifactId = filters.sourceArtifactId;
     if (filters?.category) query.category = filters.category;
     if (filters?.epistemicStatus) query.epistemicStatus = filters.epistemicStatus;
     if (filters?.reviewStatus) query.reviewStatus = filters.reviewStatus;
@@ -203,7 +254,10 @@ export class AnalysisService {
       ];
     }
 
-    return this.findingModel.find(query).sort({ findingId: 1 }).exec();
+    const q = this.findingModel.find(query).sort({ findingId: 1 });
+    if (filters?.skip !== undefined) q.skip(filters.skip);
+    if (filters?.limit !== undefined) q.limit(filters.limit);
+    return q.exec();
   }
 
   async getFinding(ownerId: string, projectId: string, findingId: string) {

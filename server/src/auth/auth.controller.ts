@@ -2,6 +2,7 @@ import { Controller, Post, Get, Body, Req, UseGuards, Inject } from '@nestjs/com
 import { AuthService } from './auth.service.js';
 import { AuthGuard } from './guards/auth.guard.js';
 import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard.js';
+import type { AuthenticatedRequest } from './auth-request.interface.js';
 
 @Controller('auth')
 @UseGuards(AuthRateLimitGuard)
@@ -33,7 +34,7 @@ export class AuthController {
 export class MeController {
   @Get()
   @UseGuards(AuthGuard)
-  async getMe(@Req() req: any) {
+  async getMe(@Req() req: AuthenticatedRequest) {
     return { user: req.user };
   }
 }

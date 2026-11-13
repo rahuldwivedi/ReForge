@@ -4,6 +4,7 @@ import { Model, Types } from 'mongoose';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getProjectRoot } from '../jobs/redis-connection.js';
+import { cleanupExportFiles } from '../blueprint/export-storage.helper.js';
 import { Project, ProjectDocument } from './schemas/project.schema.js';
 import { SourceArtifact, SourceArtifactDocument } from '../sources/schemas/source-artifact.schema.js';
 import { FindingModel, FindingDocument } from '../analysis/schemas/finding.schema.js';
@@ -103,22 +104,6 @@ export class ProjectsService {
       .sort({ createdAt: -1 })
       .exec();
 
-    // Auto-heal legacy projects published without a blueprint
-    if (this.blueprintModel) {
-      for (const project of projects) {
-        if (project.visibility === 'public') {
-          const bpCount = await this.blueprintModel.countDocuments({
-            projectId: project._id.toString(),
-            status: { $ne: 'deleted' }
-          });
-          if (bpCount === 0) {
-            project.visibility = 'private';
-            await project.save();
-          }
-        }
-      }
-    }
-
     return projects;
   }
 
@@ -135,18 +120,6 @@ export class ProjectsService {
 
     if (!project) {
       throw new NotFoundException('Project not found or inaccessible');
-    }
-
-    // Auto-heal legacy projects published without a blueprint
-    if (project.visibility === 'public' && this.blueprintModel) {
-      const bpCount = await this.blueprintModel.countDocuments({
-        projectId: project._id.toString(),
-        status: { $ne: 'deleted' }
-      });
-      if (bpCount === 0) {
-        project.visibility = 'private';
-        await project.save();
-      }
     }
 
     return project;
@@ -264,19 +237,7 @@ export class ProjectsService {
       if (this.exportModel && typeof this.exportModel.find === 'function') {
         const exports = await this.exportModel.find({ projectId: { $in: targetProjectIds } }).exec();
         const exportsDir = path.resolve(getProjectRoot(), 'storage', 'exports');
-        for (const exp of exports) {
-          if (exp.storagePath && fs.existsSync(exp.storagePath)) {
-            try { fs.unlinkSync(exp.storagePath); } catch {}
-          }
-          const zipPath = path.join(exportsDir, `${exp.exportId}.zip`);
-          if (fs.existsSync(zipPath)) {
-            try { fs.unlinkSync(zipPath); } catch {}
-          }
-          const folderPath = path.join(exportsDir, exp.exportId);
-          if (fs.existsSync(folderPath)) {
-            try { fs.rmSync(folderPath, { recursive: true, force: true }); } catch {}
-          }
-        }
+        cleanupExportFiles(exports, exportsDir);
       }
     } catch {
       // Best-effort file cleanup; proceed with DB cascade

@@ -42,6 +42,12 @@ export class BlueprintModel {
   @Prop({ type: [MongooseSchema.Types.Mixed], default: [] })
   evidence!: any[];
 
+  @Prop({ type: [String], default: [] })
+  findingRefs?: string[];
+
+  @Prop({ type: [String], default: [] })
+  evidenceRefs?: string[];
+
   @Prop({ type: [MongooseSchema.Types.Mixed], default: [] })
   features!: any[];
 

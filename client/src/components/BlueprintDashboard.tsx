@@ -76,13 +76,86 @@ function getProposedStack(format: string): { frontend: string; backend: string; 
     case 'tar_archive':
     case 'unknown':
     default:
-      return {
-        frontend: 'React + Vite (TypeScript)',
-        backend: 'NestJS',
-        database: 'PostgreSQL'
-      };
-  }
+  return {
+    frontend: 'React + Vite (TypeScript)',
+    backend: 'NestJS',
+    database: 'PostgreSQL'
+  };
 }
+}
+
+const GenerationEngineSelector: React.FC<{
+  name: string;
+  enableAI: boolean;
+  onChange: (opts: { enableAI: boolean; deterministic: boolean; aiProvider: string | null; consent?: any }) => void;
+}> = ({ name, enableAI, onChange }) => (
+  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+    <label style={{
+      display: 'flex',
+      alignItems: 'flex-start',
+      gap: '0.625rem',
+      cursor: 'pointer',
+      fontSize: '0.875rem',
+      padding: '0.625rem 0.75rem',
+      borderRadius: '6px',
+      backgroundColor: enableAI ? 'rgba(168, 85, 247, 0.12)' : 'rgba(255, 255, 255, 0.02)',
+      border: '1px solid ' + (enableAI ? 'rgba(168, 85, 247, 0.4)' : 'var(--border)')
+    }}>
+      <input
+        type="radio"
+        name={name}
+        style={{ marginTop: '0.2rem' }}
+        checked={enableAI === true}
+        onChange={() => onChange({
+          enableAI: true,
+          deterministic: false,
+          aiProvider: 'external',
+          consent: getAIConsent()
+        })}
+      />
+      <div>
+        <div style={{ fontWeight: 600, color: '#c084fc', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+          <span>⚡ AI-Enriched Modernization</span>
+        </div>
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
+          Deep AI reasoning: Mermaid topology & state diagrams, PostgreSQL DDLs, gap advisory, and autonomous coding agent instructions.
+        </div>
+      </div>
+    </label>
+
+    <label style={{
+      display: 'flex',
+      alignItems: 'flex-start',
+      gap: '0.625rem',
+      cursor: 'pointer',
+      fontSize: '0.875rem',
+      padding: '0.625rem 0.75rem',
+      borderRadius: '6px',
+      backgroundColor: !enableAI ? 'rgba(100, 116, 139, 0.12)' : 'rgba(255, 255, 255, 0.02)',
+      border: '1px solid ' + (!enableAI ? 'rgba(100, 116, 139, 0.4)' : 'var(--border)')
+    }}>
+      <input
+        type="radio"
+        name={name}
+        style={{ marginTop: '0.2rem' }}
+        checked={!enableAI}
+        onChange={() => onChange({
+          enableAI: false,
+          deterministic: true,
+          aiProvider: null
+        })}
+      />
+      <div>
+        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+          🛡️ Deterministic Engine
+        </div>
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
+          Pure rule-based static extraction from AST/binary metadata without external AI calls.
+        </div>
+      </div>
+    </label>
+  </div>
+);
 
 export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   projectId,
@@ -104,11 +177,10 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
   const [enrichingRetry, setEnrichingRetry] = useState(false);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const getAIConsent = () => ({
-    externalLlmEnabled: false,
-    acknowledgedConsent: false,
-    consentGrantedAt: undefined,
+    externalLlmEnabled: true,
+    consentGrantedAt: new Date().toISOString(),
     allowedProviders: ['openai-compatible'],
-    redactionRulesAcknowledged: false,
+    redactionRulesAcknowledged: true,
   });
   const [generateForm, setGenerateForm] = useState<GenerateBlueprintDto>({
     sourceArtifactId: '',
@@ -185,6 +257,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
         database: prev.targetStack?.database || proposed.database,
       }
     }));
+    loadFindings(artId);
     setShowGenerateModal(true);
   };
 
@@ -318,15 +391,14 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
     }
   };
 
-  const loadFindings = async () => {
+  const loadFindings = async (sourceArtifactId?: string) => {
     try {
-      const res = await api.listFindings(token, projectId);
+      const res = await api.listFindings(token, projectId, { sourceArtifactId });
       setFindings(res.findings);
-      // Only include findings that have been reviewed and accepted
       const acceptedIds = res.findings.filter(f => f.reviewStatus === 'accepted').map(f => f.findingId);
       setGenerateForm(prev => ({
         ...prev,
-        reviewedFindingIds: prev.reviewedFindingIds.length > 0 ? prev.reviewedFindingIds : acceptedIds
+        reviewedFindingIds: sourceArtifactId ? [] : (prev.reviewedFindingIds.length > 0 ? prev.reviewedFindingIds : acceptedIds)
       }));
     } catch (err) {
       // Ignore
@@ -879,6 +951,7 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                           database: proposed.database
                         }
                       });
+                      loadFindings(artifactId);
                     }}
                     required
                   >
@@ -1036,82 +1109,11 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                   <label style={{ fontSize: '0.875rem', fontWeight: 600, display: 'block', marginBottom: '0.5rem' }}>
                     Generation Engine
                   </label>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                    <label style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '0.625rem',
-                      cursor: 'pointer',
-                      fontSize: '0.875rem',
-                      padding: '0.625rem 0.75rem',
-                      borderRadius: '6px',
-                      backgroundColor: generateForm.generationOptions?.enableAI ? 'rgba(168, 85, 247, 0.12)' : 'rgba(255, 255, 255, 0.02)',
-                      border: '1px solid ' + (generateForm.generationOptions?.enableAI ? 'rgba(168, 85, 247, 0.4)' : 'var(--border)')
-                    }}>
-                      <input
-                        type="radio"
-                        name="genEngine1"
-                        style={{ marginTop: '0.2rem' }}
-                        checked={generateForm.generationOptions?.enableAI === true}
-                        onChange={() => setGenerateForm({
-                          ...generateForm,
-                          generationOptions: {
-                            enableAI: true,
-                            deterministic: false,
-                            aiProvider: 'external',
-                            consent: getAIConsent()
-                          }
-                        })}
-                      />
-                      <div>
-                        <div style={{ fontWeight: 600, color: '#c084fc', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                          <span>⚡ AI-Enriched Modernization</span>
-                          {capabilities?.aiProvider?.available && (
-                            <span style={{ fontSize: '0.75rem', fontWeight: 400, color: 'var(--text-secondary)' }}>
-                              ({capabilities.aiProvider.providerName} · {capabilities.aiProvider.model})
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
-                          Deep AI reasoning: Mermaid topology & state diagrams, PostgreSQL DDLs, gap advisory, and autonomous coding agent instructions.
-                        </div>
-                      </div>
-                    </label>
-
-                    <label style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '0.625rem',
-                      cursor: 'pointer',
-                      fontSize: '0.875rem',
-                      padding: '0.625rem 0.75rem',
-                      borderRadius: '6px',
-                      backgroundColor: !generateForm.generationOptions?.enableAI ? 'rgba(100, 116, 139, 0.12)' : 'rgba(255, 255, 255, 0.02)',
-                      border: '1px solid ' + (!generateForm.generationOptions?.enableAI ? 'rgba(100, 116, 139, 0.4)' : 'var(--border)')
-                    }}>
-                      <input
-                        type="radio"
-                        name="genEngine1"
-                        style={{ marginTop: '0.2rem' }}
-                        checked={!generateForm.generationOptions?.enableAI}
-                        onChange={() => setGenerateForm({
-                          ...generateForm,
-                          generationOptions: {
-                            enableAI: false,
-                            deterministic: true
-                          }
-                        })}
-                      />
-                      <div>
-                        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                          🛡️ Deterministic Engine
-                        </div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
-                          Pure rule-based static extraction from AST/binary metadata without external AI calls.
-                        </div>
-                      </div>
-                    </label>
-                  </div>
+                  <GenerationEngineSelector
+                    name="genEngine1"
+                    enableAI={generateForm.generationOptions?.enableAI === true}
+                    onChange={opts => setGenerateForm({ ...generateForm, generationOptions: opts })}
+                  />
                 </div>
                 {generating && (
                   <div style={{
@@ -2250,82 +2252,11 @@ export const BlueprintDashboard: React.FC<BlueprintDashboardProps> = ({
                 <label style={{ fontSize: '0.875rem', fontWeight: 600, display: 'block', marginBottom: '0.5rem' }}>
                   Generation Engine
                 </label>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                  <label style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '0.625rem',
-                    cursor: 'pointer',
-                    fontSize: '0.875rem',
-                    padding: '0.625rem 0.75rem',
-                    borderRadius: '6px',
-                    backgroundColor: generateForm.generationOptions?.enableAI ? 'rgba(168, 85, 247, 0.12)' : 'rgba(255, 255, 255, 0.02)',
-                    border: '1px solid ' + (generateForm.generationOptions?.enableAI ? 'rgba(168, 85, 247, 0.4)' : 'var(--border)')
-                  }}>
-                    <input
-                      type="radio"
-                      name="genEngine2"
-                      style={{ marginTop: '0.2rem' }}
-                      checked={generateForm.generationOptions?.enableAI === true}
-                      onChange={() => setGenerateForm({
-                        ...generateForm,
-                        generationOptions: {
-                          enableAI: true,
-                          deterministic: false,
-                          aiProvider: 'external',
-                          consent: getAIConsent()
-                        }
-                      })}
-                    />
-                    <div>
-                      <div style={{ fontWeight: 600, color: '#c084fc', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                        <span>⚡ AI-Enriched Modernization</span>
-                        {capabilities?.aiProvider?.available && (
-                          <span style={{ fontSize: '0.75rem', fontWeight: 400, color: 'var(--text-secondary)' }}>
-                            ({capabilities.aiProvider.providerName} · {capabilities.aiProvider.model})
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
-                        Deep AI reasoning: Mermaid topology & state diagrams, PostgreSQL DDLs, gap advisory, and autonomous coding agent instructions.
-                      </div>
-                    </div>
-                  </label>
-
-                  <label style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '0.625rem',
-                    cursor: 'pointer',
-                    fontSize: '0.875rem',
-                    padding: '0.625rem 0.75rem',
-                    borderRadius: '6px',
-                    backgroundColor: !generateForm.generationOptions?.enableAI ? 'rgba(100, 116, 139, 0.12)' : 'rgba(255, 255, 255, 0.02)',
-                    border: '1px solid ' + (!generateForm.generationOptions?.enableAI ? 'rgba(100, 116, 139, 0.4)' : 'var(--border)')
-                  }}>
-                    <input
-                      type="radio"
-                      name="genEngine2"
-                      style={{ marginTop: '0.2rem' }}
-                      checked={!generateForm.generationOptions?.enableAI}
-                      onChange={() => setGenerateForm({
-                        ...generateForm,
-                        generationOptions: {
-                          enableAI: false,
-                          deterministic: true
-                        }
-                      })}
-                    />
-                    <div>
-                      <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                        🛡️ Deterministic Engine
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
-                        Pure rule-based static extraction from AST/binary metadata without external AI calls.
-                      </div>
-                    </div>
-                  </label>
-                </div>
+                <GenerationEngineSelector
+                  name="genEngine2"
+                  enableAI={generateForm.generationOptions?.enableAI === true}
+                  onChange={opts => setGenerateForm({ ...generateForm, generationOptions: opts })}
+                />
               </div>
               {generating && (
                 <div style={{

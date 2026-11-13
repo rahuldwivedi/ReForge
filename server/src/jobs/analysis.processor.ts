@@ -151,7 +151,8 @@ export class AnalysisProcessor extends WorkerHost {
           ...payload,
           generationOptions: {
             ...payload.generationOptions,
-            enableAI: false // Force deterministic generation
+            enableAI: false,
+            aiProvider: null // Force deterministic: no external provider
           }
         });
 

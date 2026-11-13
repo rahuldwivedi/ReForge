@@ -15,6 +15,7 @@ interface InvestigationDashboardProps {
   jobs?: AnalysisJob[];
   onGenerateBlueprint?: () => void;
   blueprintCount?: number;
+  artifacts?: Array<{ _id: string; originalFilename: string; detectedFormat: string }>;
 }
 
 export function InvestigationDashboard({
@@ -24,7 +25,8 @@ export function InvestigationDashboard({
   onToggleVisibility,
   jobs = [],
   onGenerateBlueprint,
-  blueprintCount = 0
+  blueprintCount = 0,
+  artifacts = []
 }: InvestigationDashboardProps) {
   const [summary, setSummary] = useState<InvestigationSummary | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
@@ -36,6 +38,7 @@ export function InvestigationDashboard({
   const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [reviewFilter, setReviewFilter] = useState('');
+  const [sourceArtifactFilter, setSourceArtifactFilter] = useState<string | null>(null);
 
   // Selected Evidence modal
   const [selectedEvidence, setSelectedEvidence] = useState<EvidenceRecord | null>(null);
@@ -70,16 +73,16 @@ export function InvestigationDashboard({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [categoryFilter, statusFilter, reviewFilter, search]);
+  }, [categoryFilter, statusFilter, reviewFilter, search, sourceArtifactFilter]);
 
   useEffect(() => {
     prevCompletedSignatureRef.current = null;
     loadData();
-  }, [projectId]);
+  }, [projectId, sourceArtifactFilter]);
 
   useEffect(() => {
     loadFindings();
-  }, [projectId, categoryFilter, statusFilter, reviewFilter, search]);
+  }, [projectId, categoryFilter, statusFilter, reviewFilter, search, sourceArtifactFilter]);
 
   // Auto-refresh summary and findings whenever an analysis job finishes (100% / completed)
   useEffect(() => {
@@ -106,7 +109,7 @@ export function InvestigationDashboard({
       setLoading(true);
       setError(null);
       const [sum, bpRes] = await Promise.all([
-        api.getInvestigationSummary(token, projectId),
+        api.getInvestigationSummary(token, projectId, sourceArtifactFilter || undefined),
         api.listBlueprints(token, projectId).catch(() => ({ blueprints: [] }))
       ]);
       setSummary(sum);
@@ -126,7 +129,8 @@ export function InvestigationDashboard({
         category: categoryFilter || undefined,
         epistemicStatus: statusFilter || undefined,
         reviewStatus: reviewFilter || undefined,
-        search: search || undefined
+        search: search || undefined,
+        sourceArtifactId: sourceArtifactFilter || undefined
       });
       setFindings(res.findings);
     } catch (err: any) {
@@ -398,6 +402,24 @@ export function InvestigationDashboard({
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
+
+          {artifacts.length > 0 && (
+            <div>
+              <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Source Artifact</label>
+              <select
+                className="form-control"
+                value={sourceArtifactFilter || ''}
+                onChange={(e) => setSourceArtifactFilter(e.target.value || null)}
+              >
+                <option value="">All Artifacts</option>
+                {artifacts.map((a) => (
+                  <option key={a._id} value={a._id}>
+                    {a.originalFilename} ({a.detectedFormat})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Category</label>

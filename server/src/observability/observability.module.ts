@@ -7,13 +7,15 @@ import { MetricsService } from './metrics.service.js';
 import { MetricsController } from './metrics.controller.js';
 import { AnalysisJobModel, AnalysisJobModelSchema } from '../jobs/schemas/analysis-job.schema.js';
 import { JobsModule } from '../jobs/jobs.module.js';
+import { AuthModule } from '../auth/auth.module.js';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: AnalysisJobModel.name, schema: AnalysisJobModelSchema }
     ]),
-    forwardRef(() => JobsModule)
+    forwardRef(() => JobsModule),
+    forwardRef(() => AuthModule)
   ],
   controllers: [MetricsController],
   providers: [

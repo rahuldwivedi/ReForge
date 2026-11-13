@@ -121,14 +121,14 @@ describe('ProjectsService', () => {
       expect(result).toBe(project);
     });
 
-    it('auto-heals public project with zero blueprints to private', async () => {
+    it('does not mutate public project visibility on read (side-effect-free GET)', async () => {
       const project = { _id: projectId, ownerId, name: 'Test', visibility: 'public', save: vi.fn().mockResolvedValue(true) };
       mockProjectModel.findOne.mockReturnValue(query(project));
       mockBlueprintModel.countDocuments.mockResolvedValue(0);
 
       const result = await service.findById(ownerId, projectId);
-      expect(result.visibility).toBe('private');
-      expect(project.save).toHaveBeenCalled();
+      expect(result.visibility).toBe('public');
+      expect(project.save).not.toHaveBeenCalled();
     });
   });
 

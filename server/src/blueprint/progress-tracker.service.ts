@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { ProgressTrackerModel, ProgressTrackerDocument, ProgressTask, TaskStatus, TaskStatusHistoryEntry } from './schemas/progress-tracker.schema.js';
 import { BlueprintModel, BlueprintDocument } from './schemas/blueprint.schema.js';
+import { toBlueprint } from './blueprint.mapper.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { BlueprintService } from './blueprint.service.js';
 import { Blueprint, DevelopmentTask } from '@reforge/contracts';
@@ -365,32 +366,6 @@ export class ProgressTrackerService {
   }
 
   private blueprintDocToBlueprint(blueprintDoc: BlueprintDocument): Blueprint {
-    return {
-      schemaVersion: blueprintDoc.schemaVersion,
-      blueprintId: blueprintDoc.blueprintId,
-      project: blueprintDoc.projectMeta,
-      source: blueprintDoc.source,
-      findings: blueprintDoc.findings,
-      evidence: blueprintDoc.evidence,
-      features: blueprintDoc.features,
-      requirements: blueprintDoc.requirements,
-      screenSpecs: blueprintDoc.screenSpecs,
-      userWorkflows: blueprintDoc.userWorkflows,
-      architecture: blueprintDoc.architecture,
-      databaseDesign: blueprintDoc.databaseDesign,
-      apiContracts: blueprintDoc.apiContracts,
-      businessRules: blueprintDoc.businessRules,
-      phases: blueprintDoc.phases,
-      tasks: blueprintDoc.tasks,
-      testSpecifications: blueprintDoc.testSpecifications,
-      decisions: blueprintDoc.decisions,
-      blockers: blueprintDoc.blockers,
-      unknowns: blueprintDoc.unknowns,
-      gaps: blueprintDoc.gaps,
-      resolvedGaps: (blueprintDoc as any).resolvedGaps || [],
-      aiEnrichment: (blueprintDoc as any).aiEnrichment,
-      quality: blueprintDoc.quality,
-      generation: blueprintDoc.generation
-    } as any;
+    return toBlueprint(blueprintDoc);
   }
 }

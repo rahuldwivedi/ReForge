@@ -35,6 +35,7 @@ type FilterCategory = 'all' | 'completed' | 'running' | 'failed';
 export function NotificationCenter({ jobs, artifacts = [], onCancelJob }: NotificationCenterProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeFilter, setActiveFilter] = useState<FilterCategory>('all');
+  const [clearedJobIds, setClearedJobIds] = useState<Set<string>>(new Set());
   const [readMap, setReadMap] = useState<Record<string, string>>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
@@ -106,15 +107,47 @@ export function NotificationCenter({ jobs, artifacts = [], onCancelJob }: Notifi
     }
   }
 
-  // Count by color/status category
+  function clearAllNotifications() {
+    const next = new Set(clearedJobIds);
+    jobs.forEach((j) => next.add(j.jobId));
+    setClearedJobIds(next);
+    const updated: Record<string, string> = {};
+    jobs.forEach((j) => {
+      updated[j.jobId] = getJobSignature(j);
+    });
+    setReadMap(updated);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    } catch (e) {
+      console.warn('Could not persist read notifications:', e);
+    }
+  }
+
+  function clearNotification(jobId: string) {
+    const next = new Set(clearedJobIds);
+    next.add(jobId);
+    setClearedJobIds(next);
+    const job = jobs.find((j) => j.jobId === jobId);
+    const updated = { ...readMap, [jobId]: job ? getJobSignature(job) : `${jobId}:completed:done` };
+    setReadMap(updated);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    } catch (e) {
+      console.warn('Could not persist read notification:', e);
+    }
+  }
+
+  // Count by color/status category (excluding cleared jobs)
+  const nonClearedJobs = jobs.filter((j) => !clearedJobIds.has(j.jobId));
   const counts = {
-    all: jobs.length,
-    completed: jobs.filter((j) => j.status === 'completed').length,
-    running: jobs.filter((j) => j.status === 'running' || j.status === 'queued').length,
-    failed: jobs.filter((j) => j.status === 'failed' || j.status === 'canceled').length
+    all: nonClearedJobs.length,
+    completed: nonClearedJobs.filter((j) => j.status === 'completed').length,
+    running: nonClearedJobs.filter((j) => j.status === 'running' || j.status === 'queued').length,
+    failed: nonClearedJobs.filter((j) => j.status === 'failed' || j.status === 'canceled').length
   };
 
   const filteredJobs = jobs.filter((job) => {
+    if (clearedJobIds.has(job.jobId)) return false;
     if (activeFilter === 'completed') return job.status === 'completed';
     if (activeFilter === 'running') return job.status === 'running' || job.status === 'queued';
     if (activeFilter === 'failed') return job.status === 'failed' || job.status === 'canceled';
@@ -314,6 +347,22 @@ export function NotificationCenter({ jobs, artifacts = [], onCancelJob }: Notifi
                   Mark all as read
                 </button>
               )}
+              <button
+                type="button"
+                onClick={clearAllNotifications}
+                style={{
+                  background: 'rgba(239, 68, 68, 0.15)',
+                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                  color: '#f87171',
+                  fontSize: '0.75rem',
+                  cursor: 'pointer',
+                  padding: '4px 8px',
+                  borderRadius: '4px',
+                  fontWeight: 500
+                }}
+              >
+                Clear All
+              </button>
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
@@ -609,6 +658,28 @@ export function NotificationCenter({ jobs, artifacts = [], onCancelJob }: Notifi
                               Cancel
                             </button>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              clearNotification(job.jobId);
+                            }}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: 'var(--text-secondary)',
+                              cursor: 'pointer',
+                              padding: '2px 4px',
+                              borderRadius: '4px',
+                              fontSize: '0.8rem',
+                              lineHeight: 1,
+                              transition: 'all 0.15s ease'
+                            }}
+                            title="Dismiss notification"
+                          >
+                            🗑️
+                          </button>
                         </div>
                       </div>
 

@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { BlueprintExportModel, BlueprintExportDocument } from './schemas/blueprint-export.schema.js';
 import { BlueprintModel, BlueprintDocument } from './schemas/blueprint.schema.js';
+import { toBlueprint } from './blueprint.mapper.js';
 import { ProgressTrackerModel, ProgressTrackerDocument } from './schemas/progress-tracker.schema.js';
 import { BlueprintService, GenerateBlueprintDto } from './blueprint.service.js';
 import { ProjectsService } from '../projects/projects.service.js';
@@ -496,32 +497,6 @@ private async createZipArchive(sourceDir: string, zipPath: string, manifest: Exp
   }
 
   private blueprintDocToBlueprint(blueprintDoc: BlueprintDocument): Blueprint {
-    return {
-      schemaVersion: blueprintDoc.schemaVersion,
-      blueprintId: blueprintDoc.blueprintId,
-      project: blueprintDoc.projectMeta,
-      source: blueprintDoc.source,
-      findings: blueprintDoc.findings,
-      evidence: blueprintDoc.evidence,
-      features: blueprintDoc.features,
-      requirements: blueprintDoc.requirements,
-      screenSpecs: blueprintDoc.screenSpecs,
-      userWorkflows: blueprintDoc.userWorkflows,
-      architecture: blueprintDoc.architecture,
-      databaseDesign: blueprintDoc.databaseDesign,
-      apiContracts: blueprintDoc.apiContracts,
-      businessRules: blueprintDoc.businessRules,
-      phases: blueprintDoc.phases,
-      tasks: blueprintDoc.tasks,
-      testSpecifications: blueprintDoc.testSpecifications,
-      decisions: blueprintDoc.decisions,
-      blockers: blueprintDoc.blockers,
-      unknowns: blueprintDoc.unknowns,
-      gaps: blueprintDoc.gaps,
-      resolvedGaps: (blueprintDoc as any).resolvedGaps || [],
-      aiEnrichment: (blueprintDoc as any).aiEnrichment,
-      quality: blueprintDoc.quality as QualityReport,
-      generation: blueprintDoc.generation
-    };
+    return toBlueprint(blueprintDoc);
   }
 }
